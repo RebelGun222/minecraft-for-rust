@@ -50,6 +50,7 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path 'dist/Atomic/backend/horizon-launcher.exe') -ArgumentList 'play','--help' -NoNewWindow -RedirectStandardOutput 'horizon-help.txt' -PassThru
           if (-not $p.WaitForExit(20000)) { $p.Kill(); throw 'Horizon help timed out' }
           if ($p.ExitCode -ne 0 -or -not (Select-String horizon-help.txt -Pattern '--instance' -SimpleMatch -Quiet)) { throw 'Unexpected Horizon play interface' }
+          if (Test-Path dist/Atomic/backend/horizon-launcher.exe.lock) { Remove-Item dist/Atomic/backend/horizon-launcher.exe.lock }
           Compress-Archive -Path dist/Atomic -DestinationPath Atomic-Windows-x64.zip
           (Get-FileHash Atomic-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant() + '  Atomic-Windows-x64.zip' | Out-File Atomic-Windows-x64.sha256 -Encoding ascii
       - uses: actions/upload-artifact@v4
