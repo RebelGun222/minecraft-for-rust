@@ -10,6 +10,8 @@ main regression compares Rust to the target version. A reference marked
 | `WorldOptions.parseSeed`, `XoroshiroRandomSource`, `PerlinNoise.get` | `src/worldgen.rs` | Java 26.4.1 exact seed, RNG and scalar bits | Legacy noise volume and complete terrain pipeline |
 | `NormalNoise.create`, `NoiseStack.get` | `src/worldgen.rs` | 64 shared named samplers exact across Java; all 65 match Rust at the tested points | Bulk sampling and interpolation |
 | `SimplexNoise.get` scalar | `src/horizon_simplex.rs`, MIT Horizon primitive | 3,584 original points, 7,168 exact 2D/3D values against both Java versions | Use in biome/End terrain; independently verify the changed End logic |
+| Biome temperature, frozen modifier and precipitation | `src/horizon_simplex.rs`, MIT Horizon biome temperature | 16,128 cases across 7 original biomes match 26.3/26.4.1 and Rust, including 2,752 active frozen modifications and cache eviction | Biome selection, server weather, snow/ice placement |
+| Worldgen random wrapper and feature seeds | `src/horizon_worldgen_random.rs`, MIT Horizon subset | 5,904 exact Java 26.3/26.4.1 cases incl nesting, signed seeds, forks and draw counts | Gaussian and named factories outside this import; decoration runtime still separate |
 | `FlatLevelGeneratorSettings.updateLayers/getLayers` | `src/worldgen.rs` | Nine shared named preset layers; Rust uses target state IDs | Chunk fill, heightmaps, placement and menu integration |
 | `RandomSpreadStructurePlacement.getPotentialStructureChunk` | `src/minecraft/structure_spread.rs` | 20 original grids and synthetic edge cases match both versions | Eligibility, frequency, rings, biome checks and building generation |
 | Structure-reference set visit order | `src/minecraft/structure_order.rs`, MIT Horizon helper | 1,182 Java fastutil sets, 323,798 inputs, 251,027 exact visits including rehash and first insertion | Actual structure placement and shared RNG consumption |
@@ -30,7 +32,7 @@ main regression compares Rust to the target version. A reference marked
    RNG draw order, arithmetic width and rounding. Do not enable FMA in a
    float operation that must match Java's separate multiply and add.
 3. Run `tests/verify-shared-worldgen.sh` for dual-version claims and
-   `tests/verify-port.sh` for Rust parity.
+   `tests/verify-port.sh` for Rust parity. Use `MC_PARITY_PROFILE=release` for repeated hot-cache verification; debug remains the default.
 4. Only mark an in-game path working when its runtime wiring was exercised.
    Do not treat successful primitive tests as evidence of a playable Overworld.
    Profile before introducing vectorization; maintain an exact scalar reference.

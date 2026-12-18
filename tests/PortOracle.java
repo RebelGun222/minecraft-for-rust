@@ -33,6 +33,8 @@ class PortOracle {
                 out.resolve("worldgen/base-columns.txt").toString(),out.resolve("column-density").toString()});
             LongSetOracle.main(new String[]{out.resolve("long-set").toString()});
             SimplexOracle.main(new String[]{out.resolve("simplex").toString()});
+            BiomeTemperatureOracle.main(new String[]{out.resolve("biome-temperature").toString()});
+            WorldgenWrapperOracle.main(new String[]{out.resolve("worldgen-wrapper").toString()});
             UpscaleOracle.main(new String[]{out.resolve("upscale").toString()});
         }
         System.out.println("MC_SUITE done");

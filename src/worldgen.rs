@@ -38,6 +38,7 @@ fn mix_stafford13(mut v:u64)->u64{
 }
 
 /// Java's 48-bit LCG; shares next(bits) across sequential octave construction.
+#[derive(Clone,Debug)]
 pub(crate) struct Legacy48(u64);
 impl Legacy48 {
     const MULTIPLIER:u64=0x5deece66d;
@@ -74,7 +75,9 @@ impl PerlinStream {
     }
 }
 
+#[derive(Clone,Debug)]
 pub struct WorldRandom {lo:u64, hi:u64}
+#[derive(Clone,Debug)]
 pub struct PositionalRandom {lo:u64, hi:u64}
 impl WorldRandom{
     pub fn new(seed:i64)->Self{
@@ -493,3 +496,6 @@ fn vanilla_smeared_perlin_matches_original_bits(){
 
 #[path="horizon_simplex.rs"]
 pub(crate) mod horizon_simplex;
+
+#[path="horizon_worldgen_random.rs"]
+pub(crate) mod horizon_worldgen_random;

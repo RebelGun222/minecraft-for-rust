@@ -14,7 +14,7 @@ hmac = "0.12"
 sha2 = "0.10"
 rand_core = { version = "0.6", features = ["getrandom"] }
 x25519-dalek = "2"
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 uuid = { version = "1", features = ["v3"] }
 md5 = "0.7"
 macroquad = "0.4.14"
