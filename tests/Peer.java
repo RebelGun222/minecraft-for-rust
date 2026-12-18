@@ -124,7 +124,7 @@ public class Peer {
                 expect(0, v(779), "127.0.0.1", port >> 8, port, 2);
                 var hello = recv();
                 check(hello.length == 23 && hello[0] == 0);
-                byte[] profile = Arrays.copyOfRange(hello, 1, hello.length);
+                byte[] profile = cat(Arrays.copyOfRange(hello, 7, 23), "Steve");
                 if (crypto) exchange();
                 send(4, v(256), "test:probe", 1, 2);
                 expect(2, v(256), 0);

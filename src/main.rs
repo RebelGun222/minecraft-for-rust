@@ -102,7 +102,8 @@ fn status(host: &str, port: u16, ping: bool) -> io::Result<()> {
     if read_varint(&mut response)? != 0 { return Err(invalid("unexpected status packet")); }
     let json = read_string(&mut response)?;
     if !response.is_empty() { return Err(invalid("trailing bytes in status packet")); }
-    println!("{json}");
+    let parsed: serde_json::Value = serde_json::from_str(json).map_err(|_| invalid("invalid status JSON"))?;
+    println!("{parsed}");
     if ping {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?.as_millis() as i64;
         let mut payload = vec![1];
@@ -119,9 +120,50 @@ fn status(host: &str, port: u16, ping: bool) -> io::Result<()> {
     Ok(())
 }
 
+fn prompt(label: &str, default: &str) -> anyhow::Result<String> {
+    print!("{label} [{default}] > ");
+    io::stdout().flush()?;
+    let mut line = String::new();
+    anyhow::ensure!(io::stdin().read_line(&mut line)? > 0, "input closed");
+    let value = line.trim();
+    Ok(if value.is_empty() { default } else { value }.to_owned())
+}
+
+fn menu() -> anyhow::Result<()> {
+    println!("Minecraft for Rust 0.2   /   Java 26.4.1   /   протокол 779");
+    println!("Проверка соединения до первого чанка. Без графики.");
+    println!("1. Статус и задержка\n2. Вход на тестовый сервер по нику\n3. Вход через Microsoft\n0. Выход");
+    let mode = match prompt("Режим", "1")?.as_str() {
+        "1" => "ping",
+        "2" => "join",
+        "3" => "online",
+        "0" => return Ok(()),
+        _ => anyhow::bail!("Неизвестный режим"),
+    };
+    let mut args = vec![mode.to_owned(), prompt("Сервер", "127.0.0.1")?, prompt("Порт", "25565")?];
+    if mode == "join" {
+        args.push(prompt("Ник", "Steve")?);
+    } else if mode == "online" {
+        args.push(prompt("Client ID твоего приложения Microsoft", "")?);
+    }
+    run(&args)
+}
+
 fn main() -> anyhow::Result<()> {
+    use std::io::IsTerminal;
     let args: Vec<_> = env::args().skip(1).collect();
-    match args.as_slice() {
+    if args.is_empty() && io::stdin().is_terminal() {
+        let result = menu();
+        if let Err(e) = &result { eprintln!("Ошибка: {e:#}"); }
+        let _ = prompt("Нажми Enter для выхода", "");
+        if result.is_err() { std::process::exit(1); }
+        return Ok(());
+    }
+    run(&args)
+}
+
+fn run(args: &[String]) -> anyhow::Result<()> {
+    match args {
         [] => help(),
         [cmd] if cmd == "--help" || cmd == "-h" => help(),
         [cmd, host, rest @ ..] if matches!(cmd.as_str(), "status" | "ping") && rest.len() <= 1 => {

@@ -17,8 +17,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --all-targets
-      - run: cargo build --release
+      - run: cargo test --locked --all-targets
+      - run: cargo build --locked --release
       - name: Export dependency resolution and formatted sources
         if: runner.os == 'Linux'
         run: cargo fmt
@@ -28,6 +28,7 @@ jobs:
           name: rust-sources
           path: |
             src/*.rs
+            tests/*.rs
             Cargo.lock
             Cargo.toml
       - uses: actions/setup-java@v5
