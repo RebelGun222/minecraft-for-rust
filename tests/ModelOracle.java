@@ -25,6 +25,9 @@ import org.joml.Vector3fc;
 
 class ModelOracle {
     static final Identifier MATERIAL = Identifier.parse("minecraft:block/oak_planks");
+    static final List<String> FAMILIES=List.of("oak_slab","oak_stairs","spruce_slab","spruce_stairs",
+        "oak_planks","spruce_planks","oak_log","cobblestone");
+    record Face(BakedQuad quad,String texture) {}
     static final class Sprite extends TextureAtlasSprite {
         Sprite(SpriteContents contents) { super(MATERIAL, contents, 16, 16, 0, 0, 0); }
     }
@@ -41,12 +44,21 @@ class ModelOracle {
     static Vector3f xyz(JsonArray v) { return new Vector3f(v.get(0).getAsFloat(),v.get(1).getAsFloat(),v.get(2).getAsFloat()); }
     static Quadrant rotate(JsonObject v,String key) {return Quadrant.parseJson(v.has(key)?v.get(key).getAsInt():0);}
     static Direction name(String n) {return Direction.valueOf(n.toUpperCase(Locale.ROOT));}
-    static List<BakedQuad> bake(ZipFile jar, JsonObject v, BakedQuad.MaterialInfo mat) throws Exception {
+    static List<Face> bake(ZipFile jar, JsonObject v, BakedQuad.MaterialInfo mat) throws Exception {
         var model = read(jar,geom(v.get("model").getAsString()));
-        while (!model.has("elements")) model=read(jar,geom(model.get("parent").getAsString()));
+        var textures = new HashMap<String,String>();
+        JsonArray elements = null;
+        for (int i=0;i<12;i++) {
+            if (model.has("textures")) model.getAsJsonObject("textures").entrySet()
+                .forEach(e->textures.putIfAbsent(e.getKey(),e.getValue().getAsString()));
+            if (elements==null&&model.has("elements")) elements=model.getAsJsonArray("elements");
+            if (!model.has("parent")) break;
+            model=read(jar,geom(model.get("parent").getAsString()));
+        }
+        if (elements==null) throw new IllegalStateException("missing geometry");
         var state = new Variant.SimpleModelState(rotate(v,"x"),rotate(v,"y"),Quadrant.R0,v.has("uvlock")&&v.get("uvlock").getAsBoolean()).asModelState();
-        var out = new ArrayList<BakedQuad>();
-        for (var element : model.getAsJsonArray("elements")) {
+        var out = new ArrayList<Face>();
+        for (var element : elements) {
             var e = element.getAsJsonObject();
             for (var f : new TreeMap<>(e.getAsJsonObject("faces").asMap()).entrySet()) {
                 var j=f.getValue().getAsJsonObject();
@@ -55,8 +67,12 @@ class ModelOracle {
                 // oak_planks uses implicit full-face UV on its inherited full cube.
                 if (uv==null) uv=JsonParser.parseString("[0,0,16,16]").getAsJsonArray();
                 var mapping=new CuboidFace.UVs(uv.get(0).getAsFloat(),uv.get(1).getAsFloat(),uv.get(2).getAsFloat(),uv.get(3).getAsFloat());
-                out.add(FaceBakery.bakeQuad(INTERNER,xyz(e.getAsJsonArray("from")),xyz(e.getAsJsonArray("to")),mapping,
-                    rotate(j,"rotation"),mat,dir,state,null));
+                String texture=j.get("texture").getAsString();
+                for(int depth=0;depth<12&&texture.startsWith("#");depth++){
+                    texture=Objects.requireNonNull(textures.get(texture.substring(1)));
+                }
+                out.add(new Face(FaceBakery.bakeQuad(INTERNER,xyz(e.getAsJsonArray("from")),xyz(e.getAsJsonArray("to")),mapping,
+                    rotate(j,"rotation"),mat,dir,state,null),texture.replace("minecraft:","")));
             }
         }
         return out;
@@ -66,8 +82,8 @@ class ModelOracle {
         Bootstrap.bootStrap();
         try (var jar=new ZipFile(args[0]); var sprite=new Sprite(new SpriteContents(MATERIAL,new FrameSize(16,16),new NativeImage(16,16,true)))) {
             var mat=new BakedQuad.MaterialInfo(sprite,null,null,null,null,-1,null,0);
-            var variants=Map.of("oak_slab",read(jar,"blockstates/oak_slab").getAsJsonObject("variants"),
-                                "oak_stairs",read(jar,"blockstates/oak_stairs").getAsJsonObject("variants"));
+            var variants=new HashMap<String,JsonObject>();
+            for(var family:FAMILIES) variants.put(family,read(jar,"blockstates/"+family).getAsJsonObject("variants"));
             for (var s : Block.BLOCK_STATE_REGISTRY) {
                 String block=BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
                 if (!variants.containsKey(block)) continue;
@@ -75,9 +91,10 @@ class ModelOracle {
                 s.getValues().forEach(v->{var p=v.property(); if(!p.getName().equals("waterlogged")) props.put(p.getName(),v.valueName());});
                 String selector=String.join(",",props.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toList());
                 int id=Block.getId(s);
-                System.out.printf(Locale.ROOT,"MC_MODEL_STATE %d %s %s%n",id,block,selector);
-                for (var q : bake(jar, variants.get(block).getAsJsonObject(selector), mat)) {
-                    var r=new StringBuilder("MC_QUAD ").append(id).append(" ").append(q.direction().get3DDataValue());
+                System.out.printf(Locale.ROOT,"MC_MODEL_STATE %d %s %s%n",id,block,selector.isEmpty()?"-":selector);
+                for (var face : bake(jar, variants.get(block).getAsJsonObject(selector), mat)) {
+                    var q=face.quad();
+                    var r=new StringBuilder("MC_QUAD ").append(id).append(" ").append(q.direction().get3DDataValue()).append(" ").append(face.texture());
                     for (int i=0;i<4;i++) {
                         var p=q.position(i); long uv=q.packedUV(i);
                         for (float v : new float[]{p.x(),p.y(),p.z(),UVPair.unpackU(uv),UVPair.unpackV(uv)})

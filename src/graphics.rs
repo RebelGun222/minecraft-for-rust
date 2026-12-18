@@ -365,7 +365,7 @@ impl World {
         index(p).is_some_and(|i| !matches!(self.cells[i],0|5|7) && !self.collision_overrides.contains_key(&i))
     }
 
-    fn oak_vertices(&self, pos: IVec3) -> Option<Vec<Vertex>> {
+    fn model_vertices(&self, pos: IVec3) -> Option<Vec<Vertex>> {
         let state = self.model_cells.get(&index(pos)?)?;
         let quads = &self.models.quads[state];
         let mut vertices = Vec::with_capacity(quads.len()*4);
@@ -375,7 +375,7 @@ impl World {
             for i in 0..4 {
                 let [u,v] = q.uv[i].map(|n| n.clamp(0.,1.));
                 vertices.push(Vertex::new2(pos.as_vec3()+Vec3::from_array(q.points[i]),
-                    vec2((7.01+u*0.98)/12.,0.01+v*0.98),
+                    vec2((q.tile as f32+0.01+u*0.98)/12.,0.01+v*0.98),
                     Color::new(light,light,light,1.)));
             }
         }
@@ -401,7 +401,7 @@ impl World {
                     if b == 0 {
                         continue;
                     }
-                    if let Some(vertices) = self.oak_vertices(p) {
+                    if let Some(vertices) = self.model_vertices(p) {
                         for face in vertices.chunks_exact(4) {
                             let id = m.vertices.len() as u16;
                             m.vertices.extend_from_slice(face);
@@ -489,9 +489,9 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
     let local = cols.is_empty() && level.is_none();
     let models = jar_path().map(|p| BlockModels::from_jar(&p)).and_then(|result|match result {
         Ok(models) => Some(models),
-        Err(e) => {eprintln!("Oak models unavailable: {e}"); None}
+        Err(e) => {eprintln!("Block models unavailable: {e}"); None}
     }).unwrap_or_default();
-    if !models.quads.is_empty() {println!("Loaded {} oak model states",models.quads.len());}
+    if !models.quads.is_empty() {println!("Loaded {} block model states",models.quads.len());}
     let mut w = World::with_models(Arc::new(models));
     if local {
         w.demo()
@@ -719,17 +719,21 @@ fn terrain_collision_and_boundaries() {
 
 #[test]
 fn java_chunk_collision_fixture() {
-    let refs = include_str!("../tests/fixtures/26.4.1-block-hits.txt");
+    check_collision_rows(include_str!("../tests/fixtures/26.4.1-block-hits.txt"),106);
+}
+
+#[cfg(test)]
+fn check_collision_rows(refs: &str, count: usize) {
     let mut ids = refs.lines().map(|line| line.split_whitespace().next().unwrap().parse::<u32>().unwrap()).collect::<Vec<_>>();
     ids.dedup();
-    assert_eq!(ids.len(), 106);
+    assert_eq!(ids.len(), count);
     let mut blocks = vec![0; 4096];
     for (n, &id) in ids.iter().enumerate() {
         let (x, z) = ((n % 8) * 2, (n / 8) * 2);
         // Space test blocks apart in the same column so adjacent shapes can't hide an error.
         blocks[(z % 16) * 16 + x + (z / 16) * 4 * 256] = id;
     }
-    let mut section = vec![0, 105, 0, 16, 15];
+    let mut section = vec![0, count as u8, 0, 16, 15];
     // Network-style direct palette. State IDs come from the Java oracle, not the tile table.
     for states in blocks.chunks(4) {
         let word = states.iter().enumerate().fold(0u64, |w, (i, id)| w | (u64::from(*id) << (15*i)));
@@ -760,23 +764,27 @@ fn java_chunk_collision_fixture() {
     assert!(!world.collision_overrides.is_empty());
     world.clear_column(5, 5);
     assert!(world.collision_overrides.is_empty());
-    assert!(!world.hits(vec3(7.5, 1.8, 5.5))); // Old stone is no longer solid.
+    assert!(!world.hits(vec3(7.5, 1.8, 5.5))); // Old cell is gone.
     world.load_at(&column, 5, 5);
-    assert!(world.hits(vec3(7.5, 1.8, 5.5))); // Reload preserves collision.
+    if count==106 {assert!(world.hits(vec3(7.5, 1.8, 5.5)));} // Old stone reload.
 
 }
 
 
 #[test]
 fn java_chunk_target_fixture() {
+    check_target_rows(include_str!("../tests/fixtures/26.4.1-block-targets.txt"),1272);
+}
+
+#[cfg(test)]
+fn check_target_rows(refs: &str, count: usize) {
     use crate::chunk::Section;
-    let refs = include_str!("../tests/fixtures/26.4.1-block-targets.txt");
     let offset = ivec3(8, 8, 8);
     let offset_vec = offset.as_vec3();
     let mut world = World::new();
     let mut previous = None;
     let mut failures = Vec::new();
-    assert_eq!(refs.lines().count(), 1272);
+    assert_eq!(refs.lines().count(), count);
     for row in refs.lines() {
         let v = row.split_whitespace().map(|x| x.parse::<f64>().unwrap()).collect::<Vec<_>>();
         let id = v[0] as u32;
@@ -810,16 +818,16 @@ fn oak_model_vertices_survive_section_reload() {
     let pos=ivec3(8,0,8);
     let col=Column{x:0,z:0,sections:vec![Section{blocks,biomes:vec![0;64],non_air:1,fluids:0}]};
     w.load_at(&col,8,8);
-    let model=w.oak_vertices(pos).unwrap();
+    let model=w.model_vertices(pos).unwrap();
     assert_eq!(model.len(),24);
     assert_eq!(model.iter().map(|x|x.position.y).fold(0.,f32::max),0.5);
     w.clear_column(8,8);
-    assert!(w.oak_vertices(pos).is_none());
+    assert!(w.model_vertices(pos).is_none());
     w.load_at(&col,8,8);
-    assert_eq!(w.oak_vertices(pos).unwrap().len(),24);
+    assert_eq!(w.model_vertices(pos).unwrap().len(),24);
     let empty=w.reset_with_models();
-    assert!(empty.oak_vertices(pos).is_none());
-    assert_eq!(empty.models.quads.len(),86);
+    assert!(empty.model_vertices(pos).is_none());
+    assert_eq!(empty.models.quads.len(),178);
 }
 
 #[test]
@@ -830,24 +838,24 @@ fn oak_native_mesh_capture() {
     let done=Arc::new(std::sync::atomic::AtomicBool::new(false));
     let saved=done.clone();
     macroquad::Window::from_config(Conf {
-        window_title: "Oak model render test".into(), window_width: 900, window_height: 520,
+        window_title: "Block model render test".into(), window_width: 900, window_height: 520,
         ..Default::default()
     }, async move {
         let path_jar = jar_path().unwrap();
         let models = Arc::new(BlockModels::from_jar(&path_jar).unwrap());
         let mut world = World::with_models(models);
         let mut blocks = vec![0;4096];
-        for (x,id) in [16005,16003,16007,5464,5466,5470].into_iter().enumerate() {
-            blocks[x*2+2+6*16+8*256]=id;
+        for (x,id) in [16005,16011,139,140,141,11893,11899,14].into_iter().enumerate() {
+            blocks[x*2+1+6*16+8*256]=id;
         }
-        let col=Column{x:0,z:0,sections:vec![Section{blocks,biomes:vec![0;64],non_air:6,fluids:0}]};
+        let col=Column{x:0,z:0,sections:vec![Section{blocks,biomes:vec![0;64],non_air:8,fluids:0}]};
         world.load_at(&col,0,0);
         let atlas = atlas();
         let meshes = world.region(&atlas,0,0,16);
-        assert!(meshes.iter().map(|m|m.indices.len()).sum::<usize>()>6*36);
+        assert!(meshes.iter().map(|m|m.indices.len()).sum::<usize>()>8*36);
         for f in 0..5 {
             clear_background(Color::from_rgba(54,73,92,255));
-            set_camera(&Camera3D{position:vec3(7.5,13.8,14.),target:vec3(7.5,8.35,6.5),up:Vec3::Y,
+            set_camera(&Camera3D{position:vec3(8.5,14.2,17.),target:vec3(8.5,8.4,6.5),up:Vec3::Y,
                 fovy:60f32.to_radians(),..Default::default()});
             for m in &meshes {draw_mesh(m);}
             set_default_camera();
@@ -863,4 +871,14 @@ fn oak_native_mesh_capture() {
         }
     });
     assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+
+#[test]
+#[ignore = "requires spruce Java oracle output"]
+fn java_spruce_collision_and_target_contract() {
+    let hits=std::fs::read_to_string(std::env::var_os("MC_SPRUCE_HITS").unwrap()).unwrap();
+    let rays=std::fs::read_to_string(std::env::var_os("MC_SPRUCE_RAYS").unwrap()).unwrap();
+    check_collision_rows(&hits,86);
+    check_target_rows(&rays,1032);
 }

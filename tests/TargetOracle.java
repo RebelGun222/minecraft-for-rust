@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 class TargetOracle {
+    static final Set<String> SPRUCE = Set.of("spruce_slab","spruce_stairs");
     static final Set<String> BLOCKS = Set.of("air", "cave_air", "void_air", "water", "stone", "oak_slab", "oak_stairs");
     static final BlockPos BACK = new BlockPos(0, 0, 1);
     record FakeWorld(BlockState front, boolean withBack) implements BlockGetter {
@@ -44,7 +45,7 @@ class TargetOracle {
         Bootstrap.bootStrap();
         for (var state : Block.BLOCK_STATE_REGISTRY) {
             var name = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            if (!name.startsWith("minecraft:") || !BLOCKS.contains(name.substring(10))) continue;
+            if (!name.startsWith("minecraft:") || !(args.length>0&&args[0].equals("spruce") ? SPRUCE : BLOCKS).contains(name.substring(10))) continue;
             int id = Block.getId(state);
             var noBack = new FakeWorld(state, false);
             var shape = state.getShape(noBack, BlockPos.ZERO, CollisionContext.empty());

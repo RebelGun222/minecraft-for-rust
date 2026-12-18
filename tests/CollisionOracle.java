@@ -11,6 +11,7 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 
 class CollisionOracle {
+    static final Set<String> SPRUCE = Set.of("spruce_slab","spruce_stairs");
     static final Set<String> BLOCKS = Set.of("air", "cave_air", "void_air", "water", "stone", "oak_slab", "oak_stairs");
 
     public static void main(String[] args) {
@@ -18,7 +19,7 @@ class CollisionOracle {
         Bootstrap.bootStrap();
         for (var state : Block.BLOCK_STATE_REGISTRY) {
             var name = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            if (!name.startsWith("minecraft:") || !BLOCKS.contains(name.substring(10))) continue;
+            if (!name.startsWith("minecraft:") || !(args.length>0&&args[0].equals("spruce") ? SPRUCE : BLOCKS).contains(name.substring(10))) continue;
             var shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             int id = Block.getId(state);
             // Print one result per line; the launcher logger prepends its own header.

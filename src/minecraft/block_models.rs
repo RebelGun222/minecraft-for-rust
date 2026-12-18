@@ -4,6 +4,7 @@ use sha2::{Digest,Sha256};
 #[derive(Clone, Debug)]
 pub struct Quad {
     pub face: usize,
+    pub tile: usize,
     pub cull: Option<usize>,
     pub points: [[f32; 3]; 4],
     pub uv: [[f32; 2]; 4],
@@ -97,7 +98,11 @@ fn bake(jar: &mut Jar, variant: &Json) -> anyhow::Result<Vec<Quad>> {
                 let Some(slot)=tex.strip_prefix('#') else {break;};
                 tex=textures.get(slot).map(String::as_str).ok_or_else(||anyhow::anyhow!("missing texture slot"))?;
             }
-            anyhow::ensure!(file_key(tex)=="block/oak_planks", "unsupported texture {tex}");
+            let tile=match file_key(tex) {
+                "block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
+                "block/spruce_planks"=>9,"block/oak_log_top"=>10,
+                _=>anyhow::bail!("unsupported texture {tex}"),
+            };
             let uv=if f["uv"].is_null() {
                 anyhow::ensure!(lo==[0.;3] && hi==[1.;3], "implicit UV supported on full cubes only");
                 [0.,0.,1.,1.]
@@ -121,7 +126,7 @@ fn bake(jar: &mut Jar, variant: &Json) -> anyhow::Result<Vec<Quad>> {
                 let dot=|axis:[f32;3]| 0.5+(0..3).map(|j|p[j]*axis[j]).sum::<f32>();
                 [dot(du),dot(dv)]
             });
-            quads.push(Quad {face:into,cull,points,uv});
+            quads.push(Quad {face:into,tile,cull,points,uv});
         }
     }
     Ok(quads)
@@ -136,8 +141,7 @@ impl BlockModels {
             "model registry requires the checked Java 26.4.1 JAR");
         file.rewind()?;
         let mut jar=zip::ZipArchive::new(file)?;
-        let slab=read(&mut jar,"assets/minecraft/blockstates/oak_slab.json")?;
-        let stairs=read(&mut jar,"assets/minecraft/blockstates/oak_stairs.json")?;
+        let mut defs=HashMap::<&str,Json>::new();
         let mut quads=HashMap::new();
         let mut variants=HashMap::<(&str,&str),Vec<Quad>>::new();
         for row in include_str!("../../tests/fixtures/26.4.1-oak-model-states.txt").lines() {
@@ -145,7 +149,11 @@ impl BlockModels {
             let id=parts.next().unwrap().parse()?;
             let block=parts.next().unwrap();
             let selector=parts.next().unwrap();
-            let def=match block {"oak_slab"=>&slab,"oak_stairs"=>&stairs,_=>unreachable!()};
+            let selector=if selector=="-" {""} else {selector};
+            if !defs.contains_key(block) {
+                defs.insert(block,read(&mut jar,&format!("assets/minecraft/blockstates/{block}.json"))?);
+            }
+            let def=&defs[block];
             let key=(block,selector);
             if !variants.contains_key(&key) { variants.insert(key,bake(&mut jar,&def["variants"][selector])?); }
             quads.insert(id,variants[&key].clone());
@@ -157,24 +165,29 @@ impl BlockModels {
 #[test]
 #[ignore = "requires oracle output and original Java 26.4.1 assets"]
 fn java_oak_model_oracle() {
-    fn flatten(face: usize, mut vertices: [[i32;5];4]) -> Vec<i32> {
+    fn flatten(face: usize, tile: usize, mut vertices: [[i32;5];4]) -> Vec<i32> {
         vertices.sort();
-        std::iter::once(face as i32).chain(vertices.into_iter().flatten()).collect()
+        [face as i32,tile as i32].into_iter().chain(vertices.into_iter().flatten()).collect()
     }
     let path = std::env::var_os("MC_JAR").unwrap();
     let m = BlockModels::from_jar(Path::new(&path)).unwrap();
     let rows = std::fs::read_to_string(std::env::var_os("MC_MODEL_QUADS").unwrap()).unwrap();
     let mut want: HashMap<u32, Vec<Vec<i32>>> = HashMap::new();
     for row in rows.lines() {
-        let v = row.split_whitespace().map(|n| n.parse::<i32>().unwrap()).collect::<Vec<_>>();
+        let fields = row.split_whitespace().collect::<Vec<_>>();
+        let tile = match fields[2] {
+            "block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
+            "block/spruce_planks"=>9,"block/oak_log_top"=>10,_=>panic!("unsupported oracle texture"),
+        };
+        let v = fields.iter().enumerate().filter(|(i,_)|*i!=2).map(|(_,n)| n.parse::<i32>().unwrap()).collect::<Vec<_>>();
         assert_eq!(v.len(),22);
         let corners = std::array::from_fn(|i| v[2+i*5..7+i*5].try_into().unwrap());
-        want.entry(v[0] as u32).or_default().push(flatten(v[1] as usize,corners));
+        want.entry(v[0] as u32).or_default().push(flatten(v[1] as usize,tile,corners));
     }
-    assert_eq!(want.len(), 86);
+    assert_eq!(want.len(), 178);
     assert_eq!(m.quads.len(),want.len(),"modeled state count");
     for (id, mut expected) in want {
-        let mut got = m.quads[&id].iter().map(|q| flatten(q.face,std::array::from_fn(|i| {
+        let mut got = m.quads[&id].iter().map(|q| flatten(q.face,q.tile,std::array::from_fn(|i| {
             let [x,y,z] = q.points[i];
             let [u,v] = q.uv[i];
             [x,y,z,u,v].map(|n| (n*100000.).round() as i32)

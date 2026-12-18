@@ -12,7 +12,7 @@ pub fn state_shape(id: u32) -> Option<&'static StateShape> {
     static TABLE: OnceLock<HashMap<u32, StateShape>> = OnceLock::new();
     TABLE.get_or_init(|| {
         include_str!("../../tests/fixtures/26.4.1-block-shapes.txt")
-            .lines().map(|line| {
+            .lines().chain(include_str!("../../tests/fixtures/26.4.1-spruce-block-shapes.txt").lines()).map(|line| {
                 let mut fields = line.split_whitespace();
                 let id = fields.next().unwrap().parse().unwrap();
                 // This chooses the existing visual material, not the collision geometry.
@@ -20,6 +20,7 @@ pub fn state_shape(id: u32) -> Option<&'static StateShape> {
                     "air" | "cave_air" | "void_air" => 0,
                     "water" => 7,
                     "oak_slab" | "oak_stairs" => 8,
+                    "spruce_slab" | "spruce_stairs" => 10,
                     "stone" => 3,
                     _ => unreachable!("fixture block family"),
                 };
