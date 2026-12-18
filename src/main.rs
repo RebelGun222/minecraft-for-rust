@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod aquifer;
 mod offline;
 #[cfg(any(windows,test))] mod updater;
 #[allow(dead_code)] mod density_upscale;
@@ -182,6 +183,7 @@ fn main() -> anyhow::Result<()> {
         [cmd] if cmd == "demo" || cmd == "--screenshot" => {
             graphics::launch(vec![], cmd == "--screenshot")
         }
+        [cmd] if cmd == "--third-party-notices" => print!("{}", include_str!("../vendor/horizon-aquifer/LICENSE")),
         [cmd] if cmd == "--help" || cmd == "-h" => help(),
         [cmd, host, rest @ ..] if matches!(cmd.as_str(), "status" | "ping") && rest.len() <= 1 => {
             check_host(host)?;

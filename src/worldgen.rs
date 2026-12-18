@@ -490,3 +490,6 @@ fn vanilla_smeared_perlin_matches_original_bits(){
     }
     assert_eq!(rows.lines().count(),5782);
 }
+
+#[path="horizon_simplex.rs"]
+pub(crate) mod horizon_simplex;

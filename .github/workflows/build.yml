@@ -55,6 +55,7 @@ jobs:
           javac --release 17 -d classes launcher/Bootstrap.java
           jar --create --file dist/bootstrap.jar -C classes .
           Copy-Item target/release/minecraft-rust.exe,README.md,launcher/Install.cmd dist/
+          Copy-Item vendor/horizon-aquifer/LICENSE dist/HORIZON-MIT.txt
           Copy-Item dist/minecraft-rust.exe dist/minecraft-rust-windows-x64.exe
           Set-Content dist/UPDATE-TAG.txt "rust-win-$env:MC_RUST_BUILD"
           Set-Content fixture/versions/26.4.1/26.4.1.json '{"id":"26.4.1","javaVersion":{"majorVersion":25}}'

@@ -9,8 +9,10 @@ main regression compares Rust to the target version. A reference marked
 |---|---|---|---|
 | `WorldOptions.parseSeed`, `XoroshiroRandomSource`, `PerlinNoise.get` | `src/worldgen.rs` | Java 26.4.1 exact seed, RNG and scalar bits | Legacy noise volume and complete terrain pipeline |
 | `NormalNoise.create`, `NoiseStack.get` | `src/worldgen.rs` | 64 shared named samplers exact across Java; all 65 match Rust at the tested points | Bulk sampling and interpolation |
+| `SimplexNoise.get` scalar | `src/horizon_simplex.rs`, MIT Horizon primitive | 3,584 original points, 7,168 exact 2D/3D values against both Java versions | Use in biome/End terrain; independently verify the changed End logic |
 | `FlatLevelGeneratorSettings.updateLayers/getLayers` | `src/worldgen.rs` | Nine shared named preset layers; Rust uses target state IDs | Chunk fill, heightmaps, placement and menu integration |
 | `RandomSpreadStructurePlacement.getPotentialStructureChunk` | `src/minecraft/structure_spread.rs` | 20 original grids and synthetic edge cases match both versions | Eligibility, frequency, rings, biome checks and building generation |
+| Structure-reference set visit order | `src/minecraft/structure_order.rs`, MIT Horizon helper | 1,182 Java fastutil sets, 323,798 inputs, 251,027 exact visits including rehash and first insertion | Actual structure placement and shared RNG consumption |
 | `RandomState.sampleBlockValueUncached`, supported scalar density nodes | `src/density.rs` | 18 shared functions, 8,064 exact samples on each Java version and Rust | Biome classification; height surface and bulk upscaling |
 | `CubicSpline.Multipoint.sample`, `LerpFunction.Sampler.sampleValue` | `src/density.rs` | 12 original offset/factor/jaggedness/depth trees, 5,376 additional exact samples on both Java versions | Blending old chunks and connection to game |
 | `UpscaleFunction` scalar evaluation and ore-vein density | `src/density_upscale.rs`, `src/density.rs` | 5,370 interpolation samples and 2,240 additional selected ore-density samples, Java 26.4.1 | Bulk interpolation, placement of actual ore, and integration into chunks |
@@ -18,7 +20,7 @@ main regression compares Rust to the target version. A reference marked
 | Uncached `final_density` and selected cave graphs | `src/density.rs` | 4,480 exact scalar cases in Java 26.4.1: normal, amplified and large biomes plus entrances and spaghetti caves | Volume/cache semantics, old terrain blending, density around structures and aquifers |
 | Preliminary and chunk surface level | `src/density.rs` | 5,376 exact Java 26.4.1 uncached samples across the three Overworld presets | Chunk/column integration and material application |
 | Pre-aquifer density sign for 56 original columns | `src/density.rs`, `tests/BulkDensityOracle.java` | 21,504 points: Rust scalar bits match Java scalar; signs also match Java bulk at all points, but 1,935 raw float values differ between bulk and scalar | Exact bulk values; aquifers change 15 solidity decisions in this fixture |
-| `NoiseBasedChunkGenerator.getBaseColumn` | Not implemented in Rust | 56 original Java fingerprints in `tests/fixtures/26.4.1-overworld-base-columns.txt`, using absolute world Y for both solidity and block lookup | Match the 56 columns per voxel, then material/surface/carving/decorations |
+| `NoiseBasedChunkGenerator.getBaseColumn` | `src/aquifer.rs` with historical MIT Horizon aquifer | All 56 original Overworld columns across 7 seeds: identical 384-block hash and top Y, 21,504 states total and 7,034 solid positions | Full chunk parity including fluid update flags, surface materials, carving, decorations and GUI integration |
 
 ## Verification gate
 

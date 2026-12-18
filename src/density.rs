@@ -408,3 +408,49 @@ fn base_column_density_signs_match_before_aquifers(){
     assert!(columns.values().all(|ys|ys.len()==384));
     assert_eq!((positive,affected,different_bits),(7019,15,1935));
 }
+
+#[test]
+#[ignore="uses the pinned Java 26.4.1 original-column fingerprints"]
+fn mit_horizon_aquifers_match_original_block_columns(){
+    use crate::aquifer::{ColumnGenerator,SamplerFn,Substance};
+    use sha2::{Digest,Sha256};
+    let jar=std::env::var_os("MC_JAR").unwrap();
+    let jar=Path::new(&jar);
+    let config=jar_registry(jar,"data/minecraft/worldgen/noise_settings/").unwrap();
+    let config=&config["minecraft:overworld"];
+    let rows=include_str!("../tests/fixtures/26.4.1-overworld-base-columns.txt");
+    let [min_y,height,sea]=[&config["noise"]["min_y"],&config["noise"]["height"],&config["sea_level"]]
+        .map(|n|i32::try_from(n.as_i64().unwrap()).unwrap());
+    let mut group=None;
+    let mut generator=None;
+    let (mut solids,mut blocks)=(0,0);
+    for row in rows.lines(){
+        let f:Vec<_>=row.split_ascii_whitespace().collect();
+        let seed=f[0].parse::<i64>().unwrap();
+        let [x,z,top]=[f[1],f[2],f[3]].map(|s|s.parse::<i32>().unwrap());
+        if group!=Some(seed){
+            let mut compiler=ScalarDensity::open(jar,seed).unwrap();
+            let bind=|expr:Expr|->SamplerFn{Arc::new(move |p|expr.sample(p))};
+            let fields=["barrier","fluid_level_floodedness","fluid_level_spread","lava","exclusion","surface_level"]
+                .map(|k|bind(compiler.compile(&config["aquifers"][k],0).unwrap()));
+            let density=bind(compiler.compile(&config["noise_router"]["final_density"],0).unwrap());
+            generator=Some(ColumnGenerator::new(seed,min_y,height,sea,[0,89,105],fields,density).unwrap());
+            group=Some(seed);
+        }
+        let column=generator.as_ref().unwrap().sample(x,z).unwrap();
+        let mut hash=Sha256::new();
+        let mut actual_top=None;
+        for (i,block) in column.into_iter().enumerate(){
+            let id=match block{
+                Substance::Solid=>{solids+=1;-1},
+                Substance::State(id)=>id as i32,
+            };
+            if id!=0{actual_top=Some(min_y+i as i32);}
+            hash.update(id.to_be_bytes());
+            blocks+=1;
+        }
+        assert_eq!(actual_top,Some(top),"{row}");
+        assert_eq!(format!("{:x}",hash.finalize()),f[4],"{row}");
+    }
+    assert_eq!((blocks,solids),(21504,7034));
+}

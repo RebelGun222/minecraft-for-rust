@@ -31,6 +31,8 @@ class PortOracle {
             FinalDensityOracle.main(new String[]{out.resolve("surface-density").toString(),"surface"});
             BulkDensityOracle.main(new String[]{
                 out.resolve("worldgen/base-columns.txt").toString(),out.resolve("column-density").toString()});
+            LongSetOracle.main(new String[]{out.resolve("long-set").toString()});
+            SimplexOracle.main(new String[]{out.resolve("simplex").toString()});
             UpscaleOracle.main(new String[]{out.resolve("upscale").toString()});
         }
         System.out.println("MC_SUITE done");
