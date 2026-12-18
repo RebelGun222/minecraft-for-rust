@@ -5,16 +5,36 @@ use macroquad::prelude::*;
 use rebel_launcher::{parse_feed, Release, RELEASE_FEED};
 use std::{io::Read, path::PathBuf, process::Child, sync::mpsc, time::Duration};
 
-const BG:Color=Color::from_hex(0x16181d);
-const RAIL:Color=Color::from_hex(0x101216);
-const SURFACE:Color=Color::from_hex(0x262a33);
-const EDGE:Color=Color::from_hex(0x24272f);
-const ACCENT:Color=Color::from_hex(0x2f3d66);
-const A:Color=Color::from_hex(0x8ea6ff);
-const FG:Color=Color::from_hex(0xe4e7ec);
-const MUTED:Color=Color::from_hex(0xa0a7b4);
+const BG:Color=Color::from_hex(0x191820);
+const RAIL:Color=Color::from_hex(0x14131a);
+const SURFACE:Color=Color::from_hex(0x24222e);
+const EDGE:Color=Color::from_hex(0x363241);
+const ACCENT:Color=Color::from_hex(0x514078);
+const A:Color=Color::from_hex(0xa48cf2);
+const FG:Color=Color::from_hex(0xf0ecfa);
+const MUTED:Color=Color::from_hex(0xada6bb);
 const HORIZON:&str="https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.110";
 
+fn core_mark(x:f32,y:f32,s:f32){
+    let p=|a:f32,b:f32|vec2(x+a*s,y+b*s);
+    let left=Color::from_hex(0xa48cf2);
+    let right=Color::from_hex(0xc4b5fd);
+    let rect=|a:f32,b:f32,w:f32,h:f32,c|draw_rectangle(x+a*s,y+b*s,w*s,h*s,c);
+    rect(24.,24.,68.,24.,left);
+    draw_triangle(p(92.,24.),p(116.,24.),p(92.,48.),left);
+    rect(24.,48.,24.,44.,left);
+    draw_triangle(p(24.,92.),p(48.,92.),p(24.,116.),left);
+    rect(92.,72.,24.,44.,right);
+    draw_triangle(p(92.,72.),p(116.,48.),p(116.,72.),right);
+    rect(72.,92.,20.,24.,right);
+    draw_triangle(p(48.,116.),p(72.,92.),p(72.,116.),right);
+    rect(60.,60.,20.,20.,Color::from_hex(0x8063ce));
+}
+fn wordmark(f:Option<&Font>, x:f32, y:f32) {
+    for (i,c) in ["A","T","O","M","I","C"].iter().enumerate(){
+        label(f,c,x+i as f32*15.,y,17,FG);
+    }
+}
 fn config()->Conf{Conf{window_title:"Atomic".into(),window_width:820,window_height:510,window_resizable:false,high_dpi:false,..Default::default()}}
 fn label(f:Option<&Font>,s:&str,x:f32,y:f32,size:u16,c:Color){draw_text_ex(s,x,y,TextParams{font:f,font_size:size,color:c,..Default::default()});}
 fn button(f:Option<&Font>,s:&str,r:Rect,fill:Color,on:bool)->bool{
@@ -37,7 +57,11 @@ fn release_check()->Result<Option<Release>,String>{
     let agent=ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
     let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.1")
         .set("Accept","application/vnd.github+json").call()
-        .map_err(|e|format!("GitHub: {e}"))?;
+        .map_err(|e| match e {
+            ureq::Error::Status(403 | 429, _) => "GitHub ограничил запросы. Попробуйте позже.".to_owned(),
+            ureq::Error::Status(code, _) => format!("GitHub вернул HTTP {code}."),
+            ureq::Error::Transport(_) => "Нет связи с GitHub. Проверьте сеть.".to_owned(),
+        })?;
     let mut raw=Vec::new();
     response.into_reader().take(512*1024+1).read_to_end(&mut raw).map_err(|e|e.to_string())?;
     let installed=option_env!("ATOMIC_BUILD").and_then(|s|s.parse::<u64>().ok()).unwrap_or(0);
@@ -86,8 +110,8 @@ async fn main(){
         draw_rectangle(0.,43.,820.,1.,EDGE);
         draw_rectangle(0.,482.,820.,28.,RAIL);
         draw_rectangle(0.,482.,820.,1.,EDGE);
-        draw_rectangle(17.,14.,8.,17.,A);
-        label(f,"Atomic",36.,30.,22,FG);
+        core_mark(9.,4.,0.26);
+        wordmark(f,48.,28.);
         label(f,"Minecraft 26.3 / Rust",650.,29.,14,MUTED);
         label(f,"ПРОЕКТ",20.,72.,13,MUTED);
         for (i,name) in ["Игра","Обновления","Настройка"].into_iter().enumerate(){
@@ -101,8 +125,11 @@ async fn main(){
         match tab{
             0=>{
                 label(f,"Minecraft 26.3",246.,166.,25,FG);
-                label(f,"Запуск через официальный компонент Horizon",246.,199.,17,MUTED);
-                label(f,if backend.is_some(){"Компонент Horizon найден."}else{"Сначала добавьте компонент Horizon в разделе «Настройка»."},246.,234.,16,MUTED);
+                draw_rectangle(656.,146.,108.,108.,BG);
+                core_mark(656.,146.,108./140.);
+                label(f,"Beyond the Core",660.,275.,13,MUTED);
+                label(f,"Запуск через Horizon",246.,199.,17,MUTED);
+                label(f,if backend.is_some(){"Компонент Horizon найден."}else{"Добавьте Horizon через «Настройку»."},246.,234.,16,MUTED);
                 if button(f,"Играть",Rect::new(246.,278.,150.,38.),ACCENT,backend.is_some()&&child.is_none()){
                     if let Some(path)=&backend{match game::start(path,true){Ok(p)=>{child=Some(p);status="Horizon запускает игру…".into();}Err(e)=>status=format!("Не удалось запустить Horizon: {e}")}}
                 }

@@ -36,7 +36,7 @@ jobs:
           Expand-Archive -Path horizon-backend.zip -DestinationPath dist/Atomic/backend
           if (-not (Test-Path dist/Atomic/backend/horizon-launcher.exe -PathType Leaf)) { throw 'Horizon executable is missing' }
           Copy-Item rebel-launcher/target/release/Atomic.exe dist/Atomic/
-          Copy-Item rebel-launcher/README.ru.md,LICENSE,THIRD_PARTY_NOTICES.md dist/Atomic/
+          Copy-Item rebel-launcher/README.ru.md,rebel-launcher/assets/atomic-core.svg,LICENSE,THIRD_PARTY_NOTICES.md dist/Atomic/
           Copy-Item LICENSES dist/Atomic/ -Recurse
       - name: Verify Windows executables and documented launch backend
         shell: pwsh
