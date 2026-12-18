@@ -31,7 +31,7 @@ impl Level{
         self.tiles.clear();self.dirty.clear();*w=w.reset_with_models();
         for x in 0..8{for z in 0..8{self.dirty.insert(((self.origin.x>>4)+x,(self.origin.z>>4)+z));}}
     }
-    pub fn poll(&mut self,w:&mut World,t:&Texture2D,eye:&mut Vec3,yaw:&mut f32,pitch:&mut f32,slot:&mut usize,speed:&mut f32){
+    pub fn poll(&mut self,w:&mut World,t:&BlockAtlas,eye:&mut Vec3,yaw:&mut f32,pitch:&mut f32,slot:&mut usize,speed:&mut f32){
         if self.closed && is_key_pressed(KeyCode::R){
             *self=Self::new(live::start(self.link.host.clone(),self.link.port,self.link.name.clone()));*w=w.reset_with_models();
         }

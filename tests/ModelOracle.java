@@ -92,7 +92,25 @@ class ModelOracle {
                 if (!variants.containsKey(block)) continue;
                 var props=new TreeMap<String,String>();
                 s.getValues().forEach(v->{var p=v.property(); if(!p.getName().equals("waterlogged")) props.put(p.getName(),v.valueName());});
-                String selector=String.join(",",props.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toList());
+                var matches = variants.get(block).keySet().stream().filter(key ->
+                    key.isEmpty() || Arrays.stream(key.split(",")).allMatch(clause -> {
+                        var pair = clause.split("=", 2);
+                        return pair.length==2 && Arrays.asList(pair[1].split("\\|")).contains(props.get(pair[0]));
+                    })).toList();
+                if (matches.size()!=1) throw new IllegalStateException("ambiguous selector for "+s+" : "+matches);
+                String selector=matches.getFirst();
+                if (!block.endsWith("_slab")&&!block.endsWith("_stairs")) {
+                    var ctx=net.minecraft.world.level.EmptyBlockGetter.INSTANCE;
+                    var pos=net.minecraft.core.BlockPos.ZERO;
+                    var collision=s.getCollisionShape(ctx,pos);
+                    var outline=s.getShape(ctx,pos,net.minecraft.world.phys.shapes.CollisionContext.empty());
+                    var full=net.minecraft.world.phys.shapes.Shapes.block();
+                    var xor=net.minecraft.world.phys.shapes.BooleanOp.NOT_SAME;
+                    if(net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(collision,full,xor) ||
+                       net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(outline,full,xor)) {
+                        throw new IllegalStateException("non-cube without shape fixture: "+s);
+                    }
+                }
                 int id=Block.getId(s);
                 System.out.printf(Locale.ROOT,"MC_MODEL_STATE %d %s %s%n",id,block,selector.isEmpty()?"-":selector);
                 var entry=variants.get(block).get(selector);

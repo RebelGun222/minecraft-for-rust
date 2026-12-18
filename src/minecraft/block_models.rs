@@ -10,10 +10,31 @@ pub struct Quad {
     pub uv: [[f32; 2]; 4],
 }
 
-#[derive(Default)]
+pub const BASE_TEXTURES: [&str; 12] = [
+    "grass_block_top",
+    "dirt",
+    "stone",
+    "oak_log",
+    "oak_leaves",
+    "sand",
+    "water_still",
+    "oak_planks",
+    "cobblestone",
+    "spruce_planks",
+    "oak_log_top",
+    "grass_block_side",
+];
 pub struct BlockModels {
     pub quads: HashMap<u32, Vec<ModelChoice>>,
+    pub textures: Vec<String>,
 }
+
+impl Default for BlockModels {
+    fn default() -> Self {
+        Self {quads:HashMap::new(),textures:BASE_TEXTURES.iter().map(|n|format!("block/{n}")).collect()}
+    }
+}
+
 
 #[derive(Clone, Debug)]
 pub struct ModelChoice {
@@ -85,7 +106,7 @@ fn basis(face: usize, n: usize) -> [f32;3] {
     std::array::from_fn(|i| (((CORNERS[face][n]>>i)&1) as f32)-(((CORNERS[face][0]>>i)&1) as f32))
 }
 
-fn bake(jar: &mut Jar, variant: &Json) -> anyhow::Result<Vec<Quad>> {
+fn bake(jar: &mut Jar, variant: &Json, atlas: &mut Vec<String>) -> anyhow::Result<Vec<Quad>> {
     let mut model=variant["model"].as_str().ok_or_else(||anyhow::anyhow!("missing model id"))?.to_owned();
     let x=quadrant(&variant["x"])?;
     let y=quadrant(&variant["y"])?;
@@ -122,10 +143,18 @@ fn bake(jar: &mut Jar, variant: &Json) -> anyhow::Result<Vec<Quad>> {
                 let Some(slot)=tex.strip_prefix('#') else {break;};
                 tex=textures.get(slot).map(String::as_str).ok_or_else(||anyhow::anyhow!("missing texture slot"))?;
             }
-            let tile=match file_key(tex) {
-                "block/dirt"=>1,"block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
-                "block/spruce_planks"=>9,"block/oak_log_top"=>10,
-                _=>anyhow::bail!("unsupported texture {tex}"),
+            let texture=file_key(tex);
+            anyhow::ensure!(texture.starts_with("block/") && texture[6..].bytes().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c==b'_'),"invalid block texture {texture}");
+            let tile=if let Some(tile)=atlas.iter().position(|key|key==texture){tile} else {
+                anyhow::ensure!(atlas.len()<1024,"texture atlas limit");
+                let mut header=[0u8;24];
+                let path=format!("assets/minecraft/textures/{texture}.png");
+                jar.by_name(&path)?.read_exact(&mut header)?;
+                anyhow::ensure!(header[..8]==*b"\x89PNG\r\n\x1a\n"
+                    && header[16..20]==16u32.to_be_bytes() && header[20..24]==16u32.to_be_bytes(),
+                    "unsupported non-static texture {texture}");
+                atlas.push(texture.to_owned());
+                atlas.len()-1
             };
             let uv=if f["uv"].is_null() {
                 anyhow::ensure!(lo==[0.;3] && hi==[1.;3], "implicit UV supported on full cubes only");
@@ -167,6 +196,7 @@ impl BlockModels {
         let mut jar=zip::ZipArchive::new(file)?;
         let mut defs=HashMap::<&str,Json>::new();
         let mut quads=HashMap::new();
+        let mut textures=Self::default().textures;
         let mut variants=HashMap::<(&str,&str),Vec<ModelChoice>>::new();
         for row in include_str!("../../tests/fixtures/26.4.1-oak-model-states.txt").lines() {
             let mut parts=row.split_whitespace();
@@ -191,43 +221,39 @@ impl BlockModels {
                     };
                     total=total.checked_add(weight).filter(|&v|v<=i32::MAX as u32)
                         .ok_or_else(||anyhow::anyhow!("variant weight overflow"))?;
-                    Ok(ModelChoice {weight,quads:bake(&mut jar,v)?})
+                    Ok(ModelChoice {weight,quads:bake(&mut jar,v,&mut textures)?})
                 }).collect::<anyhow::Result<Vec<_>>>()?;
                 variants.insert(key,choices);
             }
             quads.insert(id,variants[&key].clone());
         }
-        Ok(Self {quads})
+        Ok(Self {quads,textures})
     }
 }
 
 #[test]
 #[ignore = "requires oracle output and original Java 26.4.1 assets"]
 fn java_oak_model_oracle() {
-    fn flatten(face: usize, tile: usize, mut vertices: [[i32;5];4]) -> Vec<i32> {
+    fn flatten(face: usize, texture: &str, mut vertices: [[i32;5];4]) -> (usize,String,[[i32;5];4]) {
         vertices.sort();
-        [face as i32,tile as i32].into_iter().chain(vertices.into_iter().flatten()).collect()
+        (face, texture.to_owned(), vertices)
     }
     let path = std::env::var_os("MC_JAR").unwrap();
     let m = BlockModels::from_jar(Path::new(&path)).unwrap();
     let rows = std::fs::read_to_string(std::env::var_os("MC_MODEL_QUADS").unwrap()).unwrap();
-    let mut want: HashMap<(u32,usize), Vec<Vec<i32>>> = HashMap::new();
+    let mut want: HashMap<(u32,usize), Vec<_>> = HashMap::new();
     for row in rows.lines() {
         let fields = row.split_whitespace().collect::<Vec<_>>();
-        let tile = match fields[3] {
-            "block/dirt"=>1,"block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
-            "block/spruce_planks"=>9,"block/oak_log_top"=>10,_=>panic!("unsupported oracle texture"),
-        };
         let v = fields.iter().enumerate().filter(|(i,_)|*i!=3).map(|(_,n)| n.parse::<i32>().unwrap()).collect::<Vec<_>>();
         assert_eq!(v.len(),23);
         let corners = std::array::from_fn(|i| v[3+i*5..8+i*5].try_into().unwrap());
-        want.entry((v[0] as u32,v[1] as usize)).or_default().push(flatten(v[2] as usize,tile,corners));
+        want.entry((v[0] as u32,v[1] as usize)).or_default().push(flatten(v[2] as usize,fields[3],corners));
     }
     assert!(!want.is_empty(), "oracle provided no quads");
     assert_eq!(m.quads.len(),include_str!("../../tests/fixtures/26.4.1-oak-model-states.txt").lines().count(),"modeled state count");
     assert_eq!(m.quads.values().map(Vec::len).sum::<usize>(),want.len(),"modeled variants");
     for ((id,index), mut expected) in want {
-        let mut got = m.quads[&id][index].quads.iter().map(|q| flatten(q.face,q.tile,std::array::from_fn(|i| {
+        let mut got = m.quads[&id][index].quads.iter().map(|q| flatten(q.face,&m.textures[q.tile],std::array::from_fn(|i| {
             let [x,y,z] = q.points[i];
             let [u,v] = q.uv[i];
             [x,y,z,u,v].map(|n| (n*100000.).round() as i32)

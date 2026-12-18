@@ -4,23 +4,9 @@ mod client_level;
 use macroquad::models::Vertex;
 use macroquad::prelude::*;
 use std::{collections::HashMap, io::Read, path::PathBuf, sync::Arc};
-use crate::minecraft::block_models::{BlockModels, NORMAL};
+use crate::minecraft::block_models::{BlockModels, BASE_TEXTURES, NORMAL};
 const N: i32 = 128;
 const H: i32 = 512;
-const TILES: [&str; 12] = [
-    "grass_block_top",
-    "dirt",
-    "stone",
-    "oak_log",
-    "oak_leaves",
-    "sand",
-    "water_still",
-    "oak_planks",
-    "cobblestone",
-    "spruce_planks",
-    "oak_log_top",
-    "grass_block_side",
-];
 const COLORS: [[u8; 3]; 12] = [
     [125, 184, 68],
     [143, 94, 58],
@@ -49,60 +35,85 @@ fn jar_path() -> Option<PathBuf> {
     }
     paths.into_iter().find(|p| p.is_file())
 }
-fn atlas() -> Texture2D {
-    let mut zip = jar_path()
-        .and_then(|p| std::fs::File::open(p).ok())
-        .and_then(|f| zip::ZipArchive::new(f).ok());
-    let mut pixels = vec![0u8; 16 * 16 * 12 * 4];
-    let mut found = 0;
-    for (i, key) in TILES.iter().enumerate() {
-        let tile = zip.as_mut().and_then(|z| {
-            let f = z
-                .by_name(&format!("assets/minecraft/textures/block/{key}.png"))
-                .ok()?;
-            let mut png = vec![];
-            f.take(262144).read_to_end(&mut png).ok()?;
-            if png.get(16..20)? != 16u32.to_be_bytes()
-                || u32::from_be_bytes(png.get(20..24)?.try_into().ok()?) > 2048
-            {
-                return None;
-            }
-            Image::from_file_with_format(&png, Some(ImageFormat::Png))
-                .ok()
-                .filter(|v| v.height >= 16)
+#[derive(Clone, Copy)]
+struct AtlasLayout {cols:usize,rows:usize}
+
+impl AtlasLayout {
+    fn new(count:usize)->Self {
+        let cols=count.clamp(1,16);
+        Self {cols, rows:count.max(1).div_ceil(cols)}
+    }
+    fn texel(self, tile:usize)->(usize,usize) {(tile%self.cols*16,tile/self.cols*16)}
+    fn uv(self,tile:usize,u:f32,v:f32)->Vec2 {
+        let (x,y)=self.texel(tile);
+        vec2((x as f32 + 0.5 + 15.*u.clamp(0.,1.))/(self.cols*16) as f32,
+            (y as f32 + 0.5 + 15.*v.clamp(0.,1.))/(self.rows*16) as f32)
+    }
+    fn source(self,tile:usize)->Rect {
+        let (x,y)=self.texel(tile);
+        Rect::new(x as f32,y as f32,16.,16.)
+    }
+}
+
+struct BlockAtlas {texture:Texture2D, layout:AtlasLayout}
+
+fn atlas_pixels(models:&BlockModels) -> (AtlasLayout,Vec<u8>,usize,usize) {
+    let mut zip=jar_path().and_then(|p|std::fs::File::open(p).ok())
+        .and_then(|f|zip::ZipArchive::new(f).ok());
+    let layout=AtlasLayout::new(models.textures.len());
+    let stride=layout.cols*16;
+    let mut pixels=vec![0;stride*layout.rows*16*4];
+    let mut base_found=0;
+    let mut extra_found=0;
+    for (i,key) in models.textures.iter().enumerate() {
+        let base=i<BASE_TEXTURES.len();
+        let tile=zip.as_mut().and_then(|z| {
+            let f=z.by_name(&format!("assets/minecraft/textures/{key}.png")).ok()?;
+            let mut png=vec![];
+            f.take(262145).read_to_end(&mut png).ok()?;
+            let width=u32::from_be_bytes(png.get(16..20)?.try_into().ok()?);
+            let height=u32::from_be_bytes(png.get(20..24)?.try_into().ok()?);
+            if png.len()>262144 || width!=16 || !(16..=2048).contains(&height) || (!base && height!=16) {return None;}
+            Image::from_file_with_format(&png,Some(ImageFormat::Png)).ok()
+                .filter(|img| img.width==16 && img.height>=16)
         });
         if tile.is_some() {
-            found += 1
+            if base {base_found+=1;} else {extra_found+=1;}
         }
+        let (ox,oy)=layout.texel(i);
         for y in 0..16 {
             for x in 0..16 {
-                let at = (y * 192 + i * 16 + x) * 4;
-                let f = (x * 71 + y * 53 + x * y * 13 + i * 11) % 29;
-                for k in 0..3 {
-                    let base = COLORS[i][k] as usize;
-                    let mut c = (base + f).saturating_sub(14);
-                    if let Some(ref img) = tile {
-                        let p = img.get_image_data()[y * 16 + x];
-                        if p[3] > 60 {
-                            c = p[k] as usize;
-                            if matches!(i, 0 | 4 | 6) {
-                                c = c * base / if i == 4 { 115 } else { 165 }
-                            }
-                        }
-                    }
-                    if i == 11 && y < 3 {
-                        c = COLORS[0][k] as usize + f / 2;
-                    }
-                    pixels[at + k] = c.min(255) as u8;
+                let at=((oy+y)*stride+ox+x)*4;
+                let sample=tile.as_ref().map(|img|img.get_image_data()[y*16+x]);
+                if !base {
+                    pixels[at..at+4].copy_from_slice(&sample.unwrap_or([255,0,255,255]));
+                    continue;
                 }
-                pixels[at + 3] = 255;
+                let f=(x*71+y*53+x*y*13+i*11)%29;
+                for k in 0..3 {
+                    let color=COLORS[i][k] as usize;
+                    let mut c=(color+f).saturating_sub(14);
+                    if let Some(p)=sample.filter(|p|p[3]>60) {
+                        c=p[k] as usize;
+                        if matches!(i,0|4|6) {c=c*color/if i==4 {115} else {165};}
+                    }
+                    if i==11 && y<3 {c=COLORS[0][k] as usize+f/2;}
+                    pixels[at+k]=c.min(255) as u8;
+                }
+                pixels[at+3]=255;
             }
         }
     }
-    println!("Loaded {found} of 12 block textures");
-    let tex = Texture2D::from_rgba8(192, 16, &pixels);
-    tex.set_filter(FilterMode::Nearest);
-    tex
+    (layout,pixels,base_found,extra_found)
+}
+
+fn atlas(models:&BlockModels)->BlockAtlas {
+    let (layout,pixels,base,extra)=atlas_pixels(models);
+    println!("Loaded {base} of 12 block textures");
+    println!("Loaded {extra} of {} model textures", models.textures.len()-BASE_TEXTURES.len());
+    let texture=Texture2D::from_rgba8((layout.cols*16) as u16,(layout.rows*16) as u16,&pixels);
+    texture.set_filter(FilterMode::Nearest);
+    BlockAtlas{texture,layout}
 }
 
 struct World {
@@ -369,7 +380,7 @@ impl World {
         index(p).is_some_and(|i| !matches!(self.cells[i],0|5|7) && !self.collision_overrides.contains_key(&i))
     }
 
-    fn model_vertices(&self, pos: IVec3) -> Option<Vec<Vertex>> {
+    fn model_vertices(&self, pos: IVec3, layout: AtlasLayout) -> Option<Vec<Vertex>> {
         let (state,variant) = *self.model_cells.get(&index(pos)?)?;
         let quads = &self.models.quads[&state][variant].quads;
         let mut vertices = Vec::with_capacity(quads.len()*4);
@@ -379,22 +390,22 @@ impl World {
             for i in 0..4 {
                 let [u,v] = q.uv[i].map(|n| n.clamp(0.,1.));
                 vertices.push(Vertex::new2(pos.as_vec3()+Vec3::from_array(q.points[i]),
-                    vec2((q.tile as f32+0.01+u*0.98)/12.,0.01+v*0.98),
+                    layout.uv(q.tile,u,v),
                     Color::new(light,light,light,1.)));
             }
         }
         Some(vertices)
     }
 
-    fn meshes(&self, t: &Texture2D) -> Vec<Mesh> {
+    fn meshes(&self, t: &BlockAtlas) -> Vec<Mesh> {
         self.region(t,0,0,N)
     }
-    fn region(&self,t:&Texture2D,x0:i32,z0:i32,width:i32)->Vec<Mesh>{
+    fn region(&self,t:&BlockAtlas,x0:i32,z0:i32,width:i32)->Vec<Mesh>{
         let mut list = Vec::new();
         let blank = || Mesh {
             vertices: vec![],
             indices: vec![],
-            texture: Some(t.clone()),
+            texture: Some(t.texture.clone()),
         };
         let mut m = blank();
         for y in 0..self.height {
@@ -405,7 +416,7 @@ impl World {
                     if b == 0 {
                         continue;
                     }
-                    if let Some(vertices) = self.model_vertices(p) {
+                    if let Some(vertices) = self.model_vertices(p,t.layout) {
                         for face in vertices.chunks_exact(4) {
                             let id = m.vertices.len() as u16;
                             m.vertices.extend_from_slice(face);
@@ -454,7 +465,7 @@ impl World {
                             let shade = light * (if n.y == 0 && d == 0. { 0.84 } else { 1. });
                             m.vertices.push(Vertex::new2(
                                 pt,
-                                vec2((tile as f32 + 0.01 + a * 0.98) / 12., 0.99 - d * 0.98),
+                                t.layout.uv(tile as usize,a,1.-d),
                                 Color::new(shade, shade, shade, 1.),
                             ));
                         }
@@ -502,7 +513,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
     } else {
         w.load(&cols)
     }
-    let t = atlas();
+    let t = atlas(&w.models);
     let mut meshes = w.meshes(&t);
     let start = if local {
         vec3(51.5, 18.5, 65.5)
@@ -671,13 +682,13 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
                     draw_rectangle_lines(x - 1., y - 1., 46., 46., 5., WHITE)
                 }
                 draw_texture_ex(
-                    &t,
+                    &t.texture,
                     x + 8.,
                     y + 8.,
                     WHITE,
                     DrawTextureParams {
                         dest_size: Some(vec2(28., 28.)),
-                        source: Some(Rect::new((b - 1) as f32 * 16., 0., 16., 16.)),
+                        source: Some(t.layout.source((b-1) as usize)),
                         ..Default::default()
                     },
                 );
@@ -822,15 +833,16 @@ fn oak_model_vertices_survive_section_reload() {
     let pos=ivec3(8,0,8);
     let col=Column{x:0,z:0,sections:vec![Section{blocks,biomes:vec![0;64],non_air:1,fluids:0}]};
     w.load_at(&col,8,8);
-    let model=w.model_vertices(pos).unwrap();
+    let layout=AtlasLayout::new(w.models.textures.len());
+    let model=w.model_vertices(pos,layout).unwrap();
     assert_eq!(model.len(),24);
     assert_eq!(model.iter().map(|x|x.position.y).fold(0.,f32::max),0.5);
     w.clear_column(8,8);
-    assert!(w.model_vertices(pos).is_none());
+    assert!(w.model_vertices(pos,layout).is_none());
     w.load_at(&col,8,8);
-    assert_eq!(w.model_vertices(pos).unwrap().len(),24);
+    assert_eq!(w.model_vertices(pos,layout).unwrap().len(),24);
     let empty=w.reset_with_models();
-    assert!(empty.model_vertices(pos).is_none());
+    assert!(empty.model_vertices(pos,layout).is_none());
     assert!(Arc::ptr_eq(&empty.models,&w.models));
 }
 
@@ -849,14 +861,14 @@ fn oak_native_mesh_capture() {
         let models = Arc::new(BlockModels::from_jar(&path_jar).unwrap());
         let mut world = World::with_models(models);
         let mut blocks = vec![0;4096];
-        for (x,id) in [16005,16011,139,140,141,11893,11899,14].into_iter().enumerate() {
+        for (x,id) in [16005, 16011, 200, 2, 17, 2413, 17854, 6864].into_iter().enumerate() {
             blocks[x*2+1+6*16+8*256]=id;
         }
         let col=Column{x:0,z:0,sections:vec![Section{blocks,biomes:vec![0;64],non_air:8,fluids:0}]};
         world.load_at(&col,0,0);
-        let atlas = atlas();
+        let atlas = atlas(&world.models);
         let meshes = world.region(&atlas,0,0,16);
-        assert!(meshes.iter().map(|m|m.indices.len()).sum::<usize>()>8*36);
+        assert!(meshes.iter().map(|m|m.indices.len()).sum::<usize>()>=8*36);
         for f in 0..5 {
             clear_background(Color::from_rgba(54,73,92,255));
             set_camera(&Camera3D{position:vec3(8.5,14.2,17.),target:vec3(8.5,8.4,6.5),up:Vec3::Y,
@@ -914,4 +926,33 @@ fn weighted_block_models_keep_their_variant_after_recenter() {
         seen.insert(expected);
     }
     assert_eq!(seen.len(),4);
+}
+
+#[test]
+#[ignore = "requires original Java 26.4.1 assets"]
+fn all_static_atlas_sprites_use_their_own_pixels_and_uv() {
+    let path=jar_path().unwrap();
+    let models=BlockModels::from_jar(&path).unwrap();
+    let mut jar=zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let (layout,pixels,base,extra)=atlas_pixels(&models);
+    assert_eq!(base,BASE_TEXTURES.len());
+    assert_eq!(extra,models.textures.len()-BASE_TEXTURES.len());
+    assert!(layout.rows>1);
+    let stride=layout.cols*16;
+    for (i,key) in models.textures.iter().enumerate().skip(base) {
+        let mut png=Vec::new();
+        jar.by_name(&format!("assets/minecraft/textures/{key}.png")).unwrap().read_to_end(&mut png).unwrap();
+        let image=Image::from_file_with_format(&png,Some(ImageFormat::Png)).unwrap();
+        let (ox,oy)=layout.texel(i);
+        for y in 0..16 {
+            let at=((oy+y)*stride+ox)*4;
+            assert_eq!(pixels[at..at+64],image.bytes[y*64..(y+1)*64],"{key} row {y}");
+        }
+        let lo=layout.uv(i,0.,0.);
+        let hi=layout.uv(i,1.,1.);
+        assert_eq!((lo.x*stride as f32).floor() as usize,ox);
+        assert_eq!((lo.y*(layout.rows*16) as f32).floor() as usize,oy);
+        assert_eq!((hi.x*stride as f32).floor() as usize,ox+15);
+        assert_eq!((hi.y*(layout.rows*16) as f32).floor() as usize,oy+15);
+    }
 }
