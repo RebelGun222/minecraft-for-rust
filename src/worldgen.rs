@@ -169,3 +169,200 @@ impl PerlinNoise{
         lerp(fade(z),layer(0),layer(1))
     }
 }
+
+#[test]
+#[ignore="uses the pinned Java 26.4.1 named-noise oracle and original assets"]
+fn all_named_noise_samplers_match_original_bits(){
+    let path=std::env::var_os("MC_JAR").unwrap();
+    let defs=NoiseRegistry::open(std::path::Path::new(&path)).unwrap();
+    let rows=std::fs::read_to_string(std::env::var_os("MC_NAMED_NOISE").unwrap()).unwrap();
+    let mut keys=std::collections::BTreeSet::new();
+    let mut group=None;
+    let mut noise=None;
+    for row in rows.lines() {
+        let f=row.split_ascii_whitespace().collect::<Vec<_>>();
+        let name=f[0];
+        let seed=f[1].parse::<i64>().unwrap();
+        keys.insert(name);
+        if group!=Some((name,seed)) {
+            noise=Some(defs.named(seed,name).unwrap());
+            group=Some((name,seed));
+        }
+        let p=std::array::from_fn(|i|f[i+2].parse::<f64>().unwrap());
+        assert_eq!(noise.as_ref().unwrap().sample(p).to_bits(),u32::from_str_radix(f[5],16).unwrap(),"{row}");
+    }
+    assert_eq!(rows.lines().count(),65*7*16);
+    assert_eq!(keys.len(),defs.len());
+    assert_eq!(keys.len(),65);
+    assert!(defs.named(0,"minecraft:missing").is_err());
+}
+const NOISE_PREFIX:&str="data/minecraft/worldgen/noise/";
+const FLAT_PREFIX:&str="data/minecraft/worldgen/flat_level_generator_preset/";
+type JsonRegistry=std::collections::BTreeMap<String,serde_json::Value>;
+
+fn jar_registry(path:&std::path::Path,prefix:&str)->anyhow::Result<JsonRegistry>{
+    use std::io::Read;
+    let mut jar=zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let paths=jar.file_names().filter_map(|s|s.strip_prefix(prefix)?.strip_suffix(".json").map(str::to_owned))
+        .collect::<Vec<_>>();
+    anyhow::ensure!(!paths.is_empty()&&paths.len()<=1024,"Missing or oversized worldgen registry");
+    let mut result=JsonRegistry::new();
+    for id in paths {
+        anyhow::ensure!(!id.is_empty() && id.split('/').all(|segment|
+            !segment.is_empty() && segment.bytes().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||matches!(c,b'_'|b'-'))),
+            "Invalid vanilla worldgen resource identifier");
+        let mut bytes=Vec::new();
+        jar.by_name(&format!("{prefix}{id}.json"))?.take(65_537).read_to_end(&mut bytes)?;
+        anyhow::ensure!(bytes.len()<=65_536,"Oversized worldgen resource");
+        anyhow::ensure!(result.insert(format!("minecraft:{id}"),serde_json::from_slice(&bytes)?).is_none(),"Duplicate worldgen resource");
+    }
+    Ok(result)
+}
+
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum Normalization {Enabled,Disabled,Legacy}
+struct NoiseParameters {base_octave:i32,amplitude:f64,count:usize,modifiers:Vec<f64>,normalization:Normalization}
+struct NoiseLayer {noise:PerlinNoise,frequency:f64,amplitude:f32}
+pub struct NormalNoise {layers:Vec<NoiseLayer>}
+pub struct NoiseRegistry {defs:std::collections::BTreeMap<String,NoiseParameters>}
+
+impl NoiseParameters {
+    fn parse(v:&serde_json::Value)->anyhow::Result<Self>{
+        use anyhow::Context;
+        let base_octave=v["base_octave"].as_i64().filter(|n|(-32..=32).contains(n)).context("Invalid base octave")? as i32;
+        let amplitude=if v["base_amplitude"].is_null(){1.}else{
+            v["base_amplitude"].as_f64().filter(|x|(0.0..=1_000_000.0).contains(x)).context("Invalid base amplitude")?
+        };
+        let count=if v["octave_count"].is_null(){1}else{
+            v["octave_count"].as_u64().filter(|n|(1..=32).contains(n)).context("Invalid octave count")? as usize
+        };
+        let mut modifiers=Vec::new();
+        if !v["amplitude_modifiers"].is_null(){
+            let list=v["amplitude_modifiers"].as_array().context("Invalid amplitude modifiers")?;
+            anyhow::ensure!(list.is_empty()||list.len()==count,"Wrong number of amplitude modifiers");
+            modifiers=list.iter().map(|n|n.as_f64().filter(|v|v.is_finite()&&v.abs()<=1_000_000.)
+                .context("Invalid amplitude modifier")).collect::<anyhow::Result<_>>()?;
+        }
+        let normalization=match v["normalize"].as_str(){
+            None if v["normalize"].is_null()=>Normalization::Enabled,
+            Some("enabled")=>Normalization::Enabled,
+            Some("disabled")=>Normalization::Disabled,
+            Some("legacy")=>Normalization::Legacy,
+            _=>anyhow::bail!("Unsupported noise normalization"),
+        };
+        Ok(Self{base_octave,amplitude,count,modifiers,normalization})
+    }
+
+    fn layers(&self)->Vec<(i32,f64,f64)>{
+        let mut rate=2_f64.powi(self.base_octave);
+        let mut gain=self.amplitude;
+        if self.normalization!=Normalization::Disabled{
+            let n=self.count as i32;
+            gain*=0.5_f64.powi(1-n)/(0.5_f64.powi(-n)-1.);
+        }
+        let mut out=Vec::with_capacity(self.count);
+        for i in 0..self.count{
+            let m=self.modifiers.get(i).copied().unwrap_or(1.);
+            if m!=0. {out.push((self.base_octave+i as i32,rate,m*gain));}
+            rate*=2.;
+            gain*=0.5;
+        }
+        out
+    }
+    fn create(&self,rng:&mut WorldRandom)->NormalNoise{
+        let a=rng.positional();
+        let b=rng.positional();
+        let params=self.layers();
+        let mut sum:f64=0.;
+        let mut err:f64=0.;
+        let mut variance:f64=0.;
+        for &(_,_,gain) in &params{
+            let abs=gain.abs();
+            // The original uses a compensated DoubleStream.sum for gains.
+            let adjusted=abs-err;
+            let next=sum+adjusted;
+            err=(next-sum)-adjusted;
+            sum=next;
+            let sd=0.2702247831245211*abs;
+            variance+=sd*sd;
+        }
+        let deviation=variance.sqrt()*2_f64.sqrt();
+        let factor=if deviation==0.{0.}else if self.normalization==Normalization::Legacy{
+            let min=params.first().unwrap().0;
+            let max=params.last().unwrap().0;
+            self.amplitude*0.5*(1./3.)/(0.1*(1.+1./f64::from(max-min+1)))
+        }else{((sum-err)*(1./3.))/deviation};
+        let mut layers=Vec::with_capacity(params.len()*2);
+        for (octave,frequency,gain) in params{
+            let name=format!("octave_{octave}");
+            let amplitude=(gain*factor) as f32;
+            layers.push(NoiseLayer{noise:PerlinNoise::new(&mut a.named(&name)),frequency,amplitude});
+            layers.push(NoiseLayer{noise:PerlinNoise::new(&mut b.named(&name)),frequency:frequency*1.0181268882175227,amplitude});
+        }
+        NormalNoise{layers}
+    }
+}
+impl NoiseRegistry {
+    pub fn open(path:&std::path::Path)->anyhow::Result<Self>{
+        let defs=jar_registry(path,NOISE_PREFIX)?.into_iter().map(|(id,value)|{
+            Ok((id,NoiseParameters::parse(&value)?))
+        }).collect::<anyhow::Result<_>>()?;
+        Ok(Self{defs})
+    }
+    pub fn named(&self,seed:i64,id:&str)->anyhow::Result<NormalNoise>{
+        use anyhow::Context;
+        let config=self.defs.get(id).with_context(||format!("Missing noise {id}"))?;
+        Ok(config.create(&mut WorldRandom::new(seed).positional().named(id)))
+    }
+    pub fn len(&self)->usize{self.defs.len()}
+}
+impl NormalNoise{
+    pub fn sample(&self,p:[f64;3])->f32{
+        self.layers.iter().fold(0.,|sum,layer|sum+layer.amplitude*layer.noise.sample(p.map(|v|v*layer.frequency)))
+    }
+}
+
+pub struct FlatPreset {
+    pub biome:String,
+    pub layers:Vec<u32>,
+}
+pub fn flat_presets_from_jar(path:&std::path::Path)->anyhow::Result<std::collections::BTreeMap<String,FlatPreset>>{
+    use anyhow::Context;
+    jar_registry(path,FLAT_PREFIX)?.into_iter().map(|(id,v)|{
+        let settings=&v["settings"];
+        let biome=settings["biome"].as_str().context("Flat preset missing biome")?.to_owned();
+        let rows=settings["layers"].as_array().context("Flat preset missing layers")?;
+        anyhow::ensure!(rows.len()<=4064,"Too many flat layers");
+        let mut layers=Vec::new();
+        for row in rows{
+            let block=row["block"].as_str().context("Missing flat layer block")?;
+            let n=row["height"].as_u64().filter(|n|*n<=4064).context("Invalid flat layer height")? as usize;
+            anyhow::ensure!(layers.len()+n<=4064,"Flat layers exceed Java world height limit");
+            let id=crate::java_save::default_vanilla_block_id(block)?;
+            layers.resize(layers.len()+n,id);
+        }
+        Ok((id,FlatPreset{biome,layers}))
+    }).collect()
+}
+
+#[test]
+#[ignore="uses the pinned Java FlatLevelGeneratorSettings oracle"]
+fn all_flat_preset_layers_match_original(){
+    let path=std::env::var_os("MC_JAR").unwrap();
+    let defs=flat_presets_from_jar(std::path::Path::new(&path)).unwrap();
+    let rows=std::fs::read_to_string(std::env::var_os("MC_FLAT_PRESETS").unwrap()).unwrap();
+    let mut lines=rows.lines();
+    assert_eq!(lines.next(),Some("max 4064"));
+    let mut count=0;
+    for row in lines {
+        let mut f=row.split_ascii_whitespace();
+        let name=f.next().unwrap();
+        let p=&defs[name];
+        assert_eq!(p.biome,f.next().unwrap(),"{name}");
+        let expected=f.map(|n|n.parse::<u32>().unwrap()).collect::<Vec<_>>();
+        assert_eq!(p.layers,expected,"{name}");
+        count+=1;
+    }
+    assert_eq!(count,9);
+    assert_eq!(defs.len(),9);
+}

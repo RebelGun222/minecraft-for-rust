@@ -133,6 +133,8 @@ fn state(name:&str,props:Option<&Fields>)->Result<u32>{
     }
     Ok(id)
 }
+pub(crate) fn default_vanilla_block_id(name:&str)->Result<u32>{state(name,None)}
+
 fn palette_entry(tag:&Tag)->Result<u32>{
     match tag {
         Tag::Str(s)=>state(s,None),

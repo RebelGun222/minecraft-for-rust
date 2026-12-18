@@ -21,6 +21,8 @@ class PortOracle {
             BiomeOracle.main(new String[]{args[0],out.resolve("colors").toString(),out.resolve("zoom").toString()});
             LeafTintOracle.main(new String[]{out.resolve("leaf-tints").toString()});
             WorldgenOracle.main(new String[]{out.resolve("worldgen").toString()});
+            NamedNoiseOracle.main(new String[]{args[0],out.resolve("named-noise").toString()});
+            FlatPresetOracle.main(new String[]{out.resolve("flat-presets").toString()});
         }
         System.out.println("MC_SUITE done");
     }
