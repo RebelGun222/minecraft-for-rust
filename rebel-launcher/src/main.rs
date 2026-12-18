@@ -66,16 +66,22 @@ fn button(f: &Font, s: &str, r: Rect, active: bool) -> bool {
     text(f,s,r.x+(r.w-m.width)/2.,r.y+r.h/2.+4.7,13,if active{FG}else{MUTED});
     hover && is_mouse_button_pressed(MouseButton::Left)
 }
-fn left_part(x:f32,y:f32,s:f32,c:Color, mirror:bool) {
-    let p=|a:f32,b:f32|if mirror{vec2(x+(140.-a)*s,y+(140.-b)*s)}else{vec2(x+a*s,y+b*s)};
-    let poly=[(24.,24.),(116.,24.),(92.,48.),(48.,48.),(48.,92.),(24.,116.)];
-    for &(a,b) in &[(1,2),(2,3),(3,4),(4,5)] {
+fn shell_part(x:f32,y:f32,s:f32,c:Color,right:bool) {
+    let p=|a:f32,b:f32|vec2(x+a*s,y+b*s);
+    // The two paths are intentionally not mirror copies: the shorter right leg
+    // leaves the diagonal break of the approved Atomic Core mark.
+    let poly=if right{
+        [(116.,116.),(48.,116.),(72.,92.),(92.,92.),(92.,72.),(116.,48.)]
+    }else{
+        [(24.,24.),(116.,24.),(92.,48.),(48.,48.),(48.,92.),(24.,116.)]
+    };
+    for &(a,b) in &[(1,2),(2,3),(3,4),(4,5)]{
         draw_triangle(p(poly[0].0,poly[0].1),p(poly[a].0,poly[a].1),p(poly[b].0,poly[b].1),c);
     }
 }
 fn core_mark(x:f32,y:f32,s:f32,split:f32) {
-    left_part(x-split,y-split,s,A,false);
-    left_part(x+split,y+split,s,PALE,true);
+    shell_part(x-split,y-split,s,A,false);
+    shell_part(x+split,y+split,s,PALE,true);
     let shrink=split*0.15;
     draw_rectangle(x+60.*s+shrink,y+60.*s+shrink,20.*s-2.*shrink,20.*s-2.*shrink,CORE);
 }
@@ -86,10 +92,15 @@ fn icon_pixels<const N: usize>(size:usize)->[u8;N] {
         || ((24.0..=48.).contains(&x)&&(48.0..=92.).contains(&y))
         || ((92.0..=116.).contains(&x)&&(24.0..=48.).contains(&y)&&x+y<=140.)
         || ((24.0..=48.).contains(&x)&&(92.0..=116.).contains(&y)&&x+y<=140.);
+    let right=|x:f32,y:f32|
+        ((92.0..=116.).contains(&x)&&(72.0..=116.).contains(&y))
+        || ((72.0..=92.).contains(&x)&&(92.0..=116.).contains(&y))
+        || ((92.0..=116.).contains(&x)&&(48.0..=72.).contains(&y)&&x+y>=164.)
+        || ((48.0..=72.).contains(&x)&&(92.0..=116.).contains(&y)&&x+y>=164.);
     for y in 0..size { for x in 0..size {
         let fx=(x as f32+0.5)*140./size as f32;
         let fy=(y as f32+0.5)*140./size as f32;
-        let p=if left(fx,fy){[164,140,242,255]}else if left(140.-fx,140.-fy){[196,181,253,255]}
+        let p=if left(fx,fy){[164,140,242,255]}else if right(fx,fy){[196,181,253,255]}
             else if (60.0..=80.).contains(&fx)&&(60.0..=80.).contains(&fy){[128,99,206,255]}
             else {[25,24,32,255]};
         out[(y*size+x)*4..(y*size+x+1)*4].copy_from_slice(&p);
@@ -365,5 +376,19 @@ async fn run(){
             self_update::mark_ready();
             mark_first_frame=false;
         }
+    }
+}
+
+#[cfg(test)]
+mod visual_tests {
+    #[test]
+    fn core_mark_retains_both_diagonal_openings() {
+        let p=super::icon_pixels::<78400>(140);
+        let sample=|x:usize,y:usize| &p[(y*140+x)*4..(y*140+x+1)*4];
+        assert_eq!(sample(110,41), &[25,24,32,255]);
+        assert_eq!(sample(39,109), &[25,24,32,255]);
+        assert_eq!(sample(32,32), &[164,140,242,255]);
+        assert_eq!(sample(108,108), &[196,181,253,255]);
+        assert_eq!(sample(70,70), &[128,99,206,255]);
     }
 }
