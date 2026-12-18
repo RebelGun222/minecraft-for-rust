@@ -69,9 +69,7 @@ impl Level{
             let (x,z)=(cx as i64*16-self.origin.x as i64,cz as i64*16-self.origin.z as i64);
             if !(0..128).contains(&x)||!(0..128).contains(&z){continue}
             let (x,z)=(x as i32,z as i32);
-            for y in 0..w.height{for dz in 0..16{
-                let i=index(ivec3(x,y,z+dz)).unwrap();w.cells[i..i+16].fill(0);
-            }}
+            w.clear_column(x,z);
             self.tiles.remove(&(cx,cz));
             if let Some(c)=self.cache.get_chunk(cx,cz){
                 w.load_at(c,x,z);rebuild.push((cx,cz,x,z));

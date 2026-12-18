@@ -1,9 +1,9 @@
-use crate::chunk::Column;
+use crate::{chunk::Column, minecraft::block_collision::{StateShape, state_shape}};
 #[path="client_level.rs"]
 mod client_level;
 use macroquad::models::Vertex;
 use macroquad::prelude::*;
-use std::{io::Read, path::PathBuf};
+use std::{collections::HashMap, io::Read, path::PathBuf};
 const N: i32 = 128;
 const H: i32 = 512;
 const TILES: [&str; 12] = [
@@ -106,6 +106,7 @@ fn atlas() -> Texture2D {
 
 struct World {
     cells: Vec<u8>,
+    collision_overrides: HashMap<usize, &'static StateShape>,
     height: i32,
 }
 fn index(p: IVec3) -> Option<usize> {
@@ -119,6 +120,7 @@ impl World {
     fn new() -> Self {
         Self {
             cells: vec![0; (N * N * H) as usize],
+            collision_overrides: HashMap::new(),
             height: 0,
         }
     }
@@ -127,6 +129,7 @@ impl World {
     }
     fn set(&mut self, p: IVec3, b: u8) {
         if let Some(i) = index(p) {
+            if !self.collision_overrides.is_empty() { self.collision_overrides.remove(&i); }
             self.cells[i] = b;
             self.height = self.height.max(p.y + 1)
         }
@@ -251,39 +254,66 @@ impl World {
             self.load_at(c,x as i32,z as i32);
         }
     }
-    fn load_at(&mut self,c:&Column,x:i32,z:i32){
-            for (i, s) in c.sections.iter().take(32).enumerate() {
-                if s.non_air == 0 {
-                    continue;
-                }
-                for (j, &id) in s.blocks.iter().enumerate() {
-                    let p = ivec3(
-                        x as i32 + (j % 16) as i32,
-                        (i * 16 + j / 256) as i32,
-                        z as i32 + ((j / 16) % 16) as i32,
-                    );
-                    self.set(
-                        p,
-                        match id {
-                            0 => 0,
-                            8 | 9 => 1,
-                            10..=13 => 2,
-                            14 => 9,
-                            _ => 3,
-                        },
-                    );
+    fn clear_column(&mut self, x: i32, z: i32) {
+        for y in 0..self.height {
+            for dz in 0..16 {
+                let i = index(ivec3(x, y, z + dz)).unwrap();
+                self.cells[i..i+16].fill(0);
+                if !self.collision_overrides.is_empty() {
+                    for j in i..i+16 { self.collision_overrides.remove(&j); }
                 }
             }
         }
-        fn hits(&self, eye: Vec3) -> bool {
-        let lo = (eye - vec3(0.28, 1.6, 0.28)).floor().as_ivec3();
-        let hi = (eye + vec3(0.28, 0.18, 0.28)).floor().as_ivec3();
-        for x in lo.x..=hi.x {
-            for y in lo.y..=hi.y {
-                for z in lo.z..=hi.z {
-                    if self.get(ivec3(x, y, z)) != 0 {
-                        return true;
+    }
+
+    fn load_at(&mut self, c: &Column, x: i32, z: i32) {
+        for (i, section) in c.sections.iter().take(32).enumerate() {
+            if section.non_air == 0 { continue; }
+            for (j, &id) in section.blocks.iter().enumerate() {
+                let p = ivec3(x + (j % 16) as i32, (i * 16 + j / 256) as i32,
+                    z + ((j / 16) % 16) as i32);
+                if id == 0 { continue; }
+                let shape = state_shape(id);
+                let tile = shape.map_or_else(|| match id {
+                    8 | 9 => 1,
+                    10..=13 => 2,
+                    14 => 9,
+                    _ => 3,
+                }, |shape| shape.tile);
+                self.set(p, tile);
+                if let (Some(i), Some(shape)) = (index(p), shape) {
+                    // Standard full cubes and invisible empty tiles need no per-cell storage.
+                    if tile != 0 && shape.boxes.as_ref() != [[0., 0., 0., 1., 1., 1.]] {
+                        self.collision_overrides.insert(i, shape);
                     }
+                }
+            }
+        }
+    }
+
+    fn hits(&self, eye: Vec3) -> bool {
+        let feet = eye.y - 1.62;
+        let lo = vec3(eye.x - 0.3, feet, eye.z - 0.3);
+        let hi = vec3(eye.x + 0.3, feet + 1.8, eye.z + 0.3);
+        let start = lo.floor().as_ivec3();
+        let end = hi.floor().as_ivec3();
+        let cube = [[0., 0., 0., 1., 1., 1.]];
+        // Position storage is f32. Don't count touching surfaces as interpenetration.
+        const CONTACT_TOLERANCE: f32 = 0.000002;
+        for x in start.x..=end.x {
+            for y in start.y..=end.y {
+                for z in start.z..=end.z {
+                    let p = ivec3(x, y, z);
+                    let Some(i) = index(p) else { continue; };
+                    if self.cells[i] == 0 { continue; }
+                    let boxes = self.collision_overrides.get(&i)
+                        .map_or(cube.as_slice(), |shape| shape.boxes.as_ref());
+                    let p = p.as_vec3();
+                    if boxes.iter().any(|b| {
+                        let min = p + vec3(b[0], b[1], b[2]);
+                        let max = p + vec3(b[3], b[4], b[5]);
+                        (hi - min).min(max - lo).min_element() > CONTACT_TOLERANCE
+                    }) { return true; }
                 }
             }
         }
@@ -608,4 +638,53 @@ fn terrain_collision_and_boundaries() {
     assert!(w.hits(vec3(60.5, 12.5, 61.5)));
     assert!(!w.hits(vec3(60.5, 14., 61.5)));
     assert_eq!(w.get(ivec3(-1, 0, 0)), 0);
+}
+
+#[test]
+fn java_chunk_collision_fixture() {
+    let refs = include_str!("../tests/fixtures/26.4.1-block-hits.txt");
+    let mut ids = refs.lines().map(|line| line.split_whitespace().next().unwrap().parse::<u32>().unwrap()).collect::<Vec<_>>();
+    ids.dedup();
+    assert_eq!(ids.len(), 106);
+    let mut blocks = vec![0; 4096];
+    for (n, &id) in ids.iter().enumerate() {
+        let (x, z) = ((n % 8) * 2, (n / 8) * 2);
+        // Space test blocks apart in the same column so adjacent shapes can't hide an error.
+        blocks[(z % 16) * 16 + x + (z / 16) * 4 * 256] = id;
+    }
+    let mut section = vec![0, 105, 0, 16, 15];
+    // Network-style direct palette. State IDs come from the Java oracle, not the tile table.
+    for states in blocks.chunks(4) {
+        let word = states.iter().enumerate().fold(0u64, |w, (i, id)| w | (u64::from(*id) << (15*i)));
+        section.extend(word.to_be_bytes());
+    }
+    section.extend([0, 0]); // Single-value biome palette.
+    let mut packet = vec![0; 9]; // Chunk coordinates and zero heightmaps.
+    crate::write_varint(section.len() as u32, &mut packet);
+    packet.extend(section);
+    packet.extend([0; 7]); // Zero block entities, light masks, and light layers.
+    let column = crate::chunk::decode(&packet).unwrap();
+    let mut world = World::new();
+    world.load_at(&column, 5, 5);
+    let mut failures = Vec::new();
+    for row in refs.lines() {
+        let parts = row.split_whitespace().collect::<Vec<_>>();
+        let id = parts[0].parse::<u32>().unwrap();
+        let n = ids.binary_search(&id).unwrap();
+        let (x, z) = ((n % 8) * 2, (n / 8) * 2);
+        let x = 5. + x as f32 + parts[1].parse::<f32>().unwrap();
+        let y = ((z / 16) * 4) as f32 + parts[2].parse::<f32>().unwrap() + 1.62;
+        let z = 5. + (z % 16) as f32 + parts[3].parse::<f32>().unwrap();
+        let expected = parts[4] == "1";
+        if world.hits(vec3(x, y, z)) != expected { failures.push(row); }
+    }
+    assert!(failures.is_empty(), "{} Java/Rust differences; first five {:?}", failures.len(), &failures[..failures.len().min(5)]);
+
+    assert!(!world.collision_overrides.is_empty());
+    world.clear_column(5, 5);
+    assert!(world.collision_overrides.is_empty());
+    assert!(!world.hits(vec3(7.5, 1.8, 5.5))); // Old stone is no longer solid.
+    world.load_at(&column, 5, 5);
+    assert!(world.hits(vec3(7.5, 1.8, 5.5))); // Reload preserves collision.
+
 }

@@ -1,3 +1,4 @@
+pub mod block_collision;
 pub mod core;
 pub mod vec_delta_codec;
 pub mod client_chunk_cache;
