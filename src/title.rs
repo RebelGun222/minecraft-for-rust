@@ -37,12 +37,24 @@ fn connection(input:&str)->anyhow::Result<crate::session::live::Link> {
     crate::auth::Player::local(f[2])?;
     Ok(crate::session::live::start(f[0].into(),port,f[2].into()))
 }
+async fn world_font()->Option<Font>{
+    let path=if cfg!(windows){
+        std::path::PathBuf::from(std::env::var_os("WINDIR")?).join("Fonts/segoeui.ttf")
+    }else{
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into()
+    };
+    let bytes=std::fs::read(path).ok()?;
+    load_ttf_font_from_bytes(&bytes).ok()
+}
 pub async fn run(){
     let mut page=Page::Title;
     let mut input:String=std::env::current_exe().ok().and_then(|p|
         std::fs::read_to_string(p.with_file_name("server.txt")).ok()).map(|s|s.trim().chars().take(280).collect())
         .unwrap_or_else(||"localhost 25565 Steve".into());
     let mut error=String::new();
+    let mut worlds:Vec<(String,std::path::PathBuf)>=Vec::new();
+    let mut selected=0usize;
+    let world_font=world_font().await;
     #[cfg(target_os="linux")]
     let diagnostics=std::env::var_os("MC_TITLE_PREVIEW");
     #[cfg(target_os="linux")]
@@ -65,9 +77,22 @@ pub async fn run(){
             }
             Page::Singleplayer=>{
                 center("Select World",mid,194.,26,WHITE);
-                center("Classic Flat  |  Local creative preview",mid,231.,22,LIGHTGRAY);
-                if button("Play Selected World",x,257.,320.) {choice=Some(0);}
-                if button("Back",x,314.,320.) {choice=Some(1);}
+                if !worlds.is_empty() {
+                    let total=worlds.len()+1;
+                    if button("<",x-55.,204.,46.)||is_key_pressed(KeyCode::Left) {selected=(selected+total-1)%total;error.clear();}
+                    if button(">",x+329.,204.,46.)||is_key_pressed(KeyCode::Right) {selected=(selected+1)%total;error.clear();}
+                    let msg=format!("{} of {}  |  {}",selected+1,total,if selected==0 {"Local creative preview"}else{"Java Overworld / Read-only"});
+                    center(&msg,mid,253.,18,LIGHTGRAY);
+                }
+                let name=if selected==0 {"Classic Flat"}else{worlds[selected-1].0.as_str()};
+                let name=name.chars().filter(|c|!c.is_control()).take(44).collect::<String>();
+                let dims=measure_text(&name,world_font.as_ref(),22,1.);
+                let scale=(310./dims.width.max(1.)).min(1.);
+                draw_text_ex(&name,mid-dims.width*scale*0.5,231.,TextParams{
+                    font:world_font.as_ref(),font_size:22,font_scale:scale,color:LIGHTGRAY,..Default::default()
+                });
+                if button("Play Selected World",x,269.,320.)||is_key_pressed(KeyCode::Enter) {choice=Some(0);}
+                if button("Back",x,324.,320.) {choice=Some(1);}
             }
             Page::Multiplayer=>{
                 center("Direct Connection",mid,194.,26,WHITE);
@@ -86,7 +111,18 @@ pub async fn run(){
         if !error.is_empty(){center(&error,mid,396.,20,ORANGE);}
         if let Some(i)=choice {
             match choose(page,i){
-                Action::Next(p)=>{page=p;error.clear();}
+                Action::Next(p)=>{
+                    if p==Page::Singleplayer {worlds=crate::java_save::discover();selected=0;}
+                    page=p;error.clear();
+                }
+                Action::Singleplayer if selected>0=>match crate::java_save::open(&worlds[selected-1].1){
+                    Ok(snapshot)=>{
+                        println!("Opening Java read-only snapshot: {}",snapshot.name);
+                        crate::graphics::play_java(snapshot).await;
+                        page=Page::Title;
+                    }
+                    Err(e)=>error=format!("Cannot open Java world: {e:#}").chars().take(105).collect(),
+                },
                 Action::Singleplayer=>match crate::offline::save_path().and_then(|p| crate::offline::load(&p).map(|edits|(p,edits))) {
                     Ok(save)=>{
                         crate::graphics::play_flat(save).await;

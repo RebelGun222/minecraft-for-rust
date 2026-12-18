@@ -7,21 +7,6 @@ use std::{collections::HashMap, io::Read, path::PathBuf, sync::Arc};
 use crate::minecraft::block_models::{BlockModels, BASE_TEXTURES, NORMAL};
 const N: i32 = 128;
 const H: i32 = 512;
-const COLORS: [[u8; 3]; 12] = [
-    [125, 184, 68],
-    [143, 94, 58],
-    [139, 138, 135],
-    [111, 79, 44],
-    [61, 132, 52],
-    [235, 214, 155],
-    [53, 143, 199],
-    [188, 146, 91],
-    [115, 116, 112],
-    [121, 76, 45],
-    [166, 128, 81],
-    [144, 110, 66],
-];
-
 fn jar_path() -> Option<PathBuf> {
     let mut paths = Vec::new();
     if let Some(p) = std::env::var_os("MC_JAR") {
@@ -84,23 +69,9 @@ fn atlas_pixels(models:&BlockModels) -> (AtlasLayout,Vec<u8>,usize,usize) {
         for y in 0..16 {
             for x in 0..16 {
                 let at=((oy+y)*stride+ox+x)*4;
-                let sample=tile.as_ref().map(|img|img.get_image_data()[y*16+x]);
-                if !base {
-                    pixels[at..at+4].copy_from_slice(&sample.unwrap_or([255,0,255,255]));
-                    continue;
-                }
-                let f=(x*71+y*53+x*y*13+i*11)%29;
-                for k in 0..3 {
-                    let color=COLORS[i][k] as usize;
-                    let mut c=(color+f).saturating_sub(14);
-                    if let Some(p)=sample.filter(|p|p[3]>60) {
-                        c=p[k] as usize;
-                        if matches!(i,0|4|6) {c=c*color/if i==4 {115} else {165};}
-                    }
-                    if i==11 && y<3 {c=COLORS[0][k] as usize+f/2;}
-                    pixels[at+k]=c.min(255) as u8;
-                }
-                pixels[at+3]=255;
+                let rgba=tile.as_ref().map(|img|img.get_image_data()[y*16+x])
+                    .unwrap_or_else(|| if (x/8+y/8)%2==0 {[255,0,255,255]}else{[0,0,0,255]});
+                pixels[at..at+4].copy_from_slice(&rgba);
             }
         }
     }
@@ -498,8 +469,9 @@ impl World {
 pub fn title_screen() {
     macroquad::Window::from_config(Conf{window_title:"Minecraft Rust".into(),window_width:1280,window_height:720,..Default::default()},crate::title::run());
 }
-pub async fn play_flat(save:(PathBuf,crate::offline::Edits)) {run(vec![],false,None,Some(save)).await;}
-pub async fn play_live(link:crate::session::live::Link) {run(vec![],false,Some(client_level::Level::new(link)),None).await;}
+pub async fn play_flat(save:(PathBuf,crate::offline::Edits)) {run(vec![],false,None,Some(save),None).await;}
+pub async fn play_live(link:crate::session::live::Link) {run(vec![],false,Some(client_level::Level::new(link)),None,None).await;}
+pub async fn play_java(snapshot:crate::java_save::Snapshot) {run(vec![],false,None,None,Some(snapshot)).await;}
 pub fn launch(cols:Vec<Column>,capture:bool){window(cols,capture,None)}
 pub fn live(link:crate::session::live::Link){window(vec![],false,Some(client_level::Level::new(link)))}
 fn window(cols: Vec<Column>, capture: bool,level:Option<client_level::Level>) {
@@ -510,19 +482,27 @@ fn window(cols: Vec<Column>, capture: bool,level:Option<client_level::Level>) {
             window_height: 720,
             ..Default::default()
         },
-        run(cols, capture,level,None),
+        run(cols, capture,level,None,None),
     );
 }
 async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Level>,
-    mut flat:Option<(PathBuf,crate::offline::Edits)>) {
-    let local = cols.is_empty() && level.is_none();
+    mut flat:Option<(PathBuf,crate::offline::Edits)>, java:Option<crate::java_save::Snapshot>) {
+    let local = cols.is_empty() && level.is_none() && java.is_none();
     let models = jar_path().map(|p| BlockModels::from_jar(&p)).and_then(|result|match result {
         Ok(models) => Some(models),
         Err(e) => {eprintln!("Block models unavailable: {e}"); None}
     }).unwrap_or_default();
     if !models.quads.is_empty() {println!("Loaded {} block model states",models.quads.len());}
     let mut w = World::with_models(Arc::new(models));
-    if let Some((_,edits))=&flat {
+    let mut loaded=[[false;8];8];
+    if let Some(snapshot)=&java{
+        for c in &snapshot.columns {
+            let x=c.x*16-snapshot.origin[0];
+            let z=c.z*16-snapshot.origin[1];
+            loaded[(z/16) as usize][(x/16) as usize]=true;
+            w.load_at(c,x,z);
+        }
+    } else if let Some((_,edits))=&flat {
         w.flat(edits);
     } else if local {
         w.demo()
@@ -531,12 +511,29 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
     }
     let t = atlas(&w.models);
     let mut meshes = w.meshes(&t);
-    let start = if flat.is_some() {vec3(64.5,w.top(64,64) as f32 + 2.62,64.5)} else if local {
+    let start = if let Some(snapshot)=&java{
+        let x=snapshot.spawn[0]-snapshot.origin[0];
+        let z=snapshot.spawn[2]-snapshot.origin[1];
+        let p=vec3(x as f32+0.5,snapshot.spawn[1] as f32+65.62,z as f32+0.5);
+        if w.hits(p) {vec3(p.x,w.top(x,z) as f32+2.62,p.z)}else{p}
+    } else if flat.is_some() {vec3(64.5,w.top(64,64) as f32 + 2.62,64.5)} else if local {
         vec3(51.5, 18.5, 65.5)
     } else {
         vec3(64.5, w.top(64, 64) as f32 + 12., 64.5)
     };
     let (mut eye, mut yaw, mut pitch) = (start, -0.25f32, if local { -0.24f32 } else { -1.15 });
+    if let Some(snapshot)=&java{
+        yaw=(snapshot.angle[0]+90.).to_radians();
+        pitch=(-snapshot.angle[1]).to_radians().clamp(-1.54,1.54);
+    }
+    let in_snapshot=|pos:Vec3|{
+        if java.is_none(){return true}
+        [-0.31,0.31].into_iter().all(|dx|[-0.31,0.31].into_iter().all(|dz|{
+            let x=((pos.x+dx).floor() as i32).div_euclid(16);
+            let z=((pos.z+dz).floor() as i32).div_euclid(16);
+            (0..8).contains(&x)&&(0..8).contains(&z)&&loaded[z as usize][x as usize]
+        }))
+    };
     let (mut fly, mut speed, mut grab) = (level.is_none()&&flat.is_none(), 0f32, true);
     let mut save_status=String::new();
     let slots = [1u8, 2, 3, 4, 5, 6, 8, 9, 10];
@@ -595,7 +592,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
                 for axis in [0, 2, 1] {
                     let mut next = eye;
                     next[axis] += step[axis] / 5.;
-                    if !w.hits(next) && level.as_ref().is_none_or(|l| l.ready(next))
+                    if !w.hits(next) && in_snapshot(next) && level.as_ref().is_none_or(|l| l.ready(next))
                         && (flat.is_none() || ((0.31..127.69).contains(&next.x)&&(0.31..127.69).contains(&next.z))) {
                         eye = next
                     } else if axis == 1 {
@@ -661,7 +658,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
             z_far: 400.,
             ..Default::default()
         });
-        for i in 0..30 {
+        for i in 0..if java.is_some(){0}else{30} {
             let p = vec3(
                 (i * 73 % 220) as f32 - 45.,
                 41. + (i % 3) as f32 * 2.,
@@ -685,7 +682,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
         let dark = Color::from_rgba(13, 25, 34, 205);
         draw_rectangle(18., 18., 288., 36., dark);
         if let Some(l)=&level{l.hud(slot);}
-        let label = if level.is_some(){"LIVE"}else if flat.is_some() {"LOCAL FLAT"}else if local { "LOCAL" } else { "SNAPSHOT" };
+        let label = if level.is_some(){"LIVE"}else if java.is_some() {"JAVA / READ-ONLY"}else if flat.is_some() {"LOCAL FLAT"}else if local { "LOCAL" } else { "SNAPSHOT" };
         draw_text(
             &format!(
                 "{}  /  {}  /  {} FPS",
@@ -728,7 +725,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
                 "ESC  Resume     Q  Back / Quit",
                 "WASD  Move     F  Fly / Walk     R  Reset",
                 "Space  Up / Jump     Shift  Down",
-                "Local only:  1-9  Select     LMB  Break     RMB  Place",
+                if java.is_some() {"Java snapshot: read-only blocks"} else {"Local only:  1-9  Select     LMB  Break     RMB  Place"},
             ]
             .iter()
             .enumerate()
@@ -967,7 +964,7 @@ fn all_static_atlas_sprites_use_their_own_pixels_and_uv() {
     assert_eq!(extra,models.textures.len()-BASE_TEXTURES.len());
     assert!(layout.rows>1);
     let stride=layout.cols*16;
-    for (i,key) in models.textures.iter().enumerate().skip(base) {
+    for (i,key) in models.textures.iter().enumerate() {
         let mut png=Vec::new();
         jar.by_name(&format!("assets/minecraft/textures/{key}.png")).unwrap().read_to_end(&mut png).unwrap();
         let image=Image::from_file_with_format(&png,Some(ImageFormat::Png)).unwrap();

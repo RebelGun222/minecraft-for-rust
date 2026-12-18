@@ -42,3 +42,7 @@ WASD и мышь — движение и обзор. Пробел — прыжо
 ~~~
 
 view показывает снимок первой группы чанков. live поддерживает соединение. Для локальной сборки нужны Rust stable, MSVC и JDK 25. Запусти build.bat. Под Linux после cargo build --locked --release выполни bash tests/java-peer.sh с установленными JDK 25 и Xvfb.
+
+## Opening an existing Java 26.4.1 world
+
+From the graphical menu choose **Singleplayer**, select a detected save with the arrows and choose **Play Selected World**. Existing saves open as read-only Overworld snapshots. This does not start a server or modify the Java save. See [supported formats and limits](docs/port/26.4.1-java-saves.md).

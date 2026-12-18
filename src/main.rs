@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod offline;
+mod java_save;
 mod minecraft;
 mod title;
 mod installer;
