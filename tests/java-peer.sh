@@ -16,3 +16,4 @@ fetch guava https://libraries.minecraft.net/com/google/guava/guava/33.8.0-jre/gu
 fetch codec https://libraries.minecraft.net/commons-codec/commons-codec/1.23.0/commons-codec-1.23.0.jar 11adf2daaeb941e80599a3e8010d63aed995f509
 javac -proc:none -cp "$tmp/*" -d "$tmp" tests/Peer.java
 java -cp "$tmp:$tmp/*" Peer target/release/minecraft-rust
+MC_JAR="$tmp/client.jar" LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a target/release/minecraft-rust --screenshot

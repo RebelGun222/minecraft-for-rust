@@ -1,3 +1,4 @@
+mod graphics;
 mod auth;
 mod chunk;
 mod crypto;
@@ -155,61 +156,11 @@ fn status(host: &str, port: u16, ping: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn prompt(label: &str, default: &str) -> anyhow::Result<String> {
-    print!("{label} [{default}] > ");
-    io::stdout().flush()?;
-    let mut line = String::new();
-    anyhow::ensure!(io::stdin().read_line(&mut line)? > 0, "input closed");
-    let value = line.trim();
-    Ok(if value.is_empty() { default } else { value }.to_owned())
-}
-
-fn menu() -> anyhow::Result<()> {
-    println!("Minecraft for Rust 0.2   /   Java 26.4.1   /   протокол 779");
-    println!("Проверка соединения до первого чанка. Без графики.");
-    println!(
-        "1. Статус и задержка\n2. Вход на тестовый сервер по нику\n3. Вход через Microsoft\n0. Выход"
-    );
-    let mode = match prompt("Режим", "1")?.as_str() {
-        "1" => "ping",
-        "2" => "join",
-        "3" => "online",
-        "0" => return Ok(()),
-        _ => anyhow::bail!("Неизвестный режим"),
-    };
-    let mut args = vec![
-        mode.to_owned(),
-        prompt("Сервер", "127.0.0.1")?,
-        prompt("Порт", "25565")?,
-    ];
-    if mode == "join" {
-        args.push(prompt("Ник", "Steve")?);
-    } else if mode == "online" {
-        args.push(prompt("Client ID твоего приложения Microsoft", "")?);
-    }
-    run(&args)
-}
-
 fn main() -> anyhow::Result<()> {
-    use std::io::IsTerminal;
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.is_empty() && io::stdin().is_terminal() {
-        let result = menu();
-        if let Err(e) = &result {
-            eprintln!("Ошибка: {e:#}");
-        }
-        let _ = prompt("Нажми Enter для выхода", "");
-        if result.is_err() {
-            std::process::exit(1);
-        }
-        return Ok(());
-    }
-    run(&args)
-}
-
-fn run(args: &[String]) -> anyhow::Result<()> {
-    match args {
-        [] => help(),
+    match args.as_slice() {
+        [] => graphics::launch(vec![],false),
+        [cmd] if cmd=="demo" || cmd=="--screenshot" => graphics::launch(vec![],cmd=="--screenshot"),
         [cmd] if cmd == "--help" || cmd == "-h" => help(),
         [cmd, host, rest @ ..] if matches!(cmd.as_str(), "status" | "ping") && rest.len() <= 1 => {
             check_host(host)?;
@@ -220,16 +171,12 @@ fn run(args: &[String]) -> anyhow::Result<()> {
                 .unwrap_or(25565);
             status(host, port, cmd == "ping")?;
         }
-        [cmd, host, port, identity] if cmd == "join" || cmd == "online" => {
+        [cmd, host, port, identity] if cmd == "join" || cmd == "view" => {
             check_host(host)?;
             let port: u16 = port.parse()?;
             anyhow::ensure!(port != 0, "invalid port");
-            let player = if cmd == "online" {
-                auth::Player::microsoft(identity)?
-            } else {
-                auth::Player::local(identity)?
-            };
-            session::connect(host, port, player)?;
+            let columns=session::connect(host,port,auth::Player::local(identity)?)?;
+            if cmd=="view" { graphics::launch(columns,false); }
         }
         _ => anyhow::bail!("Invalid arguments. Run minecraft-rust --help"),
     }
@@ -248,12 +195,12 @@ fn check_host(host: &str) -> anyhow::Result<()> {
 
 fn help() {
     println!(
-        "Minecraft Rust {} / 26.4.1 (779) - receive first chunk and exit",
+        "Minecraft Rust {} / 26.4.1 (779) - local 3D demo / network snapshot",
         env!("CARGO_PKG_VERSION")
     );
     println!("minecraft-rust status|ping HOST [PORT]");
     println!("minecraft-rust join HOST PORT NAME           (local test account)");
-    println!("minecraft-rust online HOST PORT APP_CLIENT_ID (Microsoft device login)");
+    println!("minecraft-rust demo | view HOST PORT NAME");
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 type Socket = Wire<TcpStream>;
 
-pub fn connect(host: &str, port: u16, player: Player) -> Result<()> {
+pub fn connect(host: &str, port: u16, player: Player) -> Result<Vec<chunk::Column>> {
     let stream = (host, port)
         .to_socket_addrs()?
         .take(8)
@@ -54,15 +54,13 @@ fn decline_pack(wire: &mut Socket, id: u8, data: &[u8]) -> Result<()> {
 }
 
 fn finished(mut data: &[u8], player: &Player) -> Result<u8> {
-    let profile = take(&mut data, 16)?;
+    take(&mut data, 16)?;
     let name = read_string(&mut data)?;
     ensure!(
         name.eq_ignore_ascii_case(&player.name),
         "profile name mismatch"
     );
-    if player.online() {
-        ensure!(profile == player.id.as_bytes(), "profile UUID mismatch");
-    }
+
     for _ in 0..count(&mut data, 1024)? {
         read_string(&mut data)?;
         read_string(&mut data)?;
@@ -79,7 +77,7 @@ fn finished(mut data: &[u8], player: &Player) -> Result<u8> {
 fn login(wire: &mut Socket, player: &Player, limit: Instant) -> Result<()> {
     let mut pending = None;
     let mut compression = None;
-    let mut authorized = false;
+
     for _ in 0..128 {
         let packet = next(wire, limit)?;
         let mut data = packet.as_slice();
@@ -98,10 +96,7 @@ fn login(wire: &mut Socket, player: &Player, limit: Instant) -> Result<()> {
                     "repeated key request"
                 );
                 let key = crypto::exchange(data, &player.name)?;
-                if let Some(hash) = key.join_digest {
-                    player.authorize(&hash)?;
-                    authorized = true;
-                }
+
                 wire.send(1, &key.reply)?;
                 pending = Some(key.ciphers);
                 continue;
@@ -138,10 +133,7 @@ fn login(wire: &mut Socket, player: &Player, limit: Instant) -> Result<()> {
             ensure!(compression.is_some(), "missing compression threshold");
         }
         if id == 2 {
-            ensure!(
-                !player.online() || authorized,
-                "server did not verify online profile"
-            );
+
             ensure!(
                 pending.is_none() || flags & 1 != 0,
                 "encryption not activated"
@@ -240,10 +232,10 @@ impl Pose {
     }
 }
 
-fn play(wire: &mut Socket, limit: Instant) -> Result<()> {
+fn play(wire: &mut Socket, limit: Instant) -> Result<Vec<chunk::Column>> {
     let mut joined = false;
     let mut batch = false;
-    let mut first = None;
+    let mut columns = Vec::new();
     let mut pose = Pose::default();
     for _ in 0..32768 {
         let packet = next(wire, limit)?;
@@ -264,7 +256,7 @@ fn play(wire: &mut Socket, limit: Instant) -> Result<()> {
             47 => {
                 ensure!(joined, "chunk before play login");
                 let column = chunk::decode(data)?;
-                first.get_or_insert(column);
+                if columns.len()<32 { columns.push(column); }
             }
             51 => {
                 let entity = i32::from_be_bytes(array(&mut data)?);
@@ -281,7 +273,7 @@ fn play(wire: &mut Socket, limit: Instant) -> Result<()> {
             121 => bail!("reconfiguration requested before first chunk"),
             _ => (),
         }
-        if !batch && let Some(column) = first.as_ref() {
+        if !batch && let Some(column) = columns.first() {
             let blocks: usize = column.sections.iter().map(|s| s.blocks.len()).sum();
             let biomes: usize = column.sections.iter().map(|s| s.biomes.len()).sum();
             let filled: usize = column.sections.iter().map(|s| s.non_air as usize).sum();
@@ -292,7 +284,7 @@ fn play(wire: &mut Socket, limit: Instant) -> Result<()> {
                 column.z,
                 column.sections.len()
             );
-            return Ok(());
+            return Ok(columns);
         }
     }
     bail!("play packet limit")

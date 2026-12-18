@@ -15,7 +15,7 @@ const SALT: [u64; 3] = [
 pub struct Exchange {
     pub ciphers: Ciphers,
     pub reply: Vec<u8>,
-    pub join_digest: Option<String>,
+
 }
 
 fn hmac(key: [u8; 32], fields: &[&[u8]]) -> [u8; 32] {
@@ -64,6 +64,7 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
     let peer = PublicKey::from(<[u8; 32]>::try_from(raw)?);
     let auth = byte(&mut packet)?;
     ensure!(auth <= 1 && packet.is_empty(), "bad key request");
+    ensure!(auth == 0, "Server requires account authentication. Local profiles are not supported here.");
     let secret = EphemeralSecret::random_from_rng(rand_core::OsRng);
     let public = PublicKey::from(&secret);
     let client = [X25519_SPKI, public.as_bytes()].concat();
@@ -88,13 +89,6 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
             &client,
         ],
     );
-    let join_digest = (auth == 1).then(|| {
-        let hash = hmac(
-            derive(&hk, format!("authenticate;{params}")),
-            &[der, &client],
-        );
-        data_encoding::BASE32HEX_NOPAD.encode(&hash[..25])
-    });
     let ciphers = Ciphers::new(
         derive(&hk, format!("a_to_b;{streams}")),
         derive(&hk, format!("b_to_a;{streams}")),
@@ -106,7 +100,7 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
     Ok(Exchange {
         ciphers,
         reply,
-        join_digest,
+
     })
 }
 

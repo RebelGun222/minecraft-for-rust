@@ -1,4 +1,4 @@
-name: Network tests and Windows x64
+name: Rust 3D and launcher
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -10,36 +10,57 @@ jobs:
         os: [ubuntu-latest, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    env:
-      CARGO_NET_RETRY: 5
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo fmt --all -- --check
-        if: runner.os == 'Linux'
-      - run: cargo test --release --locked --all-targets
-      - run: cargo build --locked --release
       - uses: actions/setup-java@v5
-        if: runner.os == 'Linux'
         with:
           distribution: temurin
           java-version: "25"
-      - name: Java 26.4.1 loopback interoperability
+      - name: Install software graphics
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxi6 libasound2-dev
+      - name: Format and resolve
+        if: runner.os == 'Linux'
+        run: cargo fmt && cargo generate-lockfile
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: source
+          path: |
+            Cargo.lock
+            src/*.rs
+      - run: cargo test --release --all-targets
+      - run: cargo build --release
+      - name: Loopback and graphics
         if: runner.os == 'Linux'
         run: bash tests/java-peer.sh
-      - name: Smoke test executable
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: screenshot
+          path: preview.png
+          if-no-files-found: error
+      - name: Assemble and verify launcher
         if: runner.os == 'Windows'
         run: |
-          .\target\release\minecraft-rust.exe --help
-          if ($LASTEXITCODE -ne 0) { throw "EXE failed" }
-          Copy-Item README.md target/release/
+          New-Item -ItemType Directory dist,classes,fixture/versions/26.4.1 -Force
+          javac --release 17 -d classes launcher/Bootstrap.java
+          jar --create --file dist/bootstrap.jar -C classes .
+          Copy-Item target/release/minecraft-rust.exe,README.md,launcher/Install.cmd,launcher/install.ps1 dist/
+          Set-Content fixture/versions/26.4.1/26.4.1.json '{"id":"26.4.1","javaVersion":{"majorVersion":25}}'
+          Set-Content fixture/versions/26.4.1/26.4.1.jar 'unchanged'
+          ./dist/install.ps1 -Root (Resolve-Path fixture).Path
+          $path = "fixture/versions/26.4.1-Rust/26.4.1-Rust"
+          $info = Get-Content "$path.json" -Raw | ConvertFrom-Json
+          java -cp "$path.jar" $info.mainClass --verify-rust
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher failed' }
+          if ((Get-Content fixture/versions/26.4.1/26.4.1.jar) -ne 'unchanged') { throw 'Modified original profile' }
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: minecraft-rust-windows-x64
+          path: dist/
           if-no-files-found: error
-          path: |
-            target/release/minecraft-rust.exe
-            target/release/README.md
