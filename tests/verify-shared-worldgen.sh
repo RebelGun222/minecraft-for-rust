@@ -11,7 +11,7 @@ hash=$(sha256sum -- "$MC_PREVIOUS_JAR")
 test "${hash%% *}" = 4508d006323f24fa02876310c192d739af56516eb259000ac50f0909a68c9a2d
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-javac -proc:none -cp "$MC_JAR:$MC_LIBS_CP" -d "$dir" tests/{NamedNoiseOracle,FlatPresetOracle,StructureSpreadOracle,ScalarDensityOracle,SharedWorldgenOracle}.java
+javac -proc:none -cp "$MC_JAR:$MC_LIBS_CP" -d "$dir" tests/{NamedNoiseOracle,FlatPresetOracle,StructureSpreadOracle,ScalarDensityOracle,OldBlendedNoiseOracle,SmearedPerlinOracle,SharedWorldgenOracle}.java
 for version in old new; do
     if [[ "$version" = new ]]; then jar=$MC_JAR; else jar=$MC_PREVIOUS_JAR; fi
     java -cp "$dir:$jar:$MC_LIBS_CP" SharedWorldgenOracle "$jar" "$dir/$version"
@@ -19,6 +19,10 @@ done
 cmp "$dir/old/flat-names" "$dir/new/flat-names"
 cmp "$dir/old/structures" "$dir/new/structures"
 cmp "$dir/old/density" "$dir/new/density"
+for name in old-blend smeared-perlin; do
+    cmp "$dir/old/$name" "$dir/new/$name"
+    printf 'Java %s: %s cases bit-exact across both versions\n' "$name" "$(wc -l < "$dir/new/$name")"
+done
 printf 'Java random-spread cases: %s equal across both versions\n' "$(wc -l < "$dir/new/structures")"
 printf 'Java scalar density cases: %s bit-exact across both versions\n' "$(wc -l < "$dir/new/density")"
 python3 - "$MC_PREVIOUS_JAR" "$MC_JAR" "$dir" <<'PY'

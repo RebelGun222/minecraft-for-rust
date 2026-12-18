@@ -7,5 +7,7 @@ class SharedWorldgenOracle {
         FlatPresetOracle.main(new String[]{dir.resolve("flat").toString(),dir.resolve("flat-names").toString()});
         StructureSpreadOracle.main(new String[]{args[0],dir.resolve("structures").toString()});
         ScalarDensityOracle.main(new String[]{dir.resolve("density").toString()});
+        OldBlendedNoiseOracle.main(new String[]{dir.resolve("old-blend").toString()});
+        SmearedPerlinOracle.main(new String[]{dir.resolve("smeared-perlin").toString()});
     }
 }

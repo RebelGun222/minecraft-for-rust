@@ -15,13 +15,14 @@ hash=$(sha256sum -- "$MC_JAR")
 test "${hash%% *}" = 32a48281531d930e37901a7dda4bfa945f4ad92cbd3bd00308bfcc63a52809a1
 mkdir "$dir/classes"
 javac -proc:none -cp "$MC_JAR:$MC_LIBS_CP" -d "$dir/classes" \
-    tests/{Parity,CollisionOracle,TargetOracle,ModelOracle,WeightedOracle,PortOracle,SaveOracle,BiomeOracle,LeafTintOracle,WorldgenOracle,NamedNoiseOracle,FlatPresetOracle,StructureSpreadOracle,ScalarDensityOracle,UpscaleOracle}.java
+    tests/{Parity,CollisionOracle,TargetOracle,ModelOracle,WeightedOracle,PortOracle,SaveOracle,BiomeOracle,LeafTintOracle,WorldgenOracle,NamedNoiseOracle,FlatPresetOracle,StructureSpreadOracle,ScalarDensityOracle,OldBlendedNoiseOracle,SmearedPerlinOracle,UpscaleOracle}.java
 java --enable-native-access=ALL-UNNAMED -Dorg.lwjgl.system.allocator=system \
     -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" PortOracle "$MC_JAR" "$dir" >"$dir/out" || { tail -60 "$dir/out"; exit 1; }
 export MC_SAVE_FIXTURE="$dir/save" MC_BIOME_COLORS="$dir/colors" MC_BIOME_ZOOM="$dir/zoom"
 export MC_LEAF_TINTS="$dir/leaf-tints" MC_WORLDGEN_FIXTURE="$dir/worldgen"
 export MC_NAMED_NOISE="$dir/named-noise" MC_FLAT_PRESETS="$dir/flat-presets"
 export MC_STRUCTURE_SPREAD_FIXTURE="$dir/structure-spread" MC_SCALAR_DENSITY="$dir/scalar-density"
+export MC_OLD_BLEND_FIXTURE="$dir/old-blend" MC_SMEARED_PERLIN_FIXTURE="$dir/smeared-perlin"
 export MC_DENSITY_UPSCALE_FIXTURE="$dir/upscale"
 cmp tests/fixtures/26.4.1-save-states.txt "$MC_SAVE_FIXTURE/registry.txt"
 cmp tests/fixtures/26.4.1-overworld-base-columns.txt "$MC_WORLDGEN_FIXTURE/base-columns.txt"

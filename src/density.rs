@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap,BTreeSet},path::Path,sync::Arc};
 use anyhow::{Context,Result,bail,ensure};
 use serde_json::Value;
-use crate::worldgen::{NormalNoise,NoiseRegistry,jar_registry};
+use crate::worldgen::{BlendedNoise,NormalNoise,NoiseRegistry,jar_registry};
 use crate::density_upscale::{UpscaleAxis,UpscaleMode,sample_upscale};
 
 type Expr=Arc<Node>;
@@ -12,6 +12,7 @@ enum Node {
     Gradient {axis:usize,from:i32,to:i32,start:f32,step:f32},
     Noise {noise:Arc<NormalNoise>,xz:f64,y:f64,offset:[Option<Expr>;3]},
     Shift(Arc<NormalNoise>,bool),
+    OldBlended(BlendedNoise),
     Unary(&'static str,Expr),
     Binary(&'static str,Expr,Expr),
     Clamp(Expr,f32,f32),
@@ -61,6 +62,7 @@ impl Node {
                 let [x,_,z]=p.map(|n|f64::from(n)*0.25);
                 if *swapped{noise.sample([z,x,0.])*4.}else{noise.sample([x,0.,z])*4.}
             }
+            Self::OldBlended(noise)=>noise.sample(p),
             Self::Unary(op,input)=>{
                 let v=input.sample(p);
                 match *op{
@@ -100,14 +102,22 @@ pub struct ScalarDensity {
     compiled:BTreeMap<String,Expr>,
     active:BTreeSet<String>,
     seed:i64,
+    legacy_terrain:bool,
 }
 
 impl ScalarDensity {
     /// Only for fresh terrain, with no neighboring old-terrain blending.
     pub fn open(path:&Path,seed:i64)->Result<Self>{
+        Self::open_for_settings(path,seed,"overworld")
+    }
+    pub fn open_for_settings(path:&Path,seed:i64,settings:&str)->Result<Self>{
+        let id=format!("minecraft:{settings}");
+        let configs=jar_registry(path,"data/minecraft/worldgen/noise_settings/")?;
+        let legacy_terrain=configs.get(&id).with_context(||format!("Unknown noise settings {id}"))?
+            ["legacy_random_source"].as_bool().context("Missing legacy_random_source")?;
         Ok(Self{definitions:jar_registry(path,"data/minecraft/worldgen/density_function/")?,
             noise_registry:NoiseRegistry::open(path)?,noise:BTreeMap::new(),compiled:BTreeMap::new(),
-            active:BTreeSet::new(),seed})
+            active:BTreeSet::new(),seed,legacy_terrain})
     }
     pub fn sample(&mut self,id:&str,p:[i32;3])->Result<f32>{
         Ok(self.compile_named(id,0)?.sample(p))
@@ -123,6 +133,7 @@ impl ScalarDensity {
         Ok(got)
     }
     fn noise(&mut self,id:&str)->Result<Arc<NormalNoise>>{
+        ensure!(!self.legacy_terrain,"Named noise outside the modern terrain context is not ported");
         if let Some(s)=self.noise.get(id){return Ok(s.clone())}
         let s=Arc::new(self.noise_registry.named(self.seed,id)?);
         self.noise.insert(id.to_owned(),s.clone());
@@ -179,6 +190,15 @@ impl ScalarDensity {
                 let start=checked_f32(n("from_value")?)?;
                 let end=checked_f32(n("to_value")?)?;
                 Node::Gradient{axis,from,to,start,step:(end-start)/(dx as f32)}
+            }
+            "old_blended_noise"=>{
+                let bounded=|key:&str|->Result<f64>{
+                    let v=n(key)?;
+                    ensure!((0.001..=1000.).contains(&v),"Invalid blended noise field {key}");
+                    Ok(v)
+                };
+                Node::OldBlended(BlendedNoise::new(self.seed,self.legacy_terrain,bounded("xz_scale")?,
+                    bounded("y_scale")?,bounded("xz_factor")?,bounded("y_factor")?,bounded("smear_scale_multiplier")?))
             }
             "shift_a"|"shift_b"|"noise"=>{
                 let noise=self.noise(v["noise"].as_str().context("Unsupported inline noise definition")?)?;
@@ -247,4 +267,30 @@ fn spline_knots_and_extrapolation_are_stable(){
         assert_eq!(sample_spline(&points,x,[0;3]),y);
     }
     assert!(sample_spline(&points,f32::NAN,[0;3]).is_nan());
+}
+
+#[test]
+#[ignore="uses the pinned Java old-blended-noise oracle"]
+fn legacy_blended_density_matches_original_bits(){
+    let path=std::env::var_os("MC_JAR").unwrap();
+    let rows=std::fs::read_to_string(std::env::var_os("MC_OLD_BLEND_FIXTURE").unwrap()).unwrap();
+    let mut group=None;
+    let mut sampler=None;
+    let mut counts=BTreeMap::new();
+    for row in rows.lines(){
+        let f=row.split_ascii_whitespace().collect::<Vec<_>>();
+        let [tag,dimension,seed,x,y,z,want]=f[..] else{panic!("Invalid oracle row: {row}")};
+        assert_eq!(tag,"MC_OLD_BLEND");
+        let seed=seed.parse::<i64>().unwrap();
+        if group!=Some((dimension,seed)){
+            sampler=Some(ScalarDensity::open_for_settings(Path::new(&path),seed,dimension).unwrap());
+            group=Some((dimension,seed));
+        }
+        let p=[x,y,z].map(|s|s.parse::<i32>().unwrap());
+        let id=format!("minecraft:{dimension}/base_3d_noise");
+        let got=sampler.as_mut().unwrap().sample(&id,p).unwrap().to_bits();
+        assert_eq!(got,u32::from_str_radix(want,16).unwrap(),"{row}; Rust {got:08x}");
+        *counts.entry(dimension).or_insert(0)+=1;
+    }
+    assert_eq!(counts,BTreeMap::from([("end",1022),("nether",1022),("overworld",1022)]));
 }

@@ -1,6 +1,8 @@
 //! Potential structure chunk for the verified Java random-spread primitive.
 //! A candidate can still fail frequency, exclusion, biome, height and piece checks.
 
+use crate::worldgen::Legacy48;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Spread {
     Linear,
@@ -43,33 +45,6 @@ impl Spread {
         match self {
             Self::Linear => first,
             Self::Triangular => (first + rng.bounded(bound)) / 2,
-        }
-    }
-}
-
-/// A local stream: both axes share the same 48-bit LCG state. This is not
-/// the xoroshiro generator used by modern noise and positional worldgen.
-struct Legacy48(u64);
-
-impl Legacy48 {
-    const MULTIPLIER: u64 = 0x5deece66d;
-    const MASK: u64 = (1 << 48) - 1;
-
-    fn new(seed: i64) -> Self {
-        Self((seed as u64 ^ Self::MULTIPLIER) & Self::MASK)
-    }
-
-    fn bounded(&mut self, bound: u32) -> u32 {
-        let cutoff = (1u32 << 31) - ((1u32 << 31) % bound);
-        loop {
-            self.0 = self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(11) & Self::MASK;
-            let sample = (self.0 >> 17) as u32;
-            if bound.is_power_of_two() {
-                return ((u64::from(sample) * u64::from(bound)) >> 31) as u32;
-            }
-            if sample < cutoff {
-                return sample % bound;
-            }
         }
     }
 }

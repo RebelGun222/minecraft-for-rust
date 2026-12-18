@@ -37,6 +37,43 @@ fn mix_stafford13(mut v:u64)->u64{
     v^(v>>31)
 }
 
+/// Java's 48-bit LCG; shares next(bits) across sequential octave construction.
+pub(crate) struct Legacy48(u64);
+impl Legacy48 {
+    const MULTIPLIER:u64=0x5deece66d;
+    const MASK:u64=(1<<48)-1;
+    pub(crate) fn new(seed:i64)->Self {Self((seed as u64^Self::MULTIPLIER)&Self::MASK)}
+    fn next(&mut self,bits:u32)->u32 {
+        self.0=self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(11)&Self::MASK;
+        (self.0>>(48-bits)) as u32
+    }
+    fn unit_double(&mut self)->f64 {
+        let n=(u64::from(self.next(26))<<27)|u64::from(self.next(27));
+        (n as f64)*(1./9_007_199_254_740_992.)
+    }
+    pub(crate) fn bounded(&mut self,bound:u32)->u32 {
+        assert!((1..=i32::MAX as u32).contains(&bound));
+        let cutoff=(1u32<<31)-((1u32<<31)%bound);
+        loop {
+            let n=self.next(31);
+            if bound.is_power_of_two(){return ((u64::from(n)*u64::from(bound))>>31) as u32}
+            if n<cutoff{return n%bound}
+        }
+    }
+}
+enum PerlinStream { Modern(WorldRandom), Legacy(Legacy48) }
+impl PerlinStream {
+    fn unit_double(&mut self)->f64 {
+        match self {
+            Self::Modern(rng)=>((rng.word()>>11) as f64)*(1./9_007_199_254_740_992.),
+            Self::Legacy(rng)=>rng.unit_double(),
+        }
+    }
+    fn bounded(&mut self,n:u32)->u32 {
+        match self {Self::Modern(rng)=>rng.bounded(n),Self::Legacy(rng)=>rng.bounded(n)}
+    }
+}
+
 pub struct WorldRandom {lo:u64, hi:u64}
 pub struct PositionalRandom {lo:u64, hi:u64}
 impl WorldRandom{
@@ -146,15 +183,28 @@ fn wrapped_coordinate(x:f64)->f64{
 }
 impl PerlinNoise{
     pub fn new(rng:&mut WorldRandom)->Self{
-        let offset=std::array::from_fn(|_|((rng.word()>>11) as f64)*(256./9_007_199_254_740_992.));
+        Self::with_draws(rng,|rng|((rng.word()>>11) as f64)*(1./9_007_199_254_740_992.),WorldRandom::bounded)
+    }
+    fn with_draws<R>(rng:&mut R,unit:impl Fn(&mut R)->f64,bounded:impl Fn(&mut R,u32)->u32)->Self{
+        let offset=std::array::from_fn(|_|unit(rng)*256.);
         let mut permutation=std::array::from_fn(|i|i as u8);
-        for i in 0..256{permutation.swap(i,i+rng.bounded((256-i) as u32) as usize);}
+        for i in 0..256{permutation.swap(i,i+bounded(rng,(256-i) as u32) as usize);}
         Self{offset,permutation}
     }
     pub fn sample(&self,p:[f64;3])->f32{
+        self.sample_with_smear(p,None)
+    }
+    fn sample_with_smear(&self,p:[f64;3],smear:Option<f64>)->f32{
         let q:[f64;3]=std::array::from_fn(|axis|wrapped_coordinate(p[axis])+self.offset[axis]);
-        let [ix,iy,iz]=q.map(|v|v.floor() as i32);
-        let [x,y,z]=[ (q[0]-f64::from(ix)) as f32,(q[1]-f64::from(iy)) as f32,(q[2]-f64::from(iz)) as f32 ];
+        let cell=q.map(|v|v.floor() as i32);
+        let [ix,iy,iz]=cell;
+        let [x,frac_y,z]=std::array::from_fn(|i|q[i]-f64::from(cell[i]));
+        let y=if let Some(scale)=smear.filter(|s|*s!=0.) {
+            let limit=if p[1]>=0. && p[1]<frac_y {p[1]}else{frac_y};
+            let steps=(limit/scale+f64::from(1e-7_f32)).floor();
+            (frac_y-steps*scale) as f32
+        }else{frac_y as f32};
+        let (x,z)=(x as f32,z as f32);
         let perm=|n:i32|i32::from(self.permutation[(n&255) as usize]);
         let corner=|ox:i32,oy:i32,oz:i32|{
             let h=perm(perm(perm(ix+ox)+iy+oy)+iz+oz) & 15;
@@ -164,9 +214,56 @@ impl PerlinNoise{
         let fade=|t:f32|t*t*t*(t*(t*6.-15.)+10.);
         let lerp=|t:f32,a:f32,b:f32|a+t*(b-a);
         let fx=fade(x);
-        let fy=fade(y);
+        // The vertical offset changes gradient dots, not the smoothstep weight.
+        let fy=fade(frac_y as f32);
         let layer=|dz|lerp(fy,lerp(fx,corner(0,0,dz),corner(1,0,dz)),lerp(fx,corner(0,1,dz),corner(1,1,dz)));
         lerp(fade(z),layer(0),layer(1))
+    }
+}
+
+
+struct BlendedLayer {noise:PerlinNoise,frequency:f64,amplitude:f32,smear:f64}
+
+/// Scalar old_blended_noise. Bulk fills use a separate execution path in Java.
+pub(crate) struct BlendedNoise {
+    low:Vec<BlendedLayer>, high:Vec<BlendedLayer>, blend:Vec<BlendedLayer>,
+    scale:[f64;3], blend_scale:[f64;3],
+}
+impl BlendedNoise {
+    pub(crate) fn new(seed:i64,legacy:bool,xz_scale:f64,y_scale:f64,xz_factor:f64,y_factor:f64,smear_multiplier:f64)->Self{
+        let mut rng=if legacy {PerlinStream::Legacy(Legacy48::new(seed))}
+            else{PerlinStream::Modern(WorldRandom::new(seed).positional().named("minecraft:terrain"))};
+        let (xz,y)=(684.412*xz_scale,684.412*y_scale);
+        let smear=y*smear_multiplier;
+        let mut layers=|count:u32,smear:f64,weight:f64|{
+            let mut frequency=1.;
+            let mut gain=weight/f64::from((1u32<<count)-1);
+            (0..count).map(|_|{
+                let noise=PerlinNoise::with_draws(&mut rng,PerlinStream::unit_double,PerlinStream::bounded);
+                let layer=BlendedLayer{noise,frequency,amplitude:gain as f32,smear:smear*frequency};
+                frequency*=0.5;
+                gain*=2.;
+                layer
+            }).collect()
+        };
+        let low=layers(16,smear,0.9999847412109375);
+        let high=layers(16,smear,0.9999847412109375);
+        let blend=layers(8,smear/y_factor,12.75);
+        Self{low,high,blend,scale:[xz,y,xz],blend_scale:[xz/xz_factor,y/y_factor,xz/xz_factor]}
+    }
+    pub(crate) fn sample(&self,p:[i32;3])->f32{
+        let stack=|layers:&[BlendedLayer],scale:[f64;3]|{
+            let coords:[f64;3]=std::array::from_fn(|i|f64::from(p[i])*scale[i]);
+            layers.iter().fold(0.,|sum,layer|{
+                sum+layer.amplitude*layer.noise.sample_with_smear(coords.map(|x|x*layer.frequency),Some(layer.smear))
+            })
+        };
+        let t=(stack(&self.blend,self.blend_scale)+0.5).clamp(0.,1.);
+        if t==0.{stack(&self.low,self.scale)}else if t==1.{stack(&self.high,self.scale)}else{
+            let a=stack(&self.low,self.scale);
+            let b=stack(&self.high,self.scale);
+            a+t*(b-a)
+        }
     }
 }
 
@@ -365,4 +462,31 @@ fn all_flat_preset_layers_match_original(){
     }
     assert_eq!(count,9);
     assert_eq!(defs.len(),9);
+}
+
+#[test]
+#[ignore="uses the pinned Java smeared-Perlin oracle"]
+fn vanilla_smeared_perlin_matches_original_bits(){
+    let rows=std::fs::read_to_string(std::env::var_os("MC_SMEARED_PERLIN_FIXTURE").unwrap()).unwrap();
+    let mut group=None;
+    let mut sampler=None;
+    for row in rows.lines(){
+        let f=row.split_ascii_whitespace().collect::<Vec<_>>();
+        let [tag,mode,seed,smear,x,y,z,want]=f[..] else{panic!("Invalid oracle row: {row}")};
+        assert_eq!(tag,"MC_SMEARED_PERLIN");
+        let seed=seed.parse::<i64>().unwrap();
+        if group!=Some((mode,seed)){
+            let mut rng=match mode{
+                "legacy"=>PerlinStream::Legacy(Legacy48::new(seed)),
+                "xoroshiro"=>PerlinStream::Modern(WorldRandom::new(seed)),
+                _=>panic!("Unknown oracle stream: {mode}"),
+            };
+            sampler=Some(PerlinNoise::with_draws(&mut rng,PerlinStream::unit_double,PerlinStream::bounded));
+            group=Some((mode,seed));
+        }
+        let [smear,x,y,z]=[smear,x,y,z].map(|s|f64::from_bits(u64::from_str_radix(s,16).unwrap()));
+        let got=sampler.as_ref().unwrap().sample_with_smear([x,y,z],Some(smear)).to_bits();
+        assert_eq!(got,u32::from_str_radix(want,16).unwrap(),"{row}; Rust {got:08x}");
+    }
+    assert_eq!(rows.lines().count(),5782);
 }
