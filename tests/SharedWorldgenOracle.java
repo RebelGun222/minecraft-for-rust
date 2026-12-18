@@ -10,6 +10,7 @@ class SharedWorldgenOracle {
         BiomeTemperatureOracle.main(new String[]{dir.resolve("biome-temperature").toString()});
         WorldgenWrapperOracle.main(new String[]{dir.resolve("worldgen-wrapper").toString()});
         BlockPileOracle.main(new String[]{dir.resolve("block-pile").toString()});
+        BlockColumnOracle.main(new String[]{dir.resolve("block-column").toString()});
         ScalarDensityOracle.main(new String[]{dir.resolve("density").toString()});
         OldBlendedNoiseOracle.main(new String[]{dir.resolve("old-blend").toString()});
         SmearedPerlinOracle.main(new String[]{dir.resolve("smeared-perlin").toString()});

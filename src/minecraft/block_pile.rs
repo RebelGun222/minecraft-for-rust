@@ -23,6 +23,7 @@ pub(crate) enum StateProvider {
     /// X, Y, Z states. Vanilla chooses a direction, then takes its axis.
     Axis([u32;3]),
     Weighted(Weights),
+    RandomProperty{source:Box<StateProvider>,variants:Vec<(u32,Vec<u32>)>},
 }
 #[derive(Clone,Debug)]
 pub(crate) struct Weights {
@@ -38,12 +39,27 @@ impl StateProvider {
         Some(Self::Weighted(Weights{entries:entries.to_vec(),total}))
     }
 
-    fn choose(&self, random:&mut impl RandomSource)->Result<u32,InvalidBound>{
+    /// Chooses the source state first, then uniformly selects one of its property variants.
+    pub(crate) fn random_property(source:Self,variants:Vec<(u32,Vec<u32>)>)->Option<Self>{
+        if variants.is_empty() || variants.iter().any(|(_,v)|v.is_empty()||v.len()>i32::MAX as usize){
+            return None;
+        }
+        let count=variants[0].1.len();
+        if variants.iter().any(|(_,v)|v.len()!=count){return None}
+        Some(Self::RandomProperty{source:Box::new(source),variants})
+    }
+
+    pub(crate) fn choose(&self, random:&mut impl RandomSource)->Result<u32,InvalidBound>{
         match self{
             Self::Fixed(state)=>Ok(*state),
             Self::Axis(states)=>{
                 let axis=[1,1,2,2,0,0][random.next_int_bound(6)? as usize];
                 Ok(states[axis])
+            }
+            Self::RandomProperty{source,variants}=>{
+                let base=source.choose(random)?;
+                let choices=&variants.iter().find(|(state,_)|*state==base).ok_or(InvalidBound)?.1;
+                Ok(choices[random.next_int_bound(choices.len() as i32)? as usize])
             }
             Self::Weighted(weights)=>{
                 let mut index=random.next_int_bound(weights.total)?;
