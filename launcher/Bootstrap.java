@@ -23,7 +23,7 @@ public final class Bootstrap {
                 if(fields.length!=3) throw new Exception("server.txt: HOST PORT NAME");
                 cmd.add("view");
                 cmd.addAll(Arrays.asList(fields));
-            } else cmd.add("demo");
+            } else cmd.add(Arrays.asList(args).contains("--verify-render") ? "--screenshot" : "demo");
             ProcessBuilder pb = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true)
                 .redirectOutput(dir.resolve("rust.log").toFile());
             pb.environment().put("MC_JAR",jar.toString());

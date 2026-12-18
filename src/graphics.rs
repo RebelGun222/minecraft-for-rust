@@ -1,238 +1,593 @@
 use crate::chunk::Column;
-use macroquad::prelude::*;
 use macroquad::models::Vertex;
+use macroquad::prelude::*;
 use std::{io::Read, path::PathBuf};
-const N:i32=128;
-const H:i32=512;
-const TILES:[&str;12]=["grass_block_top","dirt","stone","oak_log","oak_leaves","sand","water_still","oak_planks","cobblestone","spruce_planks","oak_log_top","grass_block_side"];
-const COLORS:[[u8;3];12]=[[125,184,68],[143,94,58],[139,138,135],[111,79,44],[61,132,52],[235,214,155],[53,143,199],[188,146,91],[115,116,112],[121,76,45],[166,128,81],[144,110,66]];
+const N: i32 = 128;
+const H: i32 = 512;
+const TILES: [&str; 12] = [
+    "grass_block_top",
+    "dirt",
+    "stone",
+    "oak_log",
+    "oak_leaves",
+    "sand",
+    "water_still",
+    "oak_planks",
+    "cobblestone",
+    "spruce_planks",
+    "oak_log_top",
+    "grass_block_side",
+];
+const COLORS: [[u8; 3]; 12] = [
+    [125, 184, 68],
+    [143, 94, 58],
+    [139, 138, 135],
+    [111, 79, 44],
+    [61, 132, 52],
+    [235, 214, 155],
+    [53, 143, 199],
+    [188, 146, 91],
+    [115, 116, 112],
+    [121, 76, 45],
+    [166, 128, 81],
+    [144, 110, 66],
+];
 
-fn jar_path()->Option<PathBuf>{
-    let mut paths=Vec::new();
-    if let Some(p)=std::env::var_os("MC_JAR"){paths.push(p.into());}
-    if let Ok(p)=std::env::current_exe(){paths.push(p.with_file_name("26.4.1.jar"));}
-    if let Some(p)=std::env::var_os("APPDATA"){paths.push(PathBuf::from(p).join(".minecraft/versions/26.4.1/26.4.1.jar"));}
-    paths.into_iter().find(|p|p.is_file())
+fn jar_path() -> Option<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(p) = std::env::var_os("MC_JAR") {
+        paths.push(p.into());
+    }
+    if let Ok(p) = std::env::current_exe() {
+        paths.push(p.with_file_name("26.4.1.jar"));
+    }
+    if let Some(p) = std::env::var_os("APPDATA") {
+        paths.push(PathBuf::from(p).join(".minecraft/versions/26.4.1/26.4.1.jar"));
+    }
+    paths.into_iter().find(|p| p.is_file())
 }
-fn atlas()->Texture2D{
-    let mut zip=jar_path().and_then(|p|std::fs::File::open(p).ok()).and_then(|f|zip::ZipArchive::new(f).ok());
-    let mut pixels=vec![0u8;16*16*12*4];
-    let mut found=0;
-    for (i,key) in TILES.iter().enumerate(){
-        let tile=zip.as_mut().and_then(|z|{
-            let f=z.by_name(&format!("assets/minecraft/textures/block/{key}.png")).ok()?;
-            let mut png=vec![];
+fn atlas() -> Texture2D {
+    let mut zip = jar_path()
+        .and_then(|p| std::fs::File::open(p).ok())
+        .and_then(|f| zip::ZipArchive::new(f).ok());
+    let mut pixels = vec![0u8; 16 * 16 * 12 * 4];
+    let mut found = 0;
+    for (i, key) in TILES.iter().enumerate() {
+        let tile = zip.as_mut().and_then(|z| {
+            let f = z
+                .by_name(&format!("assets/minecraft/textures/block/{key}.png"))
+                .ok()?;
+            let mut png = vec![];
             f.take(262144).read_to_end(&mut png).ok()?;
-            if png.get(16..20)?!=16u32.to_be_bytes() || u32::from_be_bytes(png.get(20..24)?.try_into().ok()?)>2048{return None}
-            Image::from_file_with_format(&png,Some(ImageFormat::Png)).ok().filter(|v|v.height>=16)
-        });
-        if tile.is_some(){found+=1}
-        for y in 0..16 { for x in 0..16 {
-            let at=(y*192+i*16+x)*4;
-            let f=(x*71+y*53+x*y*13+i*11)%29;
-            for k in 0..3{
-                let base=COLORS[i][k] as usize;
-                let mut c=(base+f).saturating_sub(14);
-                if let Some(ref img)=tile{
-                    let p=img.get_image_data()[y*16+x];
-                    if p[3]>60{
-                        c=p[k] as usize;
-                        if matches!(i,0|4|6){c=c*base/if i==4{115}else{165}}
-                    }
-                }
-                if i==11 && y<3{c=COLORS[0][k] as usize+f/2;}
-                pixels[at+k]=c.min(255) as u8;
+            if png.get(16..20)? != 16u32.to_be_bytes()
+                || u32::from_be_bytes(png.get(20..24)?.try_into().ok()?) > 2048
+            {
+                return None;
             }
-            pixels[at+3]=255;
-        }}
+            Image::from_file_with_format(&png, Some(ImageFormat::Png))
+                .ok()
+                .filter(|v| v.height >= 16)
+        });
+        if tile.is_some() {
+            found += 1
+        }
+        for y in 0..16 {
+            for x in 0..16 {
+                let at = (y * 192 + i * 16 + x) * 4;
+                let f = (x * 71 + y * 53 + x * y * 13 + i * 11) % 29;
+                for k in 0..3 {
+                    let base = COLORS[i][k] as usize;
+                    let mut c = (base + f).saturating_sub(14);
+                    if let Some(ref img) = tile {
+                        let p = img.get_image_data()[y * 16 + x];
+                        if p[3] > 60 {
+                            c = p[k] as usize;
+                            if matches!(i, 0 | 4 | 6) {
+                                c = c * base / if i == 4 { 115 } else { 165 }
+                            }
+                        }
+                    }
+                    if i == 11 && y < 3 {
+                        c = COLORS[0][k] as usize + f / 2;
+                    }
+                    pixels[at + k] = c.min(255) as u8;
+                }
+                pixels[at + 3] = 255;
+            }
+        }
     }
     println!("Loaded {found} of 12 block textures");
-    let tex=Texture2D::from_rgba8(192,16,&pixels);
+    let tex = Texture2D::from_rgba8(192, 16, &pixels);
     tex.set_filter(FilterMode::Nearest);
     tex
 }
 
-struct World{cells:Vec<u8>,height:i32}
-fn index(p:IVec3)->Option<usize>{
-    if (0..N).contains(&p.x)&&(0..N).contains(&p.z)&&(0..H).contains(&p.y){
-        Some(((p.y*N+p.z)*N+p.x)as usize)
-    }else{None}
+struct World {
+    cells: Vec<u8>,
+    height: i32,
 }
-impl World{
- fn new()->Self{Self{cells:vec![0;(N*N*H)as usize],height:0}}
- fn get(&self,p:IVec3)->u8{index(p).map_or(0,|i|self.cells[i])}
- fn set(&mut self,p:IVec3,b:u8){if let Some(i)=index(p){self.cells[i]=b;self.height=self.height.max(p.y+1)}}
- fn top(&self,x:i32,z:i32)->i32{(0..self.height).rev().find(|&y|self.get(ivec3(x,y,z))!=0).unwrap_or(0)}
- fn demo(&mut self){
-    for x in 0..N{for z in 0..N{
-        let a=x as f32-64.;let b=z as f32-64.;
-        let river=(a+5.*(b*0.095).sin()).abs();
-        let hills=(a*0.15).sin()*3.+(b*0.18).cos()*2.+((a+b)*0.06).sin()*4.;
-        let mut h=(8.+((river-4.)*0.55).clamp(-3.,6.)+(hills+3.)*((river-9.)/20.).clamp(0.,1.)) as i32;
-        if (70..=84).contains(&x)&&(52..=67).contains(&z){h=11}
-        for y in 0..=h.max(9){
-            self.set(ivec3(x,y,z),if y>h{7}else if h<=10{6}else if y==h{1}else if y>=h-2{2}else{3});
-        }
-    }}
-    for x in 3..125 {for z in 3..125{
-        if (x*131+z*79+x*z*53)%83!=0 || (46..89).contains(&x)&&(47..76).contains(&z){continue}
-        let h=self.top(x,z);
-        if self.get(ivec3(x,h,z))!=1{continue}
-        for y in 1..=6{self.set(ivec3(x,h+y,z),4)}
-        for y in 4..=7{for dx in -2i32..=2{for dz in -2i32..=2{
-            if dx.abs()+dz.abs()<=if y>=6{1}else{3} && (dx!=0||dz!=0||y==7){self.set(ivec3(x+dx,h+y,z+dz),5)}
-        }}}
-    }}
-    for x in 53..=71{for z in 60..=62{self.set(ivec3(x,11,z),8)}
-        if x%4==1{for z in [59,63]{for y in 5..=12{self.set(ivec3(x,y,z),4)}}}
+fn index(p: IVec3) -> Option<usize> {
+    if (0..N).contains(&p.x) && (0..N).contains(&p.z) && (0..H).contains(&p.y) {
+        Some(((p.y * N + p.z) * N + p.x) as usize)
+    } else {
+        None
     }
-    for x in 73..=81{for z in 55..=65{
-        self.set(ivec3(x,11,z),9);
-        for y in 12..=15{
-            let end=x==73||x==81;let side=z==55||z==65;
-            if end&&side{self.set(ivec3(x,y,z),4)}
-            else if (end||side)&&!(x==73&&z==61&&y<15)&&!(y==13&&(z==58||z==63||x==77)){self.set(ivec3(x,y,z),8)}
-        }
-    }}
-    for x in 71..=83{for z in 54..=66{
-        let roof=16+(6-(z-60i32).abs())/2;
-        self.set(ivec3(x,roof,z),10);
-        if x==73||x==81{for y in 16..roof{self.set(ivec3(x,y,z),8)}}
-    }}
-    for y in 16..=21{self.set(ivec3(79,y,58),9)}
- }
- fn load(&mut self,cols:&[Column]){
-    for c in cols{
-        let x=(c.x as i64-cols[0].x as i64)*16+56;let z=(c.z as i64-cols[0].z as i64)*16+56;
-        if !(-15..128).contains(&x)||!(-15..128).contains(&z){continue}
-        for (i,s) in c.sections.iter().take(32).enumerate(){
-            if s.non_air==0{continue}
-            for (j,&id) in s.blocks.iter().enumerate(){
-                let p=ivec3(x as i32+(j%16)as i32,(i*16+j/256)as i32,z as i32+((j/16)%16)as i32);
-                self.set(p,match id{0=>0,8|9=>1,10..=13=>2,14=>9,_=>3});
-            }
+}
+impl World {
+    fn new() -> Self {
+        Self {
+            cells: vec![0; (N * N * H) as usize],
+            height: 0,
         }
     }
- }
- fn hits(&self,eye:Vec3)->bool{
-    let lo=(eye-vec3(0.28,1.6,0.28)).floor().as_ivec3();
-    let hi=(eye+vec3(0.28,0.18,0.28)).floor().as_ivec3();
-    for x in lo.x..=hi.x{for y in lo.y..=hi.y{for z in lo.z..=hi.z{if self.get(ivec3(x,y,z))!=0{return true}}}}
-    false
- }
- fn meshes(&self,t:&Texture2D)->Vec<Mesh>{
-    let mut list=Vec::new();
-    let blank=||Mesh{vertices:vec![],indices:vec![],texture:Some(t.clone())};
-    let mut m=blank();
-    for y in 0..self.height{for z in 0..N{for x in 0..N{
-        let p=ivec3(x,y,z);let b=self.get(p);if b==0{continue}
-        for n in [IVec3::Y,IVec3::X,-IVec3::X,IVec3::Z,-IVec3::Z,-IVec3::Y]{
-            if self.get(p+n)!=0{continue}
-            let tile=match (b,n.y){(1,0)=>11,(1,-1)=>1,(4,1)|(4,-1)=>10,_=>b-1};
-            let u=if n.x==0{Vec3::X}else{Vec3::Z};
-            let v=if n.y==0{Vec3::Y}else{Vec3::Z};
-            let center=p.as_vec3()+Vec3::splat(0.5)+n.as_vec3()*0.5;
-            let light=if n.y==1{1.}else if n.y<0{0.48}else if n.x!=0{0.84}else{0.7};
-            let id=m.vertices.len()as u16;
-            for (a,d) in [(0.,0.),(1.,0.),(1.,1.),(0.,1.)]{
-                let pt=center+u*(a-0.5)+v*(d-0.5);
-                let shade=light*(if n.y==0 && d==0.{0.84}else{1.});
-                m.vertices.push(Vertex::new2(pt,vec2((tile as f32+0.01+a*0.98)/12.,0.99-d*0.98),Color::new(shade,shade,shade,1.)));
-            }
-            m.indices.extend([id,id+1,id+2,id,id+2,id+3]);
-            if m.indices.len()>=4500{list.push(m);m=blank();if list.len()>=320{return list}}
+    fn get(&self, p: IVec3) -> u8 {
+        index(p).map_or(0, |i| self.cells[i])
+    }
+    fn set(&mut self, p: IVec3, b: u8) {
+        if let Some(i) = index(p) {
+            self.cells[i] = b;
+            self.height = self.height.max(p.y + 1)
         }
-    }}}
-    if !m.indices.is_empty(){list.push(m)}
-    list
- }
+    }
+    fn top(&self, x: i32, z: i32) -> i32 {
+        (0..self.height)
+            .rev()
+            .find(|&y| self.get(ivec3(x, y, z)) != 0)
+            .unwrap_or(0)
+    }
+    fn demo(&mut self) {
+        for x in 0..N {
+            for z in 0..N {
+                let a = x as f32 - 64.;
+                let b = z as f32 - 64.;
+                let river = (a + 5. * (b * 0.095).sin()).abs();
+                let hills =
+                    (a * 0.15).sin() * 3. + (b * 0.18).cos() * 2. + ((a + b) * 0.06).sin() * 4.;
+                let mut h = (8.
+                    + ((river - 4.) * 0.55).clamp(-3., 6.)
+                    + (hills + 3.) * ((river - 9.) / 20.).clamp(0., 1.))
+                    as i32;
+                if (70..=84).contains(&x) && (52..=67).contains(&z) {
+                    h = 11
+                }
+                for y in 0..=h.max(9) {
+                    self.set(
+                        ivec3(x, y, z),
+                        if y > h {
+                            7
+                        } else if h <= 10 {
+                            6
+                        } else if y == h {
+                            1
+                        } else if y >= h - 2 {
+                            2
+                        } else {
+                            3
+                        },
+                    );
+                }
+            }
+        }
+        for x in 3..125 {
+            for z in 3..125 {
+                if (x * 131 + z * 79 + x * z * 53) % 83 != 0
+                    || (46..89).contains(&x) && (47..76).contains(&z)
+                {
+                    continue;
+                }
+                let h = self.top(x, z);
+                if self.get(ivec3(x, h, z)) != 1 {
+                    continue;
+                }
+                for y in 1..=6 {
+                    self.set(ivec3(x, h + y, z), 4)
+                }
+                for y in 4..=7 {
+                    for dx in -2i32..=2 {
+                        for dz in -2i32..=2 {
+                            if dx.abs() + dz.abs() <= if y >= 6 { 1 } else { 3 }
+                                && (dx != 0 || dz != 0 || y == 7)
+                            {
+                                self.set(ivec3(x + dx, h + y, z + dz), 5)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for x in 53..=71 {
+            for z in 60..=62 {
+                self.set(ivec3(x, 11, z), 8)
+            }
+            if x % 4 == 1 {
+                for z in [59, 63] {
+                    for y in 5..=12 {
+                        self.set(ivec3(x, y, z), 4)
+                    }
+                }
+            }
+        }
+        for x in 73..=81 {
+            for z in 55..=65 {
+                self.set(ivec3(x, 11, z), 9);
+                for y in 12..=15 {
+                    let end = x == 73 || x == 81;
+                    let side = z == 55 || z == 65;
+                    if end && side {
+                        self.set(ivec3(x, y, z), 4)
+                    } else if (end || side)
+                        && !(x == 73 && z == 61 && y < 15)
+                        && !(y == 13 && (z == 58 || z == 63 || x == 77))
+                    {
+                        self.set(ivec3(x, y, z), 8)
+                    }
+                }
+            }
+        }
+        for x in 71..=83 {
+            for z in 54..=66 {
+                let roof = 16 + (6 - (z - 60i32).abs()) / 2;
+                self.set(ivec3(x, roof, z), 10);
+                if x == 73 || x == 81 {
+                    for y in 16..roof {
+                        self.set(ivec3(x, y, z), 8)
+                    }
+                }
+            }
+        }
+        for y in 16..=21 {
+            self.set(ivec3(79, y, 58), 9)
+        }
+    }
+    fn load(&mut self, cols: &[Column]) {
+        for c in cols {
+            let x = (c.x as i64 - cols[0].x as i64) * 16 + 56;
+            let z = (c.z as i64 - cols[0].z as i64) * 16 + 56;
+            if !(-15..128).contains(&x) || !(-15..128).contains(&z) {
+                continue;
+            }
+            for (i, s) in c.sections.iter().take(32).enumerate() {
+                if s.non_air == 0 {
+                    continue;
+                }
+                for (j, &id) in s.blocks.iter().enumerate() {
+                    let p = ivec3(
+                        x as i32 + (j % 16) as i32,
+                        (i * 16 + j / 256) as i32,
+                        z as i32 + ((j / 16) % 16) as i32,
+                    );
+                    self.set(
+                        p,
+                        match id {
+                            0 => 0,
+                            8 | 9 => 1,
+                            10..=13 => 2,
+                            14 => 9,
+                            _ => 3,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    fn hits(&self, eye: Vec3) -> bool {
+        let lo = (eye - vec3(0.28, 1.6, 0.28)).floor().as_ivec3();
+        let hi = (eye + vec3(0.28, 0.18, 0.28)).floor().as_ivec3();
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    if self.get(ivec3(x, y, z)) != 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+    fn meshes(&self, t: &Texture2D) -> Vec<Mesh> {
+        let mut list = Vec::new();
+        let blank = || Mesh {
+            vertices: vec![],
+            indices: vec![],
+            texture: Some(t.clone()),
+        };
+        let mut m = blank();
+        for y in 0..self.height {
+            for z in 0..N {
+                for x in 0..N {
+                    let p = ivec3(x, y, z);
+                    let b = self.get(p);
+                    if b == 0 {
+                        continue;
+                    }
+                    for n in [
+                        IVec3::Y,
+                        IVec3::X,
+                        -IVec3::X,
+                        IVec3::Z,
+                        -IVec3::Z,
+                        -IVec3::Y,
+                    ] {
+                        if self.get(p + n) != 0 {
+                            continue;
+                        }
+                        let tile = match (b, n.y) {
+                            (1, 0) => 11,
+                            (1, -1) => 1,
+                            (4, 1) | (4, -1) => 10,
+                            _ => b - 1,
+                        };
+                        let u = if n.x == 0 { Vec3::X } else { Vec3::Z };
+                        let v = if n.y == 0 { Vec3::Y } else { Vec3::Z };
+                        let center = p.as_vec3() + Vec3::splat(0.5) + n.as_vec3() * 0.5;
+                        let light = if n.y == 1 {
+                            1.
+                        } else if n.y < 0 {
+                            0.48
+                        } else if n.x != 0 {
+                            0.84
+                        } else {
+                            0.7
+                        };
+                        let id = m.vertices.len() as u16;
+                        for (a, d) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
+                            let pt = center + u * (a - 0.5) + v * (d - 0.5);
+                            let shade = light * (if n.y == 0 && d == 0. { 0.84 } else { 1. });
+                            m.vertices.push(Vertex::new2(
+                                pt,
+                                vec2((tile as f32 + 0.01 + a * 0.98) / 12., 0.99 - d * 0.98),
+                                Color::new(shade, shade, shade, 1.),
+                            ));
+                        }
+                        m.indices.extend([id, id + 1, id + 2, id, id + 2, id + 3]);
+                        if m.indices.len() >= 4500 {
+                            list.push(m);
+                            m = blank();
+                            if list.len() >= 320 {
+                                return list;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !m.indices.is_empty() {
+            list.push(m)
+        }
+        list
+    }
 }
-pub fn launch(cols:Vec<Column>,capture:bool){
-    macroquad::Window::from_config(Conf{window_title:"Minecraft for Rust 0.3 • 26.4.1".into(),window_width:1280,window_height:720,..Default::default()},run(cols,capture));
+pub fn launch(cols: Vec<Column>, capture: bool) {
+    macroquad::Window::from_config(
+        Conf {
+            window_title: "Minecraft for Rust 0.3 • 26.4.1".into(),
+            window_width: 1280,
+            window_height: 720,
+            ..Default::default()
+        },
+        run(cols, capture),
+    );
 }
-async fn run(cols:Vec<Column>,capture:bool){
-    let local=cols.is_empty();let mut w=World::new();
-    if local{w.demo()}else{w.load(&cols)}
-    let t=atlas();let mut meshes=w.meshes(&t);
-    let start=if local{vec3(51.5,18.5,65.5)}else{vec3(64.5,w.top(64,64)as f32+12.,64.5)};
-    let(mut eye,mut yaw,mut pitch)=(start,-0.25f32,if local{-0.24f32}else{-1.15});
-    let(mut fly,mut speed,mut grab)=(true,0f32,true);
-    let slots=[1u8,2,3,4,5,6,8,9,10];let mut slot=0;
-    set_cursor_grab(true);show_mouse(false);
-    let mut frame=0;
-    loop{
-        let dt=get_frame_time().min(0.045);
-        if is_key_pressed(KeyCode::Escape){grab=!grab;set_cursor_grab(grab);show_mouse(!grab)}
-        if is_key_pressed(KeyCode::Q)&&!grab{break}
-        if grab&&!capture&&frame>2{
-            let mouse=mouse_delta_position();
-            yaw-=mouse.x*2.2;pitch=(pitch+mouse.y*1.6).clamp(-1.54,1.54);
+async fn run(cols: Vec<Column>, capture: bool) {
+    let local = cols.is_empty();
+    let mut w = World::new();
+    if local {
+        w.demo()
+    } else {
+        w.load(&cols)
+    }
+    let t = atlas();
+    let mut meshes = w.meshes(&t);
+    let start = if local {
+        vec3(51.5, 18.5, 65.5)
+    } else {
+        vec3(64.5, w.top(64, 64) as f32 + 12., 64.5)
+    };
+    let (mut eye, mut yaw, mut pitch) = (start, -0.25f32, if local { -0.24f32 } else { -1.15 });
+    let (mut fly, mut speed, mut grab) = (true, 0f32, true);
+    let slots = [1u8, 2, 3, 4, 5, 6, 8, 9, 10];
+    let mut slot = 0;
+    set_cursor_grab(true);
+    show_mouse(false);
+    let mut frame = 0;
+    loop {
+        let dt = get_frame_time().min(0.045);
+        if is_key_pressed(KeyCode::Escape) {
+            grab = !grab;
+            set_cursor_grab(grab);
+            show_mouse(!grab)
         }
-        let forward=vec3(yaw.cos(),0.,yaw.sin());let right=forward.cross(Vec3::Y);
-        let dir=forward*pitch.cos()+Vec3::Y*pitch.sin();
-        let mut target=None;let mut prev=eye.floor().as_ivec3();
-        for i in 1..=150{
-            let p=(eye+dir*(i as f32*0.04)).floor().as_ivec3();
-            if w.get(p)!=0{target=Some((p,prev));break}prev=p;
+        if is_key_pressed(KeyCode::Q) && !grab {
+            break;
         }
-        if grab{
-            if is_key_pressed(KeyCode::F){fly=!fly;speed=0.}
-            if is_key_pressed(KeyCode::R)||eye.y< -8.{eye=start;speed=0.;fly=true}
-            let key=|k|if is_key_down(k){1.0f32}else{0.};
-            let walk=forward*(key(KeyCode::W)-key(KeyCode::S))+right*(key(KeyCode::D)-key(KeyCode::A));
-            let mut step=walk.normalize_or_zero()*dt*if fly{10.}else{5.};
-            if fly{step.y=(key(KeyCode::Space)-key(KeyCode::LeftShift))*dt*8.}
-            else{
-                if is_key_pressed(KeyCode::Space)&&w.hits(eye-Vec3::Y*0.04){speed=8.}
-                speed=(speed-dt*23.).max(-18.);step.y=speed*dt;
+        if grab && !capture && frame > 2 {
+            let mouse = mouse_delta_position();
+            yaw -= mouse.x * 2.2;
+            pitch = (pitch + mouse.y * 1.6).clamp(-1.54, 1.54);
+        }
+        let forward = vec3(yaw.cos(), 0., yaw.sin());
+        let right = forward.cross(Vec3::Y);
+        let dir = forward * pitch.cos() + Vec3::Y * pitch.sin();
+        let mut target = None;
+        let mut prev = eye.floor().as_ivec3();
+        for i in 1..=150 {
+            let p = (eye + dir * (i as f32 * 0.04)).floor().as_ivec3();
+            if w.get(p) != 0 {
+                target = Some((p, prev));
+                break;
             }
-            for _ in 0..5{for axis in [0,2,1]{
-                let mut next=eye;next[axis]+=step[axis]/5.;
-                if !w.hits(next){eye=next}else if axis==1{speed=0.}
-            }}
-            let wheel=mouse_wheel().1;
-            if wheel!=0.{slot=(slot+if wheel>0.{8}else{1})%9}
-            for (i,key) in [KeyCode::Key1,KeyCode::Key2,KeyCode::Key3,KeyCode::Key4,KeyCode::Key5,KeyCode::Key6,KeyCode::Key7,KeyCode::Key8,KeyCode::Key9].iter().enumerate(){if is_key_pressed(*key){slot=i}}
-            if local && let Some((hit,near))=target{
-                if is_mouse_button_pressed(MouseButton::Left){w.set(hit,0);meshes=w.meshes(&t)}
-                if is_mouse_button_pressed(MouseButton::Right){w.set(near,slots[slot]);if w.hits(eye){w.set(near,0)}else{meshes=w.meshes(&t)}}
+            prev = p;
+        }
+        if grab {
+            if is_key_pressed(KeyCode::F) {
+                fly = !fly;
+                speed = 0.
+            }
+            if is_key_pressed(KeyCode::R) || eye.y < -8. {
+                eye = start;
+                speed = 0.;
+                fly = true
+            }
+            let key = |k| if is_key_down(k) { 1.0f32 } else { 0. };
+            let walk = forward * (key(KeyCode::W) - key(KeyCode::S))
+                + right * (key(KeyCode::D) - key(KeyCode::A));
+            let mut step = walk.normalize_or_zero() * dt * if fly { 10. } else { 5. };
+            if fly {
+                step.y = (key(KeyCode::Space) - key(KeyCode::LeftShift)) * dt * 8.
+            } else {
+                if is_key_pressed(KeyCode::Space) && w.hits(eye - Vec3::Y * 0.04) {
+                    speed = 8.
+                }
+                speed = (speed - dt * 23.).max(-18.);
+                step.y = speed * dt;
+            }
+            for _ in 0..5 {
+                for axis in [0, 2, 1] {
+                    let mut next = eye;
+                    next[axis] += step[axis] / 5.;
+                    if !w.hits(next) {
+                        eye = next
+                    } else if axis == 1 {
+                        speed = 0.
+                    }
+                }
+            }
+            let wheel = mouse_wheel().1;
+            if wheel != 0. {
+                slot = (slot + if wheel > 0. { 8 } else { 1 }) % 9
+            }
+            for (i, key) in [
+                KeyCode::Key1,
+                KeyCode::Key2,
+                KeyCode::Key3,
+                KeyCode::Key4,
+                KeyCode::Key5,
+                KeyCode::Key6,
+                KeyCode::Key7,
+                KeyCode::Key8,
+                KeyCode::Key9,
+            ]
+            .iter()
+            .enumerate()
+            {
+                if is_key_pressed(*key) {
+                    slot = i
+                }
+            }
+            if local && let Some((hit, near)) = target {
+                if is_mouse_button_pressed(MouseButton::Left) {
+                    w.set(hit, 0);
+                    meshes = w.meshes(&t)
+                }
+                if is_mouse_button_pressed(MouseButton::Right) {
+                    w.set(near, slots[slot]);
+                    if w.hits(eye) {
+                        w.set(near, 0)
+                    } else {
+                        meshes = w.meshes(&t)
+                    }
+                }
             }
         }
-        let (sw,sh)=(screen_width(),screen_height());
-        clear_background(Color::from_rgba(148,205,246,255));
-        set_camera(&Camera3D{position:eye,target:eye+dir,up:Vec3::Y,fovy:1.15,z_near:0.04,z_far:400.,..Default::default()});
-        for i in 0..30{
-            let p=vec3((i*73%220)as f32-45.,41.+(i%3)as f32*2.,(i*47%210)as f32-40.);
-            draw_cube(p,vec3(14.,1.2,6.),None,WHITE);
-            draw_cube(p+vec3(5.,0.,4.),vec3(9.,1.2,4.),None,WHITE);
+        let (sw, sh) = (screen_width(), screen_height());
+        clear_background(Color::from_rgba(148, 205, 246, 255));
+        set_camera(&Camera3D {
+            position: eye,
+            target: eye + dir,
+            up: Vec3::Y,
+            fovy: 1.15,
+            z_near: 0.04,
+            z_far: 400.,
+            ..Default::default()
+        });
+        for i in 0..30 {
+            let p = vec3(
+                (i * 73 % 220) as f32 - 45.,
+                41. + (i % 3) as f32 * 2.,
+                (i * 47 % 210) as f32 - 40.,
+            );
+            draw_cube(p, vec3(14., 1.2, 6.), None, WHITE);
+            draw_cube(p + vec3(5., 0., 4.), vec3(9., 1.2, 4.), None, WHITE);
         }
-        for m in &meshes{draw_mesh(m)}
-        if let Some((hit,_))=target{draw_cube_wires(hit.as_vec3()+Vec3::splat(0.5),Vec3::splat(1.005),BLACK)}
+        for m in &meshes {
+            draw_mesh(m)
+        }
+        if let Some((hit, _)) = target {
+            draw_cube_wires(hit.as_vec3() + Vec3::splat(0.5), Vec3::splat(1.005), BLACK)
+        }
         set_default_camera();
-        let dark=Color::from_rgba(13,25,34,205);
-        draw_rectangle(18.,18.,288.,36.,dark);
-        let label=if local{"LOCAL"}else{"SNAPSHOT"};
-        draw_text(&format!("{}  /  {}  /  {} FPS",label,if fly{"FLY"}else{"WALK"},get_fps()),30.,42.,21.,WHITE);
-        draw_rectangle(sw/2.-8.,sh/2.-1.,16.,2.,WHITE);draw_rectangle(sw/2.-1.,sh/2.-8.,2.,16.,WHITE);
-        if local{for (i,b) in slots.iter().enumerate(){
-            let x=sw/2.-207.+i as f32*46.;let y=sh-68.;
-            draw_rectangle(x,y,44.,44.,dark);
-            if i==slot{draw_rectangle_lines(x-1.,y-1.,46.,46.,5.,WHITE)}
-            draw_texture_ex(&t,x+8.,y+8.,WHITE,DrawTextureParams{dest_size:Some(vec2(28.,28.)),source:Some(Rect::new((b-1)as f32*16.,0.,16.,16.)),..Default::default()});
-        }}
-        if !grab{
-            draw_rectangle(0.,0.,sw,sh,dark);
-            for (i,s) in ["ESC  Resume     Q  Quit","WASD  Move     F  Fly / Walk     R  Reset","Space  Up / Jump     Shift  Down","Local only:  1-9  Select     LMB  Break     RMB  Place"].iter().enumerate(){draw_text(s,(sw-measure_text(s,None,24,1.).width)/2.,sh*0.4+i as f32*36.,24.,WHITE);}
+        let dark = Color::from_rgba(13, 25, 34, 205);
+        draw_rectangle(18., 18., 288., 36., dark);
+        let label = if local { "LOCAL" } else { "SNAPSHOT" };
+        draw_text(
+            &format!(
+                "{}  /  {}  /  {} FPS",
+                label,
+                if fly { "FLY" } else { "WALK" },
+                get_fps()
+            ),
+            30.,
+            42.,
+            21.,
+            WHITE,
+        );
+        draw_rectangle(sw / 2. - 8., sh / 2. - 1., 16., 2., WHITE);
+        draw_rectangle(sw / 2. - 1., sh / 2. - 8., 2., 16., WHITE);
+        if local {
+            for (i, b) in slots.iter().enumerate() {
+                let x = sw / 2. - 207. + i as f32 * 46.;
+                let y = sh - 68.;
+                draw_rectangle(x, y, 44., 44., dark);
+                if i == slot {
+                    draw_rectangle_lines(x - 1., y - 1., 46., 46., 5., WHITE)
+                }
+                draw_texture_ex(
+                    &t,
+                    x + 8.,
+                    y + 8.,
+                    WHITE,
+                    DrawTextureParams {
+                        dest_size: Some(vec2(28., 28.)),
+                        source: Some(Rect::new((b - 1) as f32 * 16., 0., 16., 16.)),
+                        ..Default::default()
+                    },
+                );
+            }
         }
-        if capture&&frame==4{get_screen_data().export_png("preview.png");break}
-        frame+=1;next_frame().await;
+        if !grab {
+            draw_rectangle(0., 0., sw, sh, dark);
+            for (i, s) in [
+                "ESC  Resume     Q  Quit",
+                "WASD  Move     F  Fly / Walk     R  Reset",
+                "Space  Up / Jump     Shift  Down",
+                "Local only:  1-9  Select     LMB  Break     RMB  Place",
+            ]
+            .iter()
+            .enumerate()
+            {
+                draw_text(
+                    s,
+                    (sw - measure_text(s, None, 24, 1.).width) / 2.,
+                    sh * 0.4 + i as f32 * 36.,
+                    24.,
+                    WHITE,
+                );
+            }
+        }
+        if capture && frame == 4 {
+            get_screen_data().export_png("preview.png");
+            break;
+        }
+        frame += 1;
+        next_frame().await;
     }
 }
 
 #[test]
-fn terrain_collision_and_boundaries(){
-    let mut w=World::new();w.demo();
-    assert!(w.hits(vec3(60.5,12.5,61.5)));
-    assert!(!w.hits(vec3(60.5,14.,61.5)));
-    assert_eq!(w.get(ivec3(-1,0,0)),0);
+fn terrain_collision_and_boundaries() {
+    let mut w = World::new();
+    w.demo();
+    assert!(w.hits(vec3(60.5, 12.5, 61.5)));
+    assert!(!w.hits(vec3(60.5, 14., 61.5)));
+    assert_eq!(w.get(ivec3(-1, 0, 0)), 0);
 }

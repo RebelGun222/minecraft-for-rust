@@ -15,7 +15,6 @@ const SALT: [u64; 3] = [
 pub struct Exchange {
     pub ciphers: Ciphers,
     pub reply: Vec<u8>,
-
 }
 
 fn hmac(key: [u8; 32], fields: &[&[u8]]) -> [u8; 32] {
@@ -64,7 +63,10 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
     let peer = PublicKey::from(<[u8; 32]>::try_from(raw)?);
     let auth = byte(&mut packet)?;
     ensure!(auth <= 1 && packet.is_empty(), "bad key request");
-    ensure!(auth == 0, "Server requires account authentication. Local profiles are not supported here.");
+    ensure!(
+        auth == 0,
+        "Server requires account authentication. Local profiles are not supported here."
+    );
     let secret = EphemeralSecret::random_from_rng(rand_core::OsRng);
     let public = PublicKey::from(&secret);
     let client = [X25519_SPKI, public.as_bytes()].concat();
@@ -97,11 +99,7 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
     let mut reply = vec![44];
     reply.extend(client);
     reply.extend(signature);
-    Ok(Exchange {
-        ciphers,
-        reply,
-
-    })
+    Ok(Exchange { ciphers, reply })
 }
 
 #[test]

@@ -1,7 +1,8 @@
-mod graphics;
+mod installer;
 mod auth;
 mod chunk;
 mod crypto;
+mod graphics;
 mod session;
 mod wire;
 
@@ -159,8 +160,11 @@ fn status(host: &str, port: u16, ping: bool) -> io::Result<()> {
 fn main() -> anyhow::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
-        [] => graphics::launch(vec![],false),
-        [cmd] if cmd=="demo" || cmd=="--screenshot" => graphics::launch(vec![],cmd=="--screenshot"),
+        [cmd, rest @ ..] if cmd=="install" && rest.len()<=1 => installer::install(rest.first())?,
+        [] => graphics::launch(vec![], false),
+        [cmd] if cmd == "demo" || cmd == "--screenshot" => {
+            graphics::launch(vec![], cmd == "--screenshot")
+        }
         [cmd] if cmd == "--help" || cmd == "-h" => help(),
         [cmd, host, rest @ ..] if matches!(cmd.as_str(), "status" | "ping") && rest.len() <= 1 => {
             check_host(host)?;
@@ -175,8 +179,10 @@ fn main() -> anyhow::Result<()> {
             check_host(host)?;
             let port: u16 = port.parse()?;
             anyhow::ensure!(port != 0, "invalid port");
-            let columns=session::connect(host,port,auth::Player::local(identity)?)?;
-            if cmd=="view" { graphics::launch(columns,false); }
+            let columns = session::connect(host, port, auth::Player::local(identity)?)?;
+            if cmd == "view" {
+                graphics::launch(columns, false);
+            }
         }
         _ => anyhow::bail!("Invalid arguments. Run minecraft-rust --help"),
     }

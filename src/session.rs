@@ -133,7 +133,6 @@ fn login(wire: &mut Socket, player: &Player, limit: Instant) -> Result<()> {
             ensure!(compression.is_some(), "missing compression threshold");
         }
         if id == 2 {
-
             ensure!(
                 pending.is_none() || flags & 1 != 0,
                 "encryption not activated"
@@ -256,7 +255,9 @@ fn play(wire: &mut Socket, limit: Instant) -> Result<Vec<chunk::Column>> {
             47 => {
                 ensure!(joined, "chunk before play login");
                 let column = chunk::decode(data)?;
-                if columns.len()<32 { columns.push(column); }
+                if columns.len() < 32 {
+                    columns.push(column);
+                }
             }
             51 => {
                 let entity = i32::from_be_bytes(array(&mut data)?);

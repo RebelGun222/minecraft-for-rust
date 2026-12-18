@@ -24,7 +24,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxi6 libasound2-dev
       - name: Format and resolve
         if: runner.os == 'Linux'
-        run: cargo fmt && cargo generate-lockfile
+        run: cargo fmt
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
@@ -32,8 +32,8 @@ jobs:
           path: |
             Cargo.lock
             src/*.rs
-      - run: cargo test --release --all-targets
-      - run: cargo build --release
+      - run: cargo test --locked --release --all-targets
+      - run: cargo build --locked --release
       - name: Loopback and graphics
         if: runner.os == 'Linux'
         run: bash tests/java-peer.sh
@@ -49,10 +49,11 @@ jobs:
           New-Item -ItemType Directory dist,classes,fixture/versions/26.4.1 -Force
           javac --release 17 -d classes launcher/Bootstrap.java
           jar --create --file dist/bootstrap.jar -C classes .
-          Copy-Item target/release/minecraft-rust.exe,README.md,launcher/Install.cmd,launcher/install.ps1 dist/
+          Copy-Item target/release/minecraft-rust.exe,README.md,launcher/Install.cmd dist/
           Set-Content fixture/versions/26.4.1/26.4.1.json '{"id":"26.4.1","javaVersion":{"majorVersion":25}}'
           Set-Content fixture/versions/26.4.1/26.4.1.jar 'unchanged'
-          ./dist/install.ps1 -Root (Resolve-Path fixture).Path
+          ./dist/minecraft-rust.exe install fixture
+          if ($LASTEXITCODE -ne 0) { throw "Install failed" }
           $path = "fixture/versions/26.4.1-Rust/26.4.1-Rust"
           $info = Get-Content "$path.json" -Raw | ConvertFrom-Json
           java -cp "$path.jar" $info.mainClass --verify-rust
