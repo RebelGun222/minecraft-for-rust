@@ -1,4 +1,7 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod offline;
 mod minecraft;
+mod title;
 mod installer;
 mod auth;
 mod chunk;
@@ -160,23 +163,11 @@ fn status(host: &str, port: u16, ping: bool) -> io::Result<()> {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    #[cfg(windows)]
+    if !args.is_empty() { attach_cli_console(); }
     match args.as_slice() {
         [cmd, rest @ ..] if cmd=="install" && rest.len()<=1 => installer::install(rest.first())?,
-        [] => {
-            let path=env::current_exe()?.with_file_name("server.txt");
-            if path.exists(){
-                let line=std::fs::read_to_string(path)?;
-                let fields:Vec<_>=line.split_whitespace().collect();
-                anyhow::ensure!(fields.len()==3,"server.txt: HOST PORT NAME");
-                return main_live(fields[0],fields[1],fields[2]);
-            }
-            println!("Server, port and player name (e.g. localhost 25565 Steve). Enter to exit:");
-            let mut line=String::new();io::stdin().read_line(&mut line)?;
-            let fields:Vec<_>=line.split_whitespace().collect();
-            if fields.is_empty(){return Ok(())}
-            anyhow::ensure!(fields.len()==3,"HOST PORT NAME");
-            main_live(fields[0],fields[1],fields[2])?;
-        }
+        [] => graphics::title_screen(),
         [cmd,host,port,name] if cmd=="live"=>main_live(host,port,name)?,
         [cmd] if cmd == "demo" || cmd == "--screenshot" => {
             graphics::launch(vec![], cmd == "--screenshot")
@@ -205,6 +196,20 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn attach_cli_console() {
+    // Preserve redirected stdout/pipe handles; attach only explicit CLI invocations.
+    #[link(name="kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which:u32) -> *mut std::ffi::c_void;
+        fn AttachConsole(pid:u32) -> i32;
+    }
+    unsafe {
+        let handle=GetStdHandle((-11i32) as u32);
+        if handle.is_null() || handle as isize == -1 {AttachConsole(u32::MAX);}
+    }
+}
+
 fn main_live(host:&str,port:&str,name:&str)->anyhow::Result<()>{
     check_host(host)?;let port=port.parse::<u16>()?;anyhow::ensure!(port>0,"invalid port");
     auth::Player::local(name)?;
@@ -224,7 +229,7 @@ fn check_host(host: &str) -> anyhow::Result<()> {
 
 fn help() {
     println!(
-        "Minecraft Rust {} / 26.4.1 (779) - local 3D demo / network snapshot",
+        "Minecraft Rust {} / 26.4.1 (779) - graphical title screen / local preview",
         env!("CARGO_PKG_VERSION")
     );
     println!("minecraft-rust status|ping HOST [PORT]");

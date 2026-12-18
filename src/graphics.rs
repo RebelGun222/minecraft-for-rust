@@ -169,6 +169,14 @@ impl World {
             .find(|&y| self.get(ivec3(x, y, z)) != 0)
             .unwrap_or(0)
     }
+    fn flat(&mut self, edits:&crate::offline::Edits) {
+        for y in 0..crate::offline::FLAT_TILES.len() {
+            for z in 0..N {
+                for x in 0..N {self.set(ivec3(x,y as i32,z),crate::offline::FLAT_TILES[y]);}
+            }
+        }
+        for (&p,&tile) in edits {self.set(IVec3::from_array(p),tile);}
+    }
     fn demo(&mut self) {
         for x in 0..N {
             for z in 0..N {
@@ -487,6 +495,11 @@ impl World {
         list
     }
 }
+pub fn title_screen() {
+    macroquad::Window::from_config(Conf{window_title:"Minecraft Rust".into(),window_width:1280,window_height:720,..Default::default()},crate::title::run());
+}
+pub async fn play_flat(save:(PathBuf,crate::offline::Edits)) {run(vec![],false,None,Some(save)).await;}
+pub async fn play_live(link:crate::session::live::Link) {run(vec![],false,Some(client_level::Level::new(link)),None).await;}
 pub fn launch(cols:Vec<Column>,capture:bool){window(cols,capture,None)}
 pub fn live(link:crate::session::live::Link){window(vec![],false,Some(client_level::Level::new(link)))}
 fn window(cols: Vec<Column>, capture: bool,level:Option<client_level::Level>) {
@@ -497,10 +510,11 @@ fn window(cols: Vec<Column>, capture: bool,level:Option<client_level::Level>) {
             window_height: 720,
             ..Default::default()
         },
-        run(cols, capture,level),
+        run(cols, capture,level,None),
     );
 }
-async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Level>) {
+async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Level>,
+    mut flat:Option<(PathBuf,crate::offline::Edits)>) {
     let local = cols.is_empty() && level.is_none();
     let models = jar_path().map(|p| BlockModels::from_jar(&p)).and_then(|result|match result {
         Ok(models) => Some(models),
@@ -508,20 +522,23 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
     }).unwrap_or_default();
     if !models.quads.is_empty() {println!("Loaded {} block model states",models.quads.len());}
     let mut w = World::with_models(Arc::new(models));
-    if local {
+    if let Some((_,edits))=&flat {
+        w.flat(edits);
+    } else if local {
         w.demo()
     } else {
         w.load(&cols)
     }
     let t = atlas(&w.models);
     let mut meshes = w.meshes(&t);
-    let start = if local {
+    let start = if flat.is_some() {vec3(64.5,w.top(64,64) as f32 + 2.62,64.5)} else if local {
         vec3(51.5, 18.5, 65.5)
     } else {
         vec3(64.5, w.top(64, 64) as f32 + 12., 64.5)
     };
     let (mut eye, mut yaw, mut pitch) = (start, -0.25f32, if local { -0.24f32 } else { -1.15 });
-    let (mut fly, mut speed, mut grab) = (level.is_none(), 0f32, true);
+    let (mut fly, mut speed, mut grab) = (level.is_none()&&flat.is_none(), 0f32, true);
+    let mut save_status=String::new();
     let slots = [1u8, 2, 3, 4, 5, 6, 8, 9, 10];
     let mut slot = 0;
     set_cursor_grab(true);
@@ -578,7 +595,8 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
                 for axis in [0, 2, 1] {
                     let mut next = eye;
                     next[axis] += step[axis] / 5.;
-                    if !w.hits(next) && level.as_ref().is_none_or(|l| l.ready(next)) {
+                    if !w.hits(next) && level.as_ref().is_none_or(|l| l.ready(next))
+                        && (flat.is_none() || ((0.31..127.69).contains(&next.x)&&(0.31..127.69).contains(&next.z))) {
                         eye = next
                     } else if axis == 1 {
                         speed = 0.
@@ -608,16 +626,25 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
                 }
             }
             if local && let Some((hit, near)) = target {
-                if is_mouse_button_pressed(MouseButton::Left) {
-                    w.set(hit, 0);
-                    meshes = w.meshes(&t)
-                }
-                if is_mouse_button_pressed(MouseButton::Right) {
-                    w.set(near, slots[slot]);
-                    if w.hits(eye) {
-                        w.set(near, 0)
-                    } else {
-                        meshes = w.meshes(&t)
+                let edit=if is_mouse_button_pressed(MouseButton::Left) {Some((hit,0))}
+                    else if is_mouse_button_pressed(MouseButton::Right) && index(near).is_some() && w.get(near)==0 {Some((near,slots[slot]))}
+                    else {None};
+                if let Some((pos,tile))=edit {
+                    let old=w.get(pos);
+                    if old!=tile {
+                        w.set(pos,tile);
+                        if tile!=0&&w.hits(eye) {w.set(pos,old);}
+                        else if let Some((path,edits))=&mut flat {
+                            let key=pos.to_array();
+                            let previous=edits.get(&key).copied();
+                            let base=crate::offline::FLAT_TILES.get(pos.y as usize).copied().unwrap_or(0);
+                            if tile==base {edits.remove(&key);} else {edits.insert(key,tile);}
+                            if edits.len()>crate::offline::LIMIT || crate::offline::store(path,edits).is_err(){
+                                w.set(pos,old);
+                                if let Some(value)=previous {edits.insert(key,value);} else {edits.remove(&key);}
+                                save_status="Could not save this block change.".into();
+                            } else {save_status.clear(); meshes=w.meshes(&t);}
+                        } else {meshes=w.meshes(&t);}
                     }
                 }
             }
@@ -658,7 +685,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
         let dark = Color::from_rgba(13, 25, 34, 205);
         draw_rectangle(18., 18., 288., 36., dark);
         if let Some(l)=&level{l.hud(slot);}
-        let label = if level.is_some(){"LIVE"}else if local { "LOCAL" } else { "SNAPSHOT" };
+        let label = if level.is_some(){"LIVE"}else if flat.is_some() {"LOCAL FLAT"}else if local { "LOCAL" } else { "SNAPSHOT" };
         draw_text(
             &format!(
                 "{}  /  {}  /  {} FPS",
@@ -694,10 +721,11 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
                 );
             }
         }
+        if !save_status.is_empty() {draw_text(&save_status,18.,sh-90.,20.,ORANGE);}
         if !grab {
             draw_rectangle(0., 0., sw, sh, dark);
             for (i, s) in [
-                "ESC  Resume     Q  Quit",
+                "ESC  Resume     Q  Back / Quit",
                 "WASD  Move     F  Fly / Walk     R  Reset",
                 "Space  Up / Jump     Shift  Down",
                 "Local only:  1-9  Select     LMB  Break     RMB  Place",
@@ -955,4 +983,20 @@ fn all_static_atlas_sprites_use_their_own_pixels_and_uv() {
         assert_eq!((hi.x*stride as f32).floor() as usize,ox+15);
         assert_eq!((hi.y*(layout.rows*16) as f32).floor() as usize,oy+15);
     }
+}
+
+#[test]
+fn flat_preview_loads_local_layers_and_keeps_saved_placement(){
+    let mut w=World::new();
+    let edits=crate::offline::Edits::from([([64,4,64],8),([65,3,64],0)]);
+    w.flat(&edits);
+    for (y,tile) in crate::offline::FLAT_TILES.into_iter().enumerate() {
+        assert_eq!(w.get(ivec3(5,y as i32,6)),tile);
+    }
+    assert_eq!(w.get(ivec3(64,4,64)),8);
+    assert_eq!(w.get(ivec3(65,3,64)),0);
+    let hit=w.pick_block(vec3(64.5,8.,64.5),vec3(64.5,1.,64.5)).unwrap();
+    assert_eq!(hit.pos,ivec3(64,4,64));
+    assert_eq!(hit.face,1);
+    assert!(w.hits(vec3(64.5,6.1,64.5)));
 }
