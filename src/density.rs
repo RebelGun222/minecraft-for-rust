@@ -1,9 +1,10 @@
-//! Scalar sampler for the shared, independently verified density graph nodes.
+//! Fresh-terrain scalar density for the independently verified density graph nodes.
 //! This does not emulate interpolation at chunk-cell scale or generate terrain.
 use std::{collections::{BTreeMap,BTreeSet},path::Path,sync::Arc};
 use anyhow::{Context,Result,bail,ensure};
 use serde_json::Value;
 use crate::worldgen::{NormalNoise,NoiseRegistry,jar_registry};
+use crate::density_upscale::{UpscaleAxis,UpscaleMode,sample_upscale};
 
 type Expr=Arc<Node>;
 enum Node {
@@ -14,6 +15,34 @@ enum Node {
     Unary(&'static str,Expr),
     Binary(&'static str,Expr,Expr),
     Clamp(Expr,f32,f32),
+    Lerp(Expr,Expr,Expr),
+    Spline(Expr,Vec<SplinePoint>),
+    Range(Expr,f32,f32,Expr,Expr),
+    Upscale([UpscaleAxis;3],Expr),
+}
+struct SplinePoint {location:f32,derivative:f32,value:Expr}
+fn lerp(t:f32,a:f32,b:f32)->f32{a+t*(b-a)}
+fn extend(point:&SplinePoint,x:f32,p:[i32;3])->f32{
+    let y=point.value.sample(p);
+    if point.derivative==0.{y}else{y+point.derivative*(x-point.location)}
+}
+fn sample_spline(points:&[SplinePoint],x:f32,p:[i32;3])->f32{
+    if x.is_nan(){return f32::NAN}
+    let first=&points[0];
+    let last=points.last().unwrap();
+    if x<=first.location{return extend(first,x,p)}
+    if x>=last.location{return extend(last,x,p)}
+    let i=points.partition_point(|knot|knot.location<=x);
+    let [a,b]=[&points[i-1],&points[i]];
+    let y0=a.value.sample(p);
+    let y1=b.value.sample(p);
+    let dx=b.location-a.location;
+    let dy=y1-y0;
+    let t=(x-a.location)/dx;
+    let u=a.derivative*dx-dy;
+    let v=-b.derivative*dx+dy;
+    // Keep the original f32 operation order; do not fuse multiply-adds.
+    lerp(t,y0,y1)+(t*(1.-t))*lerp(t,u,v)
 }
 impl Node {
     fn sample(&self,p:[i32;3])->f32{
@@ -35,7 +64,7 @@ impl Node {
             Self::Unary(op,input)=>{
                 let v=input.sample(p);
                 match *op{
-                    "abs"=>v.abs(),"square"=>v*v,"cube"=>v*v*v,
+                    "abs"=>v.abs(),"square"=>v*v,"cube"=>v*v*v,"negate"=>-v,
                     "half_negative"=>if v>0.{v}else{v*0.5},
                     "quarter_negative"=>if v>0.{v}else{v*0.25},
                     _=>unreachable!(),
@@ -50,6 +79,16 @@ impl Node {
                 }
             }
             Self::Clamp(input,low,high)=>input.sample(p).clamp(*low,*high),
+            Self::Lerp(alpha,a,b)=>{
+                let t=alpha.sample(p);
+                if t==0.{a.sample(p)}else if t==1.{b.sample(p)}else{lerp(t,a.sample(p),b.sample(p))}
+            }
+            Self::Spline(coordinate,points)=>sample_spline(points,coordinate.sample(p),p),
+            Self::Range(value,min,max,inside,outside)=>{
+                let v=value.sample(p);
+                if v>=*min&&v<*max{inside.sample(p)}else{outside.sample(p)}
+            }
+            Self::Upscale(axes,input)=>sample_upscale(*axes,p,|q|input.sample(q)),
         }
     }
 }
@@ -64,6 +103,7 @@ pub struct ScalarDensity {
 }
 
 impl ScalarDensity {
+    /// Only for fresh terrain, with no neighboring old-terrain blending.
     pub fn open(path:&Path,seed:i64)->Result<Self>{
         Ok(Self{definitions:jar_registry(path,"data/minecraft/worldgen/density_function/")?,
             noise_registry:NoiseRegistry::open(path)?,noise:BTreeMap::new(),compiled:BTreeMap::new(),
@@ -88,6 +128,22 @@ impl ScalarDensity {
         self.noise.insert(id.to_owned(),s.clone());
         Ok(s)
     }
+    fn spline(&mut self,v:&Value,depth:usize)->Result<Expr>{
+        ensure!(depth<64,"Spline nesting limit");
+        if let Some(n)=v.as_f64(){return Ok(Arc::new(Node::Const(checked_f32(n)?)))}
+        let coordinate=self.compile(&v["coordinate"],depth+1)?;
+        let rows=v["points"].as_array().context("Missing spline knots")?;
+        ensure!((1..=256).contains(&rows.len()),"Invalid spline knot count");
+        let mut points=Vec::<SplinePoint>::with_capacity(rows.len());
+        for row in rows{
+            let location=checked_f32(row["location"].as_f64().context("Missing spline location")?)?;
+            let derivative=checked_f32(row["derivative"].as_f64().context("Missing spline derivative")?)?;
+            ensure!(points.last().is_none_or(|k|k.location<location),"Spline knots must be strictly ordered");
+            let value=self.spline(&row["value"],depth+1)?;
+            points.push(SplinePoint{location,derivative,value});
+        }
+        Ok(Arc::new(Node::Spline(coordinate,points)))
+    }
     fn compile(&mut self,v:&Value,depth:usize)->Result<Expr>{
         ensure!(depth<64,"Density graph nesting limit");
         if let Some(n)=v.as_f64() {return Ok(Arc::new(Node::Const(checked_f32(n)?)))}
@@ -99,6 +155,22 @@ impl ScalarDensity {
         let node=match kind {
             // The oracle uses EMPTY_UNCACHED and block-coordinate sampling.
             "cache"=>return input(self,"input"),
+            "spline"=>return self.spline(&v["spline"],depth+1),
+            "lerp"=>Node::Lerp(input(self,"alpha")?,input(self,"first")?,input(self,"second")?),
+            "range_choice"=>Node::Range(input(self,"input")?,checked_f32(n("min_inclusive")?)?,
+                checked_f32(n("max_exclusive")?)?,input(self,"when_in_range")?,input(self,"when_out_of_range")?),
+            "upscale"=>{
+                let axis=|k:&str|->Result<UpscaleAxis>{
+                    let item=&v[k];
+                    let mode=item["mode"].as_str().and_then(UpscaleMode::from_name).context("Unsupported interpolation mode")?;
+                    let size=item["cell_size"].as_i64().and_then(|n|i32::try_from(n).ok()).context("Invalid interpolation cell size")?;
+                    UpscaleAxis::new(size,mode).context("Interpolation cell out of range")
+                };
+                Node::Upscale([axis("x")?,axis("y")?,axis("z")?],input(self,"input")?)
+            }
+            // Same constants as Java's EMPTY_UNCACHED for a fresh world only.
+            "blend_alpha"=>Node::Const(1.),
+            "blend_offset"=>Node::Const(0.),
             "gradient"=>{
                 let axis=match v["axis"].as_str(){Some("x")=>0,Some("y")=>1,Some("z")=>2,_=>bail!("Unsupported gradient axis")};
                 ensure!(v["mode"].is_null()||v["mode"].as_str()==Some("clamp"),"Unsupported gradient mode");
@@ -119,8 +191,8 @@ impl ScalarDensity {
                     Node::Noise{noise,xz:n("xz_scale")?,y:n("y_scale")?,offset}
                 }
             }
-            "abs"|"square"|"cube"|"half_negative"|"quarter_negative"=>{
-                let k=["abs","square","cube","half_negative","quarter_negative"].into_iter().find(|&s|s==kind).unwrap();
+            "abs"|"square"|"cube"|"negate"|"half_negative"|"quarter_negative"=>{
+                let k=["abs","square","cube","negate","half_negative","quarter_negative"].into_iter().find(|&s|s==kind).unwrap();
                 Node::Unary(k,input(self,"input")?)
             }
             "add"|"sub"|"mul"|"min"|"max"=>{
@@ -161,7 +233,18 @@ fn climate_and_common_density_functions_match_original_bits(){
         let want=u32::from_str_radix(f[5],16).unwrap();
         assert_eq!(sampler.as_mut().unwrap().sample(id,p).unwrap().to_bits(),want,"{row}");
     }
-    assert_eq!(rows.lines().count(),8064);
-    assert_eq!(names.len(),18);
+    assert_eq!(rows.lines().count(),15680);
+    assert_eq!(names.len(),35);
     assert!(sampler.as_mut().unwrap().sample("minecraft:overworld/final_density",[0,0,0]).is_err());
+}
+
+#[test]
+fn spline_knots_and_extrapolation_are_stable(){
+    let a=SplinePoint{location: -1.,derivative:2.,value:Arc::new(Node::Const(1.))};
+    let b=SplinePoint{location:1.,derivative:0.,value:Arc::new(Node::Const(3.))};
+    let points=[a,b];
+    for (x,y) in [(-2.,-1.),(-1.,1.),(0.,2.5),(1.,3.),(2.,3.),(f32::INFINITY,3.)]{
+        assert_eq!(sample_spline(&points,x,[0;3]),y);
+    }
+    assert!(sample_spline(&points,f32::NAN,[0;3]).is_nan());
 }

@@ -12,6 +12,8 @@ main regression compares Rust to the target version. A reference marked
 | `FlatLevelGeneratorSettings.updateLayers/getLayers` | `src/worldgen.rs` | Nine shared named preset layers; Rust uses target state IDs | Chunk fill, heightmaps, placement and menu integration |
 | `RandomSpreadStructurePlacement.getPotentialStructureChunk` | `src/minecraft/structure_spread.rs` | 20 original grids and synthetic edge cases match both versions | Eligibility, frequency, rings, biome checks and building generation |
 | `RandomState.sampleBlockValueUncached`, supported scalar density nodes | `src/density.rs` | 18 shared functions, 8,064 exact samples on each Java version and Rust | Biome classification; splines, old blended noise, height surface and bulk upscaling |
+| `CubicSpline.Multipoint.sample`, `LerpFunction.Sampler.sampleValue` | `src/density.rs` | 12 original offset/factor/jaggedness/depth trees, 5,376 additional exact samples on both Java versions | Blending old chunks and connection to game |
+| `UpscaleFunction` scalar evaluation and ore-vein density | `src/density_upscale.rs`, `src/density.rs` | 5,370 interpolation samples and 2,240 additional selected ore-density samples, Java 26.4.1 | Bulk interpolation, placement of actual ore, and integration into chunks |
 | `NoiseBasedChunkGenerator.getBaseColumn` | Not implemented in Rust | 56 original Java fingerprints in `tests/fixtures/26.4.1-overworld-base-columns.txt` | Match the 56 columns per voxel, then material/surface/carving/decorations |
 
 ## Verification gate
@@ -31,3 +33,11 @@ The ledger format and test gates were prompted by the supplied Horizon
 `vanilla-parity` and `horizon-simd` guides. The project is not a Horizon mod;
 no Claude configuration, Horizon source, or attached Python script was
 installed or executed.
+
+## Before optimizing
+
+Measure fixed seeds and coordinates on the same host and build profile.
+Report generation time per chunk (median and tails) separately from frame
+time, with warm/cold runs distinguished. The supplied Horizon benchmark
+archive suggests controlled repeated runs; its performance numbers are not
+our Rust client's measurements.
