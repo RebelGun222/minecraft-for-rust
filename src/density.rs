@@ -20,6 +20,7 @@ enum Node {
     Spline(Expr,Vec<SplinePoint>),
     Range(Expr,f32,f32,Expr,Expr),
     Interval(Expr,Vec<f32>,Vec<Expr>),
+    TopSurface{density:Expr,upper:Expr,lower:i32,cell:i32},
     Upscale([UpscaleAxis;3],Expr),
 }
 struct SplinePoint {location:f32,derivative:f32,value:Expr}
@@ -76,9 +77,10 @@ impl Node {
             }
             Self::Binary(op,left,right)=>{
                 let a=left.sample(p);
+                if *op=="div" && a==0. && !matches!(left.as_ref(),Self::Const(_)){return 0.}
                 let b=right.sample(p);
                 match *op{
-                    "add"=>a+b,"sub"=>a-b,"mul"=>a*b,
+                    "add"=>a+b,"sub"=>a-b,"mul"=>a*b,"div"=>a/b,
                     "min"=>a.min(b),"max"=>a.max(b),_=>unreachable!(),
                 }
             }
@@ -96,6 +98,15 @@ impl Node {
                 let value=input.sample(p);
                 let idx=if value.is_nan(){thresholds.len()}else{thresholds.partition_point(|&t|t<=value)};
                 choices[idx].sample(p)
+            }
+            Self::TopSurface{density,upper,lower,cell}=>{
+                let mut y=((upper.sample(p)/(*cell as f32)).floor() as i32).wrapping_mul(*cell);
+                while y>*lower{
+                    if density.sample([p[0],y,p[2]])>0.{return y as f32;}
+                    let Some(next)=y.checked_sub(*cell) else{break};
+                    y=next;
+                }
+                *lower as f32
             }
             Self::Upscale(axes,input)=>sample_upscale(*axes,p,|q|input.sample(q)),
         }
@@ -177,6 +188,12 @@ impl ScalarDensity {
             "lerp"=>Node::Lerp(input(self,"alpha")?,input(self,"first")?,input(self,"second")?),
             "range_choice"=>Node::Range(input(self,"input")?,checked_f32(n("min_inclusive")?)?,
                 checked_f32(n("max_exclusive")?)?,input(self,"when_in_range")?,input(self,"when_out_of_range")?),
+            "find_top_surface"=>{
+                let cell=i("cell_height")?;
+                let lower=i("lower_bound")?;
+                ensure!(cell>0,"Invalid height-search stride");
+                Node::TopSurface{density:input(self,"density")?,upper:input(self,"upper_bound")?,lower,cell}
+            }
             "upscale"=>{
                 let axis=|k:&str|->Result<UpscaleAxis>{
                     let item=&v[k];
@@ -233,8 +250,8 @@ impl ScalarDensity {
                 let k=["abs","square","cube","negate","squeeze","half_negative","quarter_negative"].into_iter().find(|&s|s==kind).unwrap();
                 Node::Unary(k,input(self,"input")?)
             }
-            "add"|"sub"|"mul"|"min"|"max"=>{
-                let k=["add","sub","mul","min","max"].into_iter().find(|&s|s==kind).unwrap();
+            "add"|"sub"|"mul"|"div"|"min"|"max"=>{
+                let k=["add","sub","mul","div","min","max"].into_iter().find(|&s|s==kind).unwrap();
                 Node::Binary(k,input(self,"left")?,input(self,"right")?)
             }
             "clamp"=>{
@@ -315,8 +332,27 @@ fn legacy_blended_density_matches_original_bits(){
 #[test]
 #[ignore="uses the pinned Java final-density oracle"]
 fn final_density_and_caves_match_original_uncached_bits(){
+    compare_uncached_density("MC_FINAL_DENSITY_FIXTURE", &[
+        "minecraft:overworld/final_density","minecraft:overworld_amplified/final_density",
+        "minecraft:overworld_large_biomes/final_density","minecraft:overworld/caves/entrances",
+        "minecraft:overworld/caves/spaghetti_2d",
+    ]);
+}
+
+#[test]
+#[ignore="uses the pinned Java preliminary surface oracle"]
+fn preliminary_and_chunk_surface_match_original_uncached_bits(){
+    compare_uncached_density("MC_SURFACE_DENSITY_FIXTURE", &[
+        "minecraft:overworld/preliminary_surface_level","minecraft:overworld/chunk_surface_level",
+        "minecraft:overworld_amplified/preliminary_surface_level","minecraft:overworld_amplified/chunk_surface_level",
+        "minecraft:overworld_large_biomes/preliminary_surface_level","minecraft:overworld_large_biomes/chunk_surface_level",
+    ]);
+}
+
+#[cfg(test)]
+fn compare_uncached_density(var:&str,names:&[&str]){
     let path=std::env::var_os("MC_JAR").unwrap();
-    let rows=std::fs::read_to_string(std::env::var_os("MC_FINAL_DENSITY_FIXTURE").unwrap()).unwrap();
+    let rows=std::fs::read_to_string(std::env::var_os(var).unwrap()).unwrap();
     let mut group=None;
     let mut sampler=None;
     let mut counts=BTreeMap::new();
@@ -334,9 +370,41 @@ fn final_density_and_caves_match_original_uncached_bits(){
         assert_eq!(got,u32::from_str_radix(want,16).unwrap(),"{row}; Rust {got:08x}");
         *counts.entry(id).or_insert(0_u32)+=1;
     }
-    for id in ["minecraft:overworld/final_density","minecraft:overworld_amplified/final_density",
-        "minecraft:overworld_large_biomes/final_density","minecraft:overworld/caves/entrances","minecraft:overworld/caves/spaghetti_2d"]{
-        assert_eq!(counts.remove(id),Some(896));
-    }
+    for id in names{assert_eq!(counts.remove(id),Some(896),"{id}");}
     assert!(counts.is_empty());
+}
+
+#[test]
+#[ignore="uses the pinned Java pre-aquifer column buffers"]
+fn base_column_density_signs_match_before_aquifers(){
+    let path=std::env::var_os("MC_JAR").unwrap();
+    let rows=std::fs::read_to_string(std::env::var_os("MC_COLUMN_DENSITY_FIXTURE").unwrap()).unwrap();
+    let mut group=None;
+    let mut sampler=None;
+    let mut columns=BTreeMap::<(i64,i32,i32),BTreeSet<i32>>::new();
+    let (mut positive,mut affected,mut different_bits)=(0,0,0);
+    for row in rows.lines(){
+        let f=row.split_ascii_whitespace().collect::<Vec<_>>();
+        let [tag,seed,x,y,z,bulk,scalar,solid]=f[..] else{panic!("Invalid oracle row: {row}")};
+        assert_eq!(tag,"MC_BULK_DENSITY_ROW");
+        let seed=seed.parse::<i64>().unwrap();
+        let p=[x,y,z].map(|s|s.parse::<i32>().unwrap());
+        assert!((-64..320).contains(&p[1]));
+        assert!(columns.entry((seed,p[0],p[2])).or_default().insert(p[1]),"Duplicate oracle row {row}");
+        if group!=Some(seed){
+            sampler=Some(ScalarDensity::open(Path::new(&path),seed).unwrap());
+            group=Some(seed);
+        }
+        let got=sampler.as_mut().unwrap().sample("minecraft:overworld/final_density",p).unwrap();
+        let [bulk,scalar]=[bulk,scalar].map(|s|u32::from_str_radix(s,16).unwrap());
+        let solid=match solid{"0"=>false,"1"=>true,_=>panic!("Invalid solid flag {row}")};
+        assert_eq!(got.to_bits(),scalar,"Wrong Rust scalar: {row}");
+        assert_eq!(got>0.,f32::from_bits(bulk)>0.,"Wrong bulk occupancy sign: {row}");
+        positive+=usize::from(got>0.);
+        affected+=usize::from(solid!=(got>0.));
+        different_bits+=usize::from(bulk!=scalar);
+    }
+    assert_eq!(columns.len(),56);
+    assert!(columns.values().all(|ys|ys.len()==384));
+    assert_eq!((positive,affected,different_bits),(7019,15,1935));
 }

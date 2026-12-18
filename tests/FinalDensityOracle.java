@@ -23,6 +23,16 @@ class FinalDensityOracle {
             {"large_biomes","overworld_large_biomes/final_density"},
             {"amplified","overworld_amplified/final_density"}
         };
+        if(args.length>1&&args[1].equals("surface")){
+            nodes=new String[][]{
+                {"overworld","overworld/preliminary_surface_level"},
+                {"overworld","overworld/chunk_surface_level"},
+                {"large_biomes","overworld_large_biomes/preliminary_surface_level"},
+                {"large_biomes","overworld_large_biomes/chunk_surface_level"},
+                {"amplified","overworld_amplified/preliminary_surface_level"},
+                {"amplified","overworld_amplified/chunk_surface_level"}
+            };
+        }
         int[][] anchors={
             {0,-64,0},{0,-63,0},{0,-1,0},{0,0,0},{0,1,0},{0,62,0},{0,63,0},
             {0,64,0},{0,65,0},{0,127,0},{0,255,0},{0,319,0},{0,320,0},

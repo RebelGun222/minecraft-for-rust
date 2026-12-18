@@ -16,7 +16,9 @@ main regression compares Rust to the target version. A reference marked
 | `UpscaleFunction` scalar evaluation and ore-vein density | `src/density_upscale.rs`, `src/density.rs` | 5,370 interpolation samples and 2,240 additional selected ore-density samples, Java 26.4.1 | Bulk interpolation, placement of actual ore, and integration into chunks |
 | `BlendedNoise`, `SmearedPerlinNoise.get` | `src/worldgen.rs`, `src/density.rs` | 3,066 actual Overworld, Nether and End `base_3d_noise` samples and 5,782 standalone smeared-Perlin cases bit-exact with both Java versions and Rust | Bulk buffers and actual chunk generation |
 | Uncached `final_density` and selected cave graphs | `src/density.rs` | 4,480 exact scalar cases in Java 26.4.1: normal, amplified and large biomes plus entrances and spaghetti caves | Volume/cache semantics, old terrain blending, density around structures and aquifers |
-| `NoiseBasedChunkGenerator.getBaseColumn` | Not implemented in Rust | 56 original Java fingerprints in `tests/fixtures/26.4.1-overworld-base-columns.txt` | Match the 56 columns per voxel, then material/surface/carving/decorations |
+| Preliminary and chunk surface level | `src/density.rs` | 5,376 exact Java 26.4.1 uncached samples across the three Overworld presets | Chunk/column integration and material application |
+| Pre-aquifer density sign for 56 original columns | `src/density.rs`, `tests/BulkDensityOracle.java` | 21,504 points: Rust scalar bits match Java scalar; signs also match Java bulk at all points, but 1,935 raw float values differ between bulk and scalar | Exact bulk values; aquifers change 15 solidity decisions in this fixture |
+| `NoiseBasedChunkGenerator.getBaseColumn` | Not implemented in Rust | 56 original Java fingerprints in `tests/fixtures/26.4.1-overworld-base-columns.txt`, using absolute world Y for both solidity and block lookup | Match the 56 columns per voxel, then material/surface/carving/decorations |
 
 ## Verification gate
 

@@ -67,7 +67,8 @@ class WorldgenOracle {
                 var c=generator.getBaseColumn(pos[0],pos[1],height,random);
                 var digest=MessageDigest.getInstance("SHA-256");
                 for(int y=height.getMinY();y<=height.getMaxY();y++){
-                    int id=c.isSolid(y-c.minBlockY())?-1:Block.getId(c.getBlock(y));
+                    // isSolid/getBlock take world Y, not the offset into this column.
+                    int id=c.isSolid(y)?-1:Block.getId(c.getBlock(y));
                     digest.update((byte)(id>>>24));digest.update((byte)(id>>>16));digest.update((byte)(id>>>8));digest.update((byte)id);
                 }
                 columns.add(seed+" "+pos[0]+" "+pos[1]+" "+c.topBlockY()+" "+HexFormat.of().formatHex(digest.digest()));

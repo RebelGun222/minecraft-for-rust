@@ -28,6 +28,9 @@ class PortOracle {
             OldBlendedNoiseOracle.main(new String[]{out.resolve("old-blend").toString()});
             SmearedPerlinOracle.main(new String[]{out.resolve("smeared-perlin").toString()});
             FinalDensityOracle.main(new String[]{out.resolve("final-density").toString()});
+            FinalDensityOracle.main(new String[]{out.resolve("surface-density").toString(),"surface"});
+            BulkDensityOracle.main(new String[]{
+                out.resolve("worldgen/base-columns.txt").toString(),out.resolve("column-density").toString()});
             UpscaleOracle.main(new String[]{out.resolve("upscale").toString()});
         }
         System.out.println("MC_SUITE done");
