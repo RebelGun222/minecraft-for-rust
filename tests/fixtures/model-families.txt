@@ -166,3 +166,15 @@ black_terracotta
 grass_block
 oak_leaves
 spruce_leaves
+birch_leaves
+jungle_leaves
+acacia_leaves
+cherry_leaves
+dark_oak_leaves
+pale_oak_leaves
+mangrove_leaves
+red_poplar_leaves
+orange_poplar_leaves
+yellow_poplar_leaves
+azalea_leaves
+flowering_azalea_leaves

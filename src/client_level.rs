@@ -112,8 +112,10 @@ impl Level{
             if is_mouse_button_pressed(MouseButton::Right){send(Input::Click(p,f,4,h));}
         }
     }
-    pub fn render(&self){
+    pub fn render(&self,material:Option<&Material>){
+        if let Some(shader)=material {gl_use_material(shader);}
         for ms in self.tiles.values(){for m in ms{draw_mesh(m)}}
+        if material.is_some() {gl_use_default_material();}
         for &p in self.players.values(){
             let pos=self.relative(p);
             for (offset,size,col) in [

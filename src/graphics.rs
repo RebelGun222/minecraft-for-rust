@@ -192,8 +192,10 @@ impl World {
     fn tint_for(&self,state:u32,pos:IVec3)->u32 {
         match state {
             8..=9=>self.tint.as_ref().map_or(0xffffff,|t|t.sample(pos,false)),
-            267..=294=>self.tint.as_ref().map_or(0xffffff,|t|t.sample(pos,true)),
-            295..=322=>0x619961,
+            267..=658=>match leaf_tint_rule(state){
+                LeafTint::Biome=>self.tint.as_ref().map_or(0xffffff,|t|t.sample(pos,true)),
+                LeafTint::Solid(rgb)=>rgb,
+            },
             _=>0xffffff,
         }
     }
@@ -370,7 +372,7 @@ impl World {
                     8 | 9 => 1,
                     10..=13 => 2,
                     14 => 9,
-                    267..=322=>5,
+                    267..=658=>5,
                     _ => 3,
                 }, |shape| shape.tile);
                 self.set(p, tile);
@@ -452,9 +454,15 @@ impl World {
             let rgb=if q.tint==Some(0) {*tint.get_or_insert_with(||self.tint_for(state,pos))}else{0xffffff};
             for i in 0..4 {
                 let [u,v] = q.uv[i].map(|n| n.clamp(0.,1.));
-                vertices.push(Vertex::new2(pos.as_vec3()+Vec3::from_array(q.points[i]),
+                let mut v=Vertex::new2(pos.as_vec3()+Vec3::from_array(q.points[i]),
                     layout.uv(q.tile,u,v),
-                    lit(rgb,light)));
+                    lit(rgb,light));
+                // Shader channel, not a geometric normal. Water and ordinary
+                // opaque cubes must keep their separate alpha behavior.
+                if (267..=658).contains(&state) || ((8..=9).contains(&state)&&q.face>=2&&q.tint==Some(0)){
+                    v.normal.x=1.;
+                }
+                vertices.push(v);
             }
         }
         Some(vertices)
@@ -531,11 +539,9 @@ impl World {
                         for (a, d) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
                             let pt = center + u * (a - 0.5) + v * (d - 0.5);
                             let shade = light * (if n.y == 0 && d == 0. { 0.84 } else { 1. });
-                            m.vertices.push(Vertex::new2(
-                                pt,
-                                t.layout.uv(tile as usize,a,1.-d),
-                                lit(rgb,shade),
-                            ));
+                            let mut vertex=Vertex::new2(pt,t.layout.uv(tile as usize,a,1.-d),lit(rgb,shade));
+                            if b==5 {vertex.normal.x=1.;}
+                            m.vertices.push(vertex);
                         }
                         m.indices.extend([id, id + 1, id + 2, id, id + 2, id + 3]);
                         if m.indices.len() >= 4500 {
@@ -555,6 +561,51 @@ impl World {
         list
     }
 }
+// Java CUTOUT uses a 0.5 alpha threshold. Discard, rather than write
+// transparent depth, so geometry rendered behind leaf holes remains visible.
+const CUTOUT_THRESHOLD:f32=0.5;
+fn terrain_material()->Result<Material,macroquad::Error>{
+    use macroquad::miniquad::{BlendFactor,BlendState,BlendValue,Comparison,Equation,PipelineParams};
+    let vertex=r#"#version 100
+        attribute vec3 position;
+        attribute vec2 texcoord;
+        attribute vec4 color0;
+        attribute vec4 normal;
+        varying mediump vec2 uv;
+        varying lowp vec4 tint;
+        varying lowp float cutout;
+        uniform mat4 Model;
+        uniform mat4 Projection;
+        void main() {
+            gl_Position=Projection*Model*vec4(position,1.0);
+            tint=color0/255.0;
+            uv=texcoord;
+            cutout=normal.x;
+        }"#;
+    let fragment=format!(r#"#version 100
+        precision mediump float;
+        varying mediump vec2 uv;
+        varying lowp vec4 tint;
+        varying lowp float cutout;
+        uniform sampler2D Texture;
+        void main() {{
+            vec4 color=texture2D(Texture,uv)*tint;
+            if (cutout>0.5) {{
+                if (color.a<{CUTOUT_THRESHOLD:.3}) discard;
+                color.a=1.0;
+            }}
+            gl_FragColor=color;
+        }}"#);
+    load_material(ShaderSource::Glsl{vertex,fragment:&fragment},MaterialParams{
+        pipeline_params:PipelineParams{
+            depth_write:true,depth_test:Comparison::LessOrEqual,
+            color_blend:Some(BlendState::new(Equation::Add,BlendFactor::Value(BlendValue::SourceAlpha),BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
 fn native_window_config(title:&str)->Conf {
     Conf{
         window_title:title.into(),window_width:1280,window_height:720,
@@ -627,6 +678,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
         w.load(&cols)
     }
     let t = atlas(&w.models);
+    let material=terrain_material().map_err(|e|eprintln!("Terrain cutout unavailable: {e}")).ok();
     let mut meshes = w.meshes(&t);
     let start = if let Some(snapshot)=&java{
         let x=snapshot.spawn[0]-snapshot.origin[0];
@@ -786,10 +838,12 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
             draw_cube(p, vec3(14., 1.2, 6.), None, WHITE);
             draw_cube(p + vec3(5., 0., 4.), vec3(9., 1.2, 4.), None, WHITE);
         }
-        if let Some(l)=&level{l.render();}
+        if let Some(l)=&level{l.render(material.as_ref());}
+        if let Some(shader)=&material{gl_use_material(shader);}
         for m in &meshes {
             draw_mesh(m)
         }
+        if material.is_some(){gl_use_default_material();}
         if let Some((hit, _)) = target {
             for b in w.outline_boxes(hit) {
                 let min = vec3(b[0], b[1], b[2]);
@@ -982,6 +1036,36 @@ fn oak_model_vertices_survive_section_reload() {
     assert!(Arc::ptr_eq(&empty.models,&w.models));
 }
 
+#[cfg(test)]
+fn verify_native_cutout(material:&Material) {
+    let patch=Texture2D::from_rgba8(2,1,&[0,255,0,127,0,255,0,128]);
+    patch.set_filter(FilterMode::Nearest);
+    let background=Texture2D::from_rgba8(1,1,&[255,0,0,255]);
+    let card=|z,cutout,texture|{
+        let vertices=[(-1.,-1.,0.,1.), (1.,-1.,1.,1.), (1.,1.,1.,0.), (-1.,1.,0.,0.)]
+            .map(|(x,y,u,v)| {
+                let mut out=Vertex::new(x,y,z,u,v,WHITE);
+                out.normal.x=cutout;
+                out
+            }).to_vec();
+        Mesh{vertices,indices:vec![0,1,2,0,2,3],texture:Some(texture)}
+    };
+    clear_background(BLACK);
+    set_camera(&Camera3D{position:vec3(0.,0.,3.),target:Vec3::ZERO,up:Vec3::Y,..Default::default()});
+    gl_use_material(material);
+    draw_mesh(&card(0.,1.,patch));
+    // Draw the far card second: if the cutout wrote depth the red half disappears.
+    draw_mesh(&card(-0.2,0.,background));
+    gl_use_default_material();
+    set_default_camera();
+    let img=get_screen_data();
+    let pixel=|x:usize,y:usize|img.get_image_data()[y*img.width as usize+x];
+    let x=img.width as usize/2;
+    let y=img.height as usize/2;
+    assert_eq!(pixel(x-30,y),[255,0,0,255]);
+    assert_eq!(pixel(x+30,y),[0,255,0,255]);
+}
+
 #[test]
 #[ignore = "requires an X11 display, original Java assets and MC_OAK_PREVIEW output path"]
 fn oak_native_mesh_capture() {
@@ -1016,6 +1100,7 @@ fn oak_native_mesh_capture() {
                 let changed=image.bytes.chunks_exact(4).filter(|p|p[..3]!=[54,73,92]).count();
                 assert!(changed>3000, "models not visible: {changed} pixels");
                 image.export_png(&path.to_string_lossy());
+                verify_native_cutout(&terrain_material().unwrap());
                 saved.store(true,std::sync::atomic::Ordering::SeqCst);
                 break;
             }
@@ -1136,4 +1221,31 @@ fn tinted_grass_uses_saved_biomes_and_original_quad_flags(){
         seen.insert(color);
     }
     assert!(seen.len()>=4,"world grass should vary with original biome colors");
+}
+
+#[test]
+#[ignore="uses original Java leaf tint registrations"]
+fn java_leaf_tint_registrations() {
+    let rows=std::fs::read_to_string(std::env::var_os("MC_LEAF_TINTS").unwrap()).unwrap();
+    let mut lines=rows.lines();
+    assert_eq!(lines.next().unwrap().parse::<f32>().unwrap(),CUTOUT_THRESHOLD);
+    let mut count=0;
+    for row in lines {
+        let f=row.split_ascii_whitespace().collect::<Vec<_>>();
+        let got=leaf_tint_rule(f[0].parse().unwrap());
+        let want=if f[2]=="foliage"{LeafTint::Biome}else{LeafTint::Solid(u32::from_str_radix(f[2],16).unwrap())};
+        assert_eq!(got,want,"{row}");
+        count+=1;
+    }
+    assert_eq!(count,392);
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum LeafTint {Biome,Solid(u32)}
+fn leaf_tint_rule(state:u32)->LeafTint {
+    match state {
+        267..=294|351..=406|435..=462|491..=518=>LeafTint::Biome,
+        295..=322=>LeafTint::Solid(0x619961),
+        323..=350=>LeafTint::Solid(0x80a755),
+        _=>LeafTint::Solid(0xffffff),
+    }
 }
