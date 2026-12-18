@@ -1,9 +1,14 @@
+1 stone -
+10 dirt -
 14 cobblestone -
 15 oak_planks -
 16 spruce_planks -
 139 oak_log axis=x
 140 oak_log axis=y
 141 oak_log axis=z
+210 oak_wood axis=x
+211 oak_wood axis=y
+212 oak_wood axis=z
 5463 oak_stairs facing=north,half=top,shape=straight
 5464 oak_stairs facing=north,half=top,shape=straight
 5465 oak_stairs facing=north,half=top,shape=inner_left

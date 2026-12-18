@@ -1,3 +1,4 @@
+pub mod position_random;
 pub mod block_models;
 pub mod block_target;
 pub mod block_collision;

@@ -12,7 +12,31 @@ pub struct Quad {
 
 #[derive(Default)]
 pub struct BlockModels {
-    pub quads: HashMap<u32, Vec<Quad>>,
+    pub quads: HashMap<u32, Vec<ModelChoice>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ModelChoice {
+    weight: u32,
+    pub quads: Vec<Quad>,
+}
+
+impl BlockModels {
+    pub fn variant_at(&self, id:u32, pos:[i32;3])->Option<usize> {
+        let options=self.quads.get(&id)?;
+        Some(pick_choice(options,pos))
+    }
+}
+
+fn pick_choice(options:&[ModelChoice],pos:[i32;3])->usize {
+    if options.len()==1 {return 0;}
+    let total=options.iter().map(|v|v.weight).sum();
+    let mut pick=super::position_random::next_bounded(super::position_random::seed_for_block(pos),total);
+    for (i,option) in options.iter().enumerate() {
+        if pick<option.weight {return i;}
+        pick-=option.weight;
+    }
+    unreachable!("validated weight sum")
 }
 
 const FACE_KEYS: [&str; 6] = ["down","up","north","south","west","east"];
@@ -99,7 +123,7 @@ fn bake(jar: &mut Jar, variant: &Json) -> anyhow::Result<Vec<Quad>> {
                 tex=textures.get(slot).map(String::as_str).ok_or_else(||anyhow::anyhow!("missing texture slot"))?;
             }
             let tile=match file_key(tex) {
-                "block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
+                "block/dirt"=>1,"block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
                 "block/spruce_planks"=>9,"block/oak_log_top"=>10,
                 _=>anyhow::bail!("unsupported texture {tex}"),
             };
@@ -143,7 +167,7 @@ impl BlockModels {
         let mut jar=zip::ZipArchive::new(file)?;
         let mut defs=HashMap::<&str,Json>::new();
         let mut quads=HashMap::new();
-        let mut variants=HashMap::<(&str,&str),Vec<Quad>>::new();
+        let mut variants=HashMap::<(&str,&str),Vec<ModelChoice>>::new();
         for row in include_str!("../../tests/fixtures/26.4.1-oak-model-states.txt").lines() {
             let mut parts=row.split_whitespace();
             let id=parts.next().unwrap().parse()?;
@@ -155,7 +179,22 @@ impl BlockModels {
             }
             let def=&defs[block];
             let key=(block,selector);
-            if !variants.contains_key(&key) { variants.insert(key,bake(&mut jar,&def["variants"][selector])?); }
+            if !variants.contains_key(&key) {
+                let entry=&def["variants"][selector];
+                let entries=entry.as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(entry));
+                anyhow::ensure!(!entries.is_empty() && entries.len()<=16, "variant count");
+                let mut total=0u32;
+                let choices=entries.iter().map(|v| {
+                    let weight = if v["weight"].is_null() {1} else {
+                        v["weight"].as_u64().filter(|v| (1..=i32::MAX as u64).contains(v))
+                            .ok_or_else(||anyhow::anyhow!("invalid variant weight"))? as u32
+                    };
+                    total=total.checked_add(weight).filter(|&v|v<=i32::MAX as u32)
+                        .ok_or_else(||anyhow::anyhow!("variant weight overflow"))?;
+                    Ok(ModelChoice {weight,quads:bake(&mut jar,v)?})
+                }).collect::<anyhow::Result<Vec<_>>>()?;
+                variants.insert(key,choices);
+            }
             quads.insert(id,variants[&key].clone());
         }
         Ok(Self {quads})
@@ -172,28 +211,29 @@ fn java_oak_model_oracle() {
     let path = std::env::var_os("MC_JAR").unwrap();
     let m = BlockModels::from_jar(Path::new(&path)).unwrap();
     let rows = std::fs::read_to_string(std::env::var_os("MC_MODEL_QUADS").unwrap()).unwrap();
-    let mut want: HashMap<u32, Vec<Vec<i32>>> = HashMap::new();
+    let mut want: HashMap<(u32,usize), Vec<Vec<i32>>> = HashMap::new();
     for row in rows.lines() {
         let fields = row.split_whitespace().collect::<Vec<_>>();
-        let tile = match fields[2] {
-            "block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
+        let tile = match fields[3] {
+            "block/dirt"=>1,"block/stone"=>2,"block/oak_log"=>3,"block/oak_planks"=>7,"block/cobblestone"=>8,
             "block/spruce_planks"=>9,"block/oak_log_top"=>10,_=>panic!("unsupported oracle texture"),
         };
-        let v = fields.iter().enumerate().filter(|(i,_)|*i!=2).map(|(_,n)| n.parse::<i32>().unwrap()).collect::<Vec<_>>();
-        assert_eq!(v.len(),22);
-        let corners = std::array::from_fn(|i| v[2+i*5..7+i*5].try_into().unwrap());
-        want.entry(v[0] as u32).or_default().push(flatten(v[1] as usize,tile,corners));
+        let v = fields.iter().enumerate().filter(|(i,_)|*i!=3).map(|(_,n)| n.parse::<i32>().unwrap()).collect::<Vec<_>>();
+        assert_eq!(v.len(),23);
+        let corners = std::array::from_fn(|i| v[3+i*5..8+i*5].try_into().unwrap());
+        want.entry((v[0] as u32,v[1] as usize)).or_default().push(flatten(v[2] as usize,tile,corners));
     }
-    assert_eq!(want.len(), 178);
-    assert_eq!(m.quads.len(),want.len(),"modeled state count");
-    for (id, mut expected) in want {
-        let mut got = m.quads[&id].iter().map(|q| flatten(q.face,q.tile,std::array::from_fn(|i| {
+    assert!(!want.is_empty(), "oracle provided no quads");
+    assert_eq!(m.quads.len(),include_str!("../../tests/fixtures/26.4.1-oak-model-states.txt").lines().count(),"modeled state count");
+    assert_eq!(m.quads.values().map(Vec::len).sum::<usize>(),want.len(),"modeled variants");
+    for ((id,index), mut expected) in want {
+        let mut got = m.quads[&id][index].quads.iter().map(|q| flatten(q.face,q.tile,std::array::from_fn(|i| {
             let [x,y,z] = q.points[i];
             let [u,v] = q.uv[i];
             [x,y,z,u,v].map(|n| (n*100000.).round() as i32)
         }))).collect::<Vec<_>>();
         got.sort();
         expected.sort();
-        assert_eq!(got,expected,"state {id}");
+        assert_eq!(got,expected,"state {id} variant {index}");
     }
 }

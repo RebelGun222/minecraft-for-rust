@@ -109,7 +109,7 @@ struct World {
     cells: Vec<u8>,
     collision_overrides: HashMap<usize, &'static StateShape>,
     models: Arc<BlockModels>,
-    model_cells: HashMap<usize, u32>,
+    model_cells: HashMap<usize, (u32, usize)>,
     height: i32,
 }
 fn index(p: IVec3) -> Option<usize> {
@@ -303,7 +303,11 @@ impl World {
                 }, |shape| shape.tile);
                 self.set(p, tile);
                 if let Some(i) = index(p) {
-                    if self.models.quads.contains_key(&id) { self.model_cells.insert(i,id); }
+                    let world_pos = [c.x.wrapping_mul(16).wrapping_add((j%16) as i32),
+                        p.y-64, c.z.wrapping_mul(16).wrapping_add(((j/16)%16) as i32)];
+                    if let Some(variant)=self.models.variant_at(id,world_pos) {
+                        self.model_cells.insert(i,(id,variant));
+                    }
                 }
                 if let (Some(i), Some(shape)) = (index(p), shape) {
                     // Standard full cubes and invisible empty tiles need no per-cell storage.
@@ -366,8 +370,8 @@ impl World {
     }
 
     fn model_vertices(&self, pos: IVec3) -> Option<Vec<Vertex>> {
-        let state = self.model_cells.get(&index(pos)?)?;
-        let quads = &self.models.quads[state];
+        let (state,variant) = *self.model_cells.get(&index(pos)?)?;
+        let quads = &self.models.quads[&state][variant].quads;
         let mut vertices = Vec::with_capacity(quads.len()*4);
         for q in quads {
             if q.cull.is_some_and(|d|self.fully_occludes(pos+IVec3::from_array(NORMAL[d]))) {continue;}
@@ -827,7 +831,7 @@ fn oak_model_vertices_survive_section_reload() {
     assert_eq!(w.model_vertices(pos).unwrap().len(),24);
     let empty=w.reset_with_models();
     assert!(empty.model_vertices(pos).is_none());
-    assert_eq!(empty.models.quads.len(),178);
+    assert!(Arc::ptr_eq(&empty.models,&w.models));
 }
 
 #[test]
@@ -881,4 +885,33 @@ fn java_spruce_collision_and_target_contract() {
     let rays=std::fs::read_to_string(std::env::var_os("MC_SPRUCE_RAYS").unwrap()).unwrap();
     check_collision_rows(&hits,86);
     check_target_rows(&rays,1032);
+}
+
+#[test]
+#[ignore = "requires Java weight fixtures and original Java 26.4.1 assets"]
+fn weighted_block_models_keep_their_variant_after_recenter() {
+    use crate::chunk::Section;
+    let jar = std::env::var_os("MC_JAR").unwrap();
+    let mut world=World::with_models(Arc::new(BlockModels::from_jar(PathBuf::from(jar).as_path()).unwrap()));
+    let rows=std::fs::read_to_string(std::env::var_os("MC_WEIGHTED_POS").unwrap()).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for row in rows.lines().take(64) {
+        let v = row.split_whitespace().map(|n|n.parse::<i64>().unwrap()).collect::<Vec<_>>();
+        let (id,x,y,z,expected)=(v[0] as u32,v[1] as i32,v[2] as i32,v[3] as i32,v[5] as usize);
+        let empty=||Section{blocks:vec![0;4096],biomes:vec![0;64],non_air:0,fluids:0};
+        let j=((y+64)&15)*256+(z&15)*16+(x&15);
+        let mut sections=(0..=((y+64)>>4)).map(|_|empty()).collect::<Vec<_>>();
+        let section=sections.last_mut().unwrap();
+        section.non_air=1;
+        section.blocks[j as usize]=id;
+        let c=Column{x:x>>4,z:z>>4,sections};
+        for (px,pz) in [(0,0),(32,64)] {
+            world.load_at(&c,px,pz);
+            let p=ivec3(px+(x&15),y+64,pz+(z&15));
+            assert_eq!(world.model_cells[&index(p).unwrap()],(id,expected),"world pos {x}/{y}/{z}");
+            world.clear_column(px,pz);
+        }
+        seen.insert(expected);
+    }
+    assert_eq!(seen.len(),4);
 }

@@ -1,0 +1,11 @@
+oak_slab
+oak_stairs
+spruce_slab
+spruce_stairs
+oak_planks
+spruce_planks
+oak_log
+cobblestone
+stone
+dirt
+oak_wood

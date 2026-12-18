@@ -25,8 +25,6 @@ import org.joml.Vector3fc;
 
 class ModelOracle {
     static final Identifier MATERIAL = Identifier.parse("minecraft:block/oak_planks");
-    static final List<String> FAMILIES=List.of("oak_slab","oak_stairs","spruce_slab","spruce_stairs",
-        "oak_planks","spruce_planks","oak_log","cobblestone");
     record Face(BakedQuad quad,String texture) {}
     static final class Sprite extends TextureAtlasSprite {
         Sprite(SpriteContents contents) { super(MATERIAL, contents, 16, 16, 0, 0, 0); }
@@ -83,7 +81,12 @@ class ModelOracle {
         try (var jar=new ZipFile(args[0]); var sprite=new Sprite(new SpriteContents(MATERIAL,new FrameSize(16,16),new NativeImage(16,16,true)))) {
             var mat=new BakedQuad.MaterialInfo(sprite,null,null,null,null,-1,null,0);
             var variants=new HashMap<String,JsonObject>();
-            for(var family:FAMILIES) variants.put(family,read(jar,"blockstates/"+family).getAsJsonObject("variants"));
+            for(var line: java.nio.file.Files.readAllLines(java.nio.file.Path.of("tests/fixtures/model-families.txt"))) {
+                String family=line.strip();
+                if (family.isEmpty() || family.startsWith("#")) continue;
+                if (!family.matches("[a-z0-9_]+")) throw new IllegalArgumentException("family: "+family);
+                variants.put(family,read(jar,"blockstates/"+family).getAsJsonObject("variants"));
+            }
             for (var s : Block.BLOCK_STATE_REGISTRY) {
                 String block=BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
                 if (!variants.containsKey(block)) continue;
@@ -92,9 +95,11 @@ class ModelOracle {
                 String selector=String.join(",",props.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toList());
                 int id=Block.getId(s);
                 System.out.printf(Locale.ROOT,"MC_MODEL_STATE %d %s %s%n",id,block,selector.isEmpty()?"-":selector);
-                for (var face : bake(jar, variants.get(block).getAsJsonObject(selector), mat)) {
+                var entry=variants.get(block).get(selector);
+                var choices=entry.isJsonArray()?entry.getAsJsonArray().asList():List.of(entry);
+                for (int choice=0;choice<choices.size();choice++) for (var face : bake(jar, choices.get(choice).getAsJsonObject(), mat)) {
                     var q=face.quad();
-                    var r=new StringBuilder("MC_QUAD ").append(id).append(" ").append(q.direction().get3DDataValue()).append(" ").append(face.texture());
+                    var r=new StringBuilder("MC_QUAD ").append(id).append(" ").append(choice).append(" ").append(q.direction().get3DDataValue()).append(" ").append(face.texture());
                     for (int i=0;i<4;i++) {
                         var p=q.position(i); long uv=q.packedUV(i);
                         for (float v : new float[]{p.x(),p.y(),p.z(),UVPair.unpackU(uv),UVPair.unpackV(uv)})
