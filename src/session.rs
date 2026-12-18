@@ -5,9 +5,15 @@ use anyhow::{Context, Result, bail, ensure};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+#[path="live.rs"]
+pub mod live;
 type Socket = Wire<TcpStream>;
 
 pub fn connect(host: &str, port: u16, player: Player) -> Result<Vec<chunk::Column>> {
+    let mut wire = open(host,port,player)?;
+    play(&mut wire, Instant::now()+Duration::from_secs(120)).context("Play")
+}
+fn open(host:&str,port:u16,player:Player)->Result<Socket>{
     let stream = (host, port)
         .to_socket_addrs()?
         .take(8)
@@ -31,7 +37,7 @@ pub fn connect(host: &str, port: u16, player: Player) -> Result<Vec<chunk::Colum
     login(&mut wire, &player, deadline).context("Login")?;
     drop(player);
     configure(&mut wire, deadline).context("Configuration")?;
-    play(&mut wire, deadline).context("Play")
+    Ok(wire)
 }
 
 fn next(wire: &mut Socket, limit: Instant) -> Result<Vec<u8>> {

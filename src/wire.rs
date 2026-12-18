@@ -25,7 +25,7 @@ impl Ciphers {
 }
 
 pub struct Wire<S> {
-    stream: S,
+    pub(crate) stream: S,
     pub crypto: Option<Ciphers>,
     pub threshold: Option<usize>,
 }

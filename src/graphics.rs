@@ -1,4 +1,6 @@
 use crate::chunk::Column;
+#[path="client_level.rs"]
+mod client_level;
 use macroquad::models::Vertex;
 use macroquad::prelude::*;
 use std::{io::Read, path::PathBuf};
@@ -246,6 +248,10 @@ impl World {
             if !(-15..128).contains(&x) || !(-15..128).contains(&z) {
                 continue;
             }
+            self.load_at(c,x as i32,z as i32);
+        }
+    }
+    fn load_at(&mut self,c:&Column,x:i32,z:i32){
             for (i, s) in c.sections.iter().take(32).enumerate() {
                 if s.non_air == 0 {
                     continue;
@@ -269,8 +275,7 @@ impl World {
                 }
             }
         }
-    }
-    fn hits(&self, eye: Vec3) -> bool {
+        fn hits(&self, eye: Vec3) -> bool {
         let lo = (eye - vec3(0.28, 1.6, 0.28)).floor().as_ivec3();
         let hi = (eye + vec3(0.28, 0.18, 0.28)).floor().as_ivec3();
         for x in lo.x..=hi.x {
@@ -285,6 +290,9 @@ impl World {
         false
     }
     fn meshes(&self, t: &Texture2D) -> Vec<Mesh> {
+        self.region(t,0,0,N)
+    }
+    fn region(&self,t:&Texture2D,x0:i32,z0:i32,width:i32)->Vec<Mesh>{
         let mut list = Vec::new();
         let blank = || Mesh {
             vertices: vec![],
@@ -293,8 +301,8 @@ impl World {
         };
         let mut m = blank();
         for y in 0..self.height {
-            for z in 0..N {
-                for x in 0..N {
+            for z in z0..z0+width {
+                for x in x0..x0+width {
                     let p = ivec3(x, y, z);
                     let b = self.get(p);
                     if b == 0 {
@@ -343,7 +351,7 @@ impl World {
                         if m.indices.len() >= 4500 {
                             list.push(m);
                             m = blank();
-                            if list.len() >= 320 {
+                            if list.len() >= if width==16 { 24 } else {320} {
                                 return list;
                             }
                         }
@@ -357,19 +365,21 @@ impl World {
         list
     }
 }
-pub fn launch(cols: Vec<Column>, capture: bool) {
+pub fn launch(cols:Vec<Column>,capture:bool){window(cols,capture,None)}
+pub fn live(link:crate::session::live::Link){window(vec![],false,Some(client_level::Level::new(link)))}
+fn window(cols: Vec<Column>, capture: bool,level:Option<client_level::Level>) {
     macroquad::Window::from_config(
         Conf {
-            window_title: "Minecraft for Rust 0.3 • 26.4.1".into(),
+            window_title: "Minecraft for Rust 0.4 • 26.4.1".into(),
             window_width: 1280,
             window_height: 720,
             ..Default::default()
         },
-        run(cols, capture),
+        run(cols, capture,level),
     );
 }
-async fn run(cols: Vec<Column>, capture: bool) {
-    let local = cols.is_empty();
+async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Level>) {
+    let local = cols.is_empty() && level.is_none();
     let mut w = World::new();
     if local {
         w.demo()
@@ -384,7 +394,7 @@ async fn run(cols: Vec<Column>, capture: bool) {
         vec3(64.5, w.top(64, 64) as f32 + 12., 64.5)
     };
     let (mut eye, mut yaw, mut pitch) = (start, -0.25f32, if local { -0.24f32 } else { -1.15 });
-    let (mut fly, mut speed, mut grab) = (true, 0f32, true);
+    let (mut fly, mut speed, mut grab) = (level.is_none(), 0f32, true);
     let slots = [1u8, 2, 3, 4, 5, 6, 8, 9, 10];
     let mut slot = 0;
     set_cursor_grab(true);
@@ -392,7 +402,11 @@ async fn run(cols: Vec<Column>, capture: bool) {
     let mut frame = 0;
     loop {
         let dt = get_frame_time().min(0.045);
-        if is_key_pressed(KeyCode::Escape) {
+        let was_typing=level.as_ref().is_some_and(|l|l.chat.is_some());
+        if let Some(l)=&mut level{l.poll(&mut w,&t,&mut eye,&mut yaw,&mut pitch,&mut slot,&mut speed);}
+        let old_slot=slot;
+        let active=grab && !was_typing && level.as_ref().is_none_or(|l|l.chat.is_none()&&l.ready(eye));
+        if !was_typing && is_key_pressed(KeyCode::Escape) {
             grab = !grab;
             set_cursor_grab(grab);
             show_mouse(!grab)
@@ -400,7 +414,7 @@ async fn run(cols: Vec<Column>, capture: bool) {
         if is_key_pressed(KeyCode::Q) && !grab {
             break;
         }
-        if grab && !capture && frame > 2 {
+        if active && !capture && frame > 2 {
             let mouse = mouse_delta_position();
             yaw -= mouse.x * 2.2;
             pitch = (pitch + mouse.y * 1.6).clamp(-1.54, 1.54);
@@ -408,22 +422,23 @@ async fn run(cols: Vec<Column>, capture: bool) {
         let forward = vec3(yaw.cos(), 0., yaw.sin());
         let right = forward.cross(Vec3::Y);
         let dir = forward * pitch.cos() + Vec3::Y * pitch.sin();
+        let mut hit_point=eye;
         let mut target = None;
         let mut prev = eye.floor().as_ivec3();
         for i in 1..=150 {
             let p = (eye + dir * (i as f32 * 0.04)).floor().as_ivec3();
             if w.get(p) != 0 {
-                target = Some((p, prev));
+                hit_point=eye+dir*(i as f32*0.04);target = Some((p, prev));
                 break;
             }
             prev = p;
         }
-        if grab {
-            if is_key_pressed(KeyCode::F) {
+        if active {
+            if level.is_none() && is_key_pressed(KeyCode::F) {
                 fly = !fly;
                 speed = 0.
             }
-            if is_key_pressed(KeyCode::R) || eye.y < -8. {
+            if level.is_none() && (is_key_pressed(KeyCode::R) || eye.y < -8.) {
                 eye = start;
                 speed = 0.;
                 fly = true
@@ -445,7 +460,7 @@ async fn run(cols: Vec<Column>, capture: bool) {
                 for axis in [0, 2, 1] {
                     let mut next = eye;
                     next[axis] += step[axis] / 5.;
-                    if !w.hits(next) {
+                    if !w.hits(next) && level.as_ref().is_none_or(|l| l.ready(next)) {
                         eye = next
                     } else if axis == 1 {
                         speed = 0.
@@ -489,6 +504,7 @@ async fn run(cols: Vec<Column>, capture: bool) {
                 }
             }
         }
+        if let Some(l)=&mut level{l.tick(&w,eye,yaw,pitch,slot,old_slot,target,hit_point,active);}
         let (sw, sh) = (screen_width(), screen_height());
         clear_background(Color::from_rgba(148, 205, 246, 255));
         set_camera(&Camera3D {
@@ -509,6 +525,7 @@ async fn run(cols: Vec<Column>, capture: bool) {
             draw_cube(p, vec3(14., 1.2, 6.), None, WHITE);
             draw_cube(p + vec3(5., 0., 4.), vec3(9., 1.2, 4.), None, WHITE);
         }
+        if let Some(l)=&level{l.render();}
         for m in &meshes {
             draw_mesh(m)
         }
@@ -518,7 +535,8 @@ async fn run(cols: Vec<Column>, capture: bool) {
         set_default_camera();
         let dark = Color::from_rgba(13, 25, 34, 205);
         draw_rectangle(18., 18., 288., 36., dark);
-        let label = if local { "LOCAL" } else { "SNAPSHOT" };
+        if let Some(l)=&level{l.hud(slot);}
+        let label = if level.is_some(){"LIVE"}else if local { "LOCAL" } else { "SNAPSHOT" };
         draw_text(
             &format!(
                 "{}  /  {}  /  {} FPS",

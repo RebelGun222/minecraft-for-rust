@@ -21,9 +21,17 @@ public final class Bootstrap {
             if (Files.exists(cfg)) {
                 String[] fields = Files.readString(cfg).strip().split("\\s+");
                 if(fields.length!=3) throw new Exception("server.txt: HOST PORT NAME");
-                cmd.add("view");
+                cmd.add("live");
                 cmd.addAll(Arrays.asList(fields));
-            } else cmd.add(Arrays.asList(args).contains("--verify-render") ? "--screenshot" : "demo");
+            } else if(Arrays.asList(args).contains("--verify-render")) cmd.add("--screenshot");
+            else {
+                String line=JOptionPane.showInputDialog(null,"Server, port, nickname", "localhost 25565 Steve");
+                if(line==null)return;
+                String[] fields=line.strip().split("\\s+");
+                if(fields.length!=3)throw new Exception("HOST PORT NAME");
+                cmd.add("live");
+                cmd.addAll(Arrays.asList(fields));
+            }
             ProcessBuilder pb = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true)
                 .redirectOutput(dir.resolve("rust.log").toFile());
             pb.environment().put("MC_JAR",jar.toString());

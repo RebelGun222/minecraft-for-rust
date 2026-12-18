@@ -110,11 +110,11 @@ public class Peer {
         out = new CipherOutputStream(out, enc);
     }
 
-    void test(String exe, boolean crypto) throws Exception {
+    void test(String exe, boolean crypto, boolean live) throws Exception {
         try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             listener.setSoTimeout(15000);
             int port = listener.getLocalPort();
-            var app = new ProcessBuilder(exe, "join", "127.0.0.1", Integer.toString(port), "Steve")
+            var app = new ProcessBuilder(exe, live ? "live" : "join", "127.0.0.1", Integer.toString(port), "Steve")
                 .redirectError(ProcessBuilder.Redirect.INHERIT).start();
             try (var socket = listener.accept()) {
                 socket.setSoTimeout(15000);
@@ -157,9 +157,38 @@ public class Peer {
                 send(13);
                 var sections = new ByteArrayOutputStream();
                 for (int i = 0; i < 24; i++) sections.write(cat(0,0,0,0,0,0,0,1));
-                send(47, 0xfffffffe00000003L, 0, v(sections.size()), sections.toByteArray(),
+                send(47, live ? 0x0000000300000000L : 0xfffffffe00000003L, 0, v(sections.size()), sections.toByteArray(),
                      0,0,0,0,0,0,0);
                 send(12, 1);
+                if(live){
+                    expect(44);
+                    send(9, (48L<<38)|(2L<<12)|4095L, 1);
+                    send(1, 23, new byte[16], v(161), Double.doubleToLongBits(50), 0L, Double.doubleToLongBits(4),new byte[5]);
+                    send(55,23,1,16,0,0,0,0,0);
+                    send(46, SALT+1);
+                    boolean moved=false, batch=false, pong=false;
+                    for(int i=0;i<100 && !(moved&&batch&&pong);i++){
+                        byte[] packet=recv();
+                        switch(packet[0]){
+                            case 31 -> { check(packet.length==34); moved=true; }
+                            case 11 -> batch=true;
+                            case 28 -> {check(Arrays.equals(packet,cat(28,SALT+1)));pong=true;}
+                            case 13 -> {}
+                            default -> throw new AssertionError("packet "+packet[0]);
+                        }
+                    }
+                    check(moved&&batch&&pong);
+                    send(79,1,23);
+                    send(39,3L);
+                    send(46, SALT+2);
+                    for(int i=0;i<100;i++){
+                        if(Arrays.equals(recv(),cat(28,SALT+2))){
+                            System.out.println("LIVE: movement, chunk batch and both keepalives OK");
+                            return;
+                        }
+                    }
+                    throw new AssertionError("lost connection");
+                }
                 expect(11, 64,128,0,0);
                 check(app.waitFor(10, TimeUnit.SECONDS));
                 String result = new String(app.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -171,7 +200,8 @@ public class Peer {
     }
 
     public static void main(String[] args) throws Exception {
-        new Peer().test(args[0], false);
-        new Peer().test(args[0], true);
+        new Peer().test(args[0], false,false);
+        new Peer().test(args[0], true,false);
+        new Peer().test(args[0], true,true);
     }
 }
