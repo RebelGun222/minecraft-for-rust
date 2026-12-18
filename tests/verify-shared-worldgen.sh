@@ -11,16 +11,16 @@ hash=$(sha256sum -- "$MC_PREVIOUS_JAR")
 test "${hash%% *}" = 4508d006323f24fa02876310c192d739af56516eb259000ac50f0909a68c9a2d
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-javac -proc:none -cp "$MC_JAR:$MC_LIBS_CP" -d "$dir" tests/{NamedNoiseOracle,FlatPresetOracle,StructureSpreadOracle}.java
+javac -proc:none -cp "$MC_JAR:$MC_LIBS_CP" -d "$dir" tests/{NamedNoiseOracle,FlatPresetOracle,StructureSpreadOracle,ScalarDensityOracle,SharedWorldgenOracle}.java
 for version in old new; do
     if [[ "$version" = new ]]; then jar=$MC_JAR; else jar=$MC_PREVIOUS_JAR; fi
-    java -cp "$dir:$jar:$MC_LIBS_CP" NamedNoiseOracle "$jar" "$dir/noise-$version"
-    java -cp "$dir:$jar:$MC_LIBS_CP" FlatPresetOracle "$dir/flat-$version" "$dir/flat-names-$version"
-    java -cp "$dir:$jar:$MC_LIBS_CP" StructureSpreadOracle "$jar" "$dir/structure-$version"
+    java -cp "$dir:$jar:$MC_LIBS_CP" SharedWorldgenOracle "$jar" "$dir/$version"
 done
-cmp "$dir/flat-names-old" "$dir/flat-names-new"
-cmp "$dir/structure-old" "$dir/structure-new"
-printf 'Java random-spread cases: %s equal across both versions\n' "$(wc -l < "$dir/structure-new")"
+cmp "$dir/old/flat-names" "$dir/new/flat-names"
+cmp "$dir/old/structures" "$dir/new/structures"
+cmp "$dir/old/density" "$dir/new/density"
+printf 'Java random-spread cases: %s equal across both versions\n' "$(wc -l < "$dir/new/structures")"
+printf 'Java scalar density cases: %s bit-exact across both versions\n' "$(wc -l < "$dir/new/density")"
 python3 - "$MC_PREVIOUS_JAR" "$MC_JAR" "$dir" <<'PY'
 import collections
 import json
@@ -57,7 +57,7 @@ def cases(path):
     chosen = {tuple(p[:-1]): p[-1] for line in rows if (p := line.split())[0] in shared_noise}
     assert len(chosen) == len(shared_noise) * 7 * 16
     return chosen
-assert cases('noise-old') == cases('noise-new')
-print('Java shared scalar noise:', len(cases('noise-old')), 'bit-exact samples')
-print('Java flat presets:', len((d / 'flat-new').read_text().splitlines()) - 1, 'identical expanded columns')
+assert cases('old/noise') == cases('new/noise')
+print('Java shared scalar noise:', len(cases('old/noise')), 'bit-exact samples')
+print('Java flat presets:', len((d / 'new/flat').read_text().splitlines()) - 1, 'identical expanded columns')
 PY

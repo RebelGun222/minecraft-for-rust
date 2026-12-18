@@ -24,6 +24,7 @@ class PortOracle {
             NamedNoiseOracle.main(new String[]{args[0],out.resolve("named-noise").toString()});
             FlatPresetOracle.main(new String[]{out.resolve("flat-presets").toString()});
             StructureSpreadOracle.main(new String[]{args[0],out.resolve("structure-spread").toString()});
+            ScalarDensityOracle.main(new String[]{out.resolve("scalar-density").toString()});
         }
         System.out.println("MC_SUITE done");
     }

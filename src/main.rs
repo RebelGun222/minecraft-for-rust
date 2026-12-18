@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod offline;
 #[cfg(any(windows,test))] mod updater;
+#[allow(dead_code)] mod density;
 #[allow(dead_code)] mod worldgen;
 mod biome_color;
 mod java_save;

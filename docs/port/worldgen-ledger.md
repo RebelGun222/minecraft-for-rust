@@ -1,0 +1,33 @@
+# Worldgen port ledger (Java 26.4.1)
+
+Use this table to choose what to transfer next. The loaded, SHA-pinned Java JAR
+is the behavior oracle. The dual-version test runs both original clients; the
+main regression compares Rust to the target version. A reference marked
+**verified primitive** is not a feature already wired into an in-game world.
+
+| Java behavior | Rust implementation | Verified contract | Still missing |
+|---|---|---|---|
+| `WorldOptions.parseSeed`, `XoroshiroRandomSource`, `PerlinNoise.get` | `src/worldgen.rs` | Java 26.4.1 exact seed, RNG and scalar bits | Legacy noise volume and complete terrain pipeline |
+| `NormalNoise.create`, `NoiseStack.get` | `src/worldgen.rs` | 64 shared named samplers exact across Java; all 65 match Rust at the tested points | Bulk sampling and interpolation |
+| `FlatLevelGeneratorSettings.updateLayers/getLayers` | `src/worldgen.rs` | Nine shared named preset layers; Rust uses target state IDs | Chunk fill, heightmaps, placement and menu integration |
+| `RandomSpreadStructurePlacement.getPotentialStructureChunk` | `src/minecraft/structure_spread.rs` | 20 original grids and synthetic edge cases match both versions | Eligibility, frequency, rings, biome checks and building generation |
+| `RandomState.sampleBlockValueUncached`, supported scalar density nodes | `src/density.rs` | 18 shared functions, 8,064 exact samples on each Java version and Rust | Biome classification; splines, old blended noise, height surface and bulk upscaling |
+| `NoiseBasedChunkGenerator.getBaseColumn` | Not implemented in Rust | 56 original Java fingerprints in `tests/fixtures/26.4.1-overworld-base-columns.txt` | Match the 56 columns per voxel, then material/surface/carving/decorations |
+
+## Verification gate
+
+1. Confirm the specific Java method and data version, then check whether
+   identical data and behavior permit a batch. Keep differences explicit.
+2. First reproduce the behavior from Java, then write the Rust slice. Preserve
+   RNG draw order, arithmetic width and rounding. Do not enable FMA in a
+   float operation that must match Java's separate multiply and add.
+3. Run `tests/verify-shared-worldgen.sh` for dual-version claims and
+   `tests/verify-port.sh` for Rust parity.
+4. Only mark an in-game path working when its runtime wiring was exercised.
+   Do not treat successful primitive tests as evidence of a playable Overworld.
+   Profile before introducing vectorization; maintain an exact scalar reference.
+
+The ledger format and test gates were prompted by the supplied Horizon
+`vanilla-parity` and `horizon-simd` guides. The project is not a Horizon mod;
+no Claude configuration, Horizon source, or attached Python script was
+installed or executed.
