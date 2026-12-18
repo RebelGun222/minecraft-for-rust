@@ -1,3 +1,9 @@
+mod wire;
+mod crypto;
+mod auth;
+mod session;
+mod chunk;
+
 use std::{
     env,
     io::{self, Read, Write},
@@ -6,7 +12,7 @@ use std::{
 };
 
 const PROTOCOL_VERSION: u32 = 779;
-const MAX_PACKET_SIZE: usize = 2 * 1024 * 1024;
+const MAX_PACKET_SIZE: usize = 0x1f_ffff;
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -113,17 +119,43 @@ fn status(host: &str, port: u16, ping: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn main() -> io::Result<()> {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 3 || (args[1] != "status" && args[1] != "ping") {
-        println!("Minecraft Rust 26.4.1 status probe (protocol 779)");
-        println!("Usage: minecraft-rust status HOST [PORT]");
-        println!("       minecraft-rust ping HOST [PORT]");
-        return Ok(());
+fn main() -> anyhow::Result<()> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    match args.as_slice() {
+        [] => help(),
+        [cmd] if cmd == "--help" || cmd == "-h" => help(),
+        [cmd, host, rest @ ..] if matches!(cmd.as_str(), "status" | "ping") && rest.len() <= 1 => {
+            check_host(host)?;
+            let port = rest.first().map(|p| p.parse()).transpose()?.unwrap_or(25565);
+            status(host, port, cmd == "ping")?;
+        }
+        [cmd, host, port, identity] if cmd == "join" || cmd == "online" => {
+            check_host(host)?;
+            let port: u16 = port.parse()?;
+            anyhow::ensure!(port != 0, "invalid port");
+            let player = if cmd == "online" {
+                auth::Player::microsoft(identity)?
+            } else {
+                auth::Player::local(identity)?
+            };
+            session::connect(host, port, player)?;
+        }
+        _ => anyhow::bail!("Invalid arguments. Run minecraft-rust --help"),
     }
-    let port = args.get(3).map(|p| p.parse::<u16>()).transpose()
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?.unwrap_or(25565);
-    status(&args[2], port, args[1] == "ping")
+    Ok(())
+}
+
+fn check_host(host: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(!host.is_empty() && host.encode_utf16().count() <= 255
+        && !host.chars().any(char::is_control), "invalid hostname");
+    Ok(())
+}
+
+fn help() {
+    println!("Minecraft Rust {} / 26.4.1 (779) - receive first chunk and exit", env!("CARGO_PKG_VERSION"));
+    println!("minecraft-rust status|ping HOST [PORT]");
+    println!("minecraft-rust join HOST PORT NAME           (local test account)");
+    println!("minecraft-rust online HOST PORT APP_CLIENT_ID (Microsoft device login)");
 }
 
 #[cfg(test)]
