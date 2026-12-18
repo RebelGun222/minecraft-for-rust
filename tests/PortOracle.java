@@ -27,6 +27,7 @@ class PortOracle {
             ScalarDensityOracle.main(new String[]{out.resolve("scalar-density").toString(),"26.4.1"});
             OldBlendedNoiseOracle.main(new String[]{out.resolve("old-blend").toString()});
             SmearedPerlinOracle.main(new String[]{out.resolve("smeared-perlin").toString()});
+            FinalDensityOracle.main(new String[]{out.resolve("final-density").toString()});
             UpscaleOracle.main(new String[]{out.resolve("upscale").toString()});
         }
         System.out.println("MC_SUITE done");

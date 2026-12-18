@@ -19,6 +19,7 @@ enum Node {
     Lerp(Expr,Expr,Expr),
     Spline(Expr,Vec<SplinePoint>),
     Range(Expr,f32,f32,Expr,Expr),
+    Interval(Expr,Vec<f32>,Vec<Expr>),
     Upscale([UpscaleAxis;3],Expr),
 }
 struct SplinePoint {location:f32,derivative:f32,value:Expr}
@@ -67,6 +68,7 @@ impl Node {
                 let v=input.sample(p);
                 match *op{
                     "abs"=>v.abs(),"square"=>v*v,"cube"=>v*v*v,"negate"=>-v,
+                    "squeeze"=>{let v=v.clamp(-1.,1.); v/2.-(v*v*v)/24.},
                     "half_negative"=>if v>0.{v}else{v*0.5},
                     "quarter_negative"=>if v>0.{v}else{v*0.25},
                     _=>unreachable!(),
@@ -89,6 +91,11 @@ impl Node {
             Self::Range(value,min,max,inside,outside)=>{
                 let v=value.sample(p);
                 if v>=*min&&v<*max{inside.sample(p)}else{outside.sample(p)}
+            }
+            Self::Interval(input,thresholds,choices)=>{
+                let value=input.sample(p);
+                let idx=if value.is_nan(){thresholds.len()}else{thresholds.partition_point(|&t|t<=value)};
+                choices[idx].sample(p)
             }
             Self::Upscale(axes,input)=>sample_upscale(*axes,p,|q|input.sample(q)),
         }
@@ -179,9 +186,20 @@ impl ScalarDensity {
                 };
                 Node::Upscale([axis("x")?,axis("y")?,axis("z")?],input(self,"input")?)
             }
-            // Same constants as Java's EMPTY_UNCACHED for a fresh world only.
+            "interval_select"=>{
+                let thresholds=v["thresholds"].as_array().context("Missing density thresholds")?;
+                let choices=v["functions"].as_array().context("Missing density intervals")?;
+                ensure!(thresholds.len()<=256 && choices.len()==thresholds.len()+1,"Invalid density intervals");
+                let thresholds=thresholds.iter().map(|t|checked_f32(t.as_f64().context("Invalid density threshold")?))
+                    .collect::<Result<Vec<_>>>()?;
+                ensure!(thresholds.windows(2).all(|p|!p[0].total_cmp(&p[1]).is_gt()),"Density thresholds must be ordered");
+                let choices=choices.iter().map(|choice|self.compile(choice,depth+1)).collect::<Result<_>>()?;
+                Node::Interval(input(self,"input")?,thresholds,choices)
+            }
+            // EMPTY_UNCACHED has no old terrain or neighboring structure pieces.
+            "blend_density"=>return input(self,"input"),
             "blend_alpha"=>Node::Const(1.),
-            "blend_offset"=>Node::Const(0.),
+            "blend_offset"|"beardifier"=>Node::Const(0.),
             "gradient"=>{
                 let axis=match v["axis"].as_str(){Some("x")=>0,Some("y")=>1,Some("z")=>2,_=>bail!("Unsupported gradient axis")};
                 ensure!(v["mode"].is_null()||v["mode"].as_str()==Some("clamp"),"Unsupported gradient mode");
@@ -211,8 +229,8 @@ impl ScalarDensity {
                     Node::Noise{noise,xz:n("xz_scale")?,y:n("y_scale")?,offset}
                 }
             }
-            "abs"|"square"|"cube"|"negate"|"half_negative"|"quarter_negative"=>{
-                let k=["abs","square","cube","negate","half_negative","quarter_negative"].into_iter().find(|&s|s==kind).unwrap();
+            "abs"|"square"|"cube"|"negate"|"squeeze"|"half_negative"|"quarter_negative"=>{
+                let k=["abs","square","cube","negate","squeeze","half_negative","quarter_negative"].into_iter().find(|&s|s==kind).unwrap();
                 Node::Unary(k,input(self,"input")?)
             }
             "add"|"sub"|"mul"|"min"|"max"=>{
@@ -255,7 +273,6 @@ fn climate_and_common_density_functions_match_original_bits(){
     }
     assert_eq!(rows.lines().count(),15680);
     assert_eq!(names.len(),35);
-    assert!(sampler.as_mut().unwrap().sample("minecraft:overworld/final_density",[0,0,0]).is_err());
 }
 
 #[test]
@@ -293,4 +310,33 @@ fn legacy_blended_density_matches_original_bits(){
         *counts.entry(dimension).or_insert(0)+=1;
     }
     assert_eq!(counts,BTreeMap::from([("end",1022),("nether",1022),("overworld",1022)]));
+}
+
+#[test]
+#[ignore="uses the pinned Java final-density oracle"]
+fn final_density_and_caves_match_original_uncached_bits(){
+    let path=std::env::var_os("MC_JAR").unwrap();
+    let rows=std::fs::read_to_string(std::env::var_os("MC_FINAL_DENSITY_FIXTURE").unwrap()).unwrap();
+    let mut group=None;
+    let mut sampler=None;
+    let mut counts=BTreeMap::new();
+    for row in rows.lines(){
+        let f=row.split_ascii_whitespace().collect::<Vec<_>>();
+        let [tag,preset,id,seed,x,y,z,want]=f[..] else{panic!("Invalid oracle row: {row}")};
+        assert_eq!(tag,"MC_FINAL_DENSITY");
+        let seed=seed.parse::<i64>().unwrap();
+        if group!=Some((preset,seed)){
+            sampler=Some(ScalarDensity::open_for_settings(Path::new(&path),seed,preset).unwrap());
+            group=Some((preset,seed));
+        }
+        let p=[x,y,z].map(|s|s.parse::<i32>().unwrap());
+        let got=sampler.as_mut().unwrap().sample(id,p).unwrap_or_else(|e|panic!("{row}: {e:#}")).to_bits();
+        assert_eq!(got,u32::from_str_radix(want,16).unwrap(),"{row}; Rust {got:08x}");
+        *counts.entry(id).or_insert(0_u32)+=1;
+    }
+    for id in ["minecraft:overworld/final_density","minecraft:overworld_amplified/final_density",
+        "minecraft:overworld_large_biomes/final_density","minecraft:overworld/caves/entrances","minecraft:overworld/caves/spaghetti_2d"]{
+        assert_eq!(counts.remove(id),Some(896));
+    }
+    assert!(counts.is_empty());
 }
