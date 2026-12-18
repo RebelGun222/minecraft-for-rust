@@ -28,3 +28,5 @@ LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a java -cp "$profile/26.4.1-Rust.ja
 cat "$profile/rust.log"
 grep -q 'Loaded 12 of 12' "$profile/rust.log"
 cp "$profile/preview.png" preview.png
+java tests/Parity.java "$tmp/client.jar" >"$tmp/vectors"
+MC_VECTORS="$tmp/vectors" cargo test --release --locked java_parity -- --ignored

@@ -1,3 +1,4 @@
+mod minecraft;
 mod installer;
 mod auth;
 mod chunk;

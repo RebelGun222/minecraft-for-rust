@@ -29,21 +29,11 @@ fn palette(data: &mut &[u8], size: usize, min: usize, max: usize) -> Result<Vec<
         }
     }
     let per_word = 64 / bits;
-    let mask = (1u64 << bits) - 1;
-    let mut out = Vec::with_capacity(size);
-    // Entries never span two longs. Protocol 779 has no separate long count here.
-    while out.len() < size {
-        let mut word = u64::from_be_bytes(array(data)?);
-        for _ in 0..per_word.min(size - out.len()) {
-            let item = (word & mask) as u32;
-            out.push(if ids.is_empty() {
-                item
-            } else {
-                *ids.get(item as usize)
-                    .ok_or_else(|| crate::invalid("unknown palette index"))?
-            });
-            word >>= bits;
-        }
+    let mut words=Vec::new();
+    for _ in 0..size.div_ceil(per_word){words.push(u64::from_be_bytes(array(data)?));}
+    let mut out=crate::minecraft::simple_bit_storage::unpack(&words,bits,size);
+    if !ids.is_empty(){
+        for n in &mut out{*n=*ids.get(*n as usize).ok_or_else(||crate::invalid("unknown palette index"))?;}
     }
     Ok(out)
 }
