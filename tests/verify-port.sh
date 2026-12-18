@@ -15,16 +15,13 @@ hash=$(sha256sum -- "$MC_JAR")
 test "${hash%% *}" = 32a48281531d930e37901a7dda4bfa945f4ad92cbd3bd00308bfcc63a52809a1
 mkdir "$dir/classes"
 javac -proc:none -cp "$MC_JAR:$MC_LIBS_CP" -d "$dir/classes" \
-    tests/{Parity,CollisionOracle,TargetOracle,ModelOracle,WeightedOracle,PortOracle,SaveOracle,BiomeOracle,LeafTintOracle}.java
+    tests/{Parity,CollisionOracle,TargetOracle,ModelOracle,WeightedOracle,PortOracle,SaveOracle,BiomeOracle,LeafTintOracle,WorldgenOracle}.java
 java --enable-native-access=ALL-UNNAMED -Dorg.lwjgl.system.allocator=system \
-    -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" PortOracle "$MC_JAR" >"$dir/out" || { tail -60 "$dir/out"; exit 1; }
-export MC_SAVE_FIXTURE="$dir/save"
-java -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" SaveOracle "$MC_SAVE_FIXTURE" >"$dir/save-log" || { tail -60 "$dir/save-log"; exit 1; }
+    -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" PortOracle "$MC_JAR" "$dir" >"$dir/out" || { tail -60 "$dir/out"; exit 1; }
+export MC_SAVE_FIXTURE="$dir/save" MC_BIOME_COLORS="$dir/colors" MC_BIOME_ZOOM="$dir/zoom"
+export MC_LEAF_TINTS="$dir/leaf-tints" MC_WORLDGEN_FIXTURE="$dir/worldgen"
 cmp tests/fixtures/26.4.1-save-states.txt "$MC_SAVE_FIXTURE/registry.txt"
-export MC_BIOME_COLORS="$dir/colors" MC_BIOME_ZOOM="$dir/zoom"
-java -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" BiomeOracle "$MC_JAR" "$MC_BIOME_COLORS" "$MC_BIOME_ZOOM" >"$dir/biome-log" || { tail -60 "$dir/biome-log"; exit 1; }
-export MC_LEAF_TINTS="$dir/leaf-tints"
-java -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" LeafTintOracle "$MC_LEAF_TINTS" >"$dir/leaf-log" || { tail -60 "$dir/leaf-log"; exit 1; }
+cmp tests/fixtures/26.4.1-overworld-base-columns.txt "$MC_WORLDGEN_FIXTURE/base-columns.txt"
 awk -v path="$dir" '
   /MC_SUITE [a-z_]+/{
      match($0,/MC_SUITE [a-z_]+/); part=substr($0,RSTART+9,RLENGTH-9); next

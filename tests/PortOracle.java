@@ -15,6 +15,13 @@ class PortOracle {
         ModelOracle.main(args);
         System.out.println("MC_SUITE weighted");
         WeightedOracle.main(args);
+        if (args.length>1) {
+            var out=java.nio.file.Path.of(args[1]);
+            SaveOracle.main(new String[]{out.resolve("save").toString()});
+            BiomeOracle.main(new String[]{args[0],out.resolve("colors").toString(),out.resolve("zoom").toString()});
+            LeafTintOracle.main(new String[]{out.resolve("leaf-tints").toString()});
+            WorldgenOracle.main(new String[]{out.resolve("worldgen").toString()});
+        }
         System.out.println("MC_SUITE done");
     }
 }
