@@ -1,9 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-mod game;
+#[cfg(any(windows, test))]
+mod self_update;
 use macroquad::prelude::*;
 use rebel_launcher::{parse_feed, Release, RELEASE_FEED};
-use std::{io::{Read, Seek, SeekFrom}, path::PathBuf, process::Child, sync::mpsc, time::Duration};
+use std::{io::Read, path::PathBuf, sync::mpsc, time::Duration};
 
 const BG:Color=Color::from_hex(0x191820);
 const RAIL:Color=Color::from_hex(0x14131a);
@@ -13,7 +14,6 @@ const ACCENT:Color=Color::from_hex(0x514078);
 const A:Color=Color::from_hex(0xa48cf2);
 const FG:Color=Color::from_hex(0xf0ecfa);
 const MUTED:Color=Color::from_hex(0xada6bb);
-const HORIZON:&str="https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.110";
 
 fn core_mark(x:f32,y:f32,s:f32){
     let p=|a:f32,b:f32|vec2(x+a*s,y+b*s);
@@ -75,23 +75,9 @@ fn open_item(target:impl AsRef<std::ffi::OsStr>)->std::io::Result<()>{
     let mut cmd=std::process::Command::new("xdg-open");
     cmd.arg(target).spawn().map(|_|())
 }
-fn log_tail(path:&std::path::Path)->Option<String>{
-    let mut file=std::fs::File::open(path).ok()?;
-    let offset=file.metadata().ok()?.len().saturating_sub(4096);
-    file.seek(SeekFrom::Start(offset)).ok()?;
-    let mut bytes=Vec::new();
-    file.take(4096).read_to_end(&mut bytes).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-fn open_log(path:&std::path::Path)->std::io::Result<()>{
-    #[cfg(windows)]
-    { return std::process::Command::new("notepad.exe").arg(path).spawn().map(|_|()); }
-    #[cfg(not(windows))]
-    { open_item(path) }
-}
 fn release_check()->Result<Option<Release>,String>{
     let agent=ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
-    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.2")
+    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.3")
         .set("Accept","application/vnd.github+json").call()
         .map_err(|e| match e {
             ureq::Error::Status(403 | 429, _) => "GitHub ограничил запросы. Попробуйте позже.".to_owned(),
@@ -103,30 +89,36 @@ fn release_check()->Result<Option<Release>,String>{
     let installed=option_env!("ATOMIC_BUILD").and_then(|s|s.parse::<u64>().ok()).unwrap_or(0);
     parse_feed(&raw,installed).map_err(|e|format!("Некорректный ответ GitHub: {e:?}"))
 }
-fn root()->PathBuf{std::env::current_exe().ok().and_then(|p|p.parent().map(|p|p.to_path_buf())).unwrap_or_else(||PathBuf::from("."))}
 async fn ui_font()->Option<Font>{
     let windows=std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(||PathBuf::from("C:/Windows"));
     for p in [windows.join("Fonts/segoeui.ttf"),PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")]{
         if let Ok(b)=std::fs::read(p){if let Ok(f)=load_ttf_font_from_bytes(&b){return Some(f);}}
     } None
 }
-#[macroquad::main(config)]
-async fn main(){
+fn main() {
+    #[cfg(windows)]
+    if self_update::boot() { return; }
+    macroquad::Window::from_config(config(), run());
+}
+async fn run(){
     let font=ui_font().await; let f=font.as_ref();
-    let base=root();
-    let mut tab=0u8; let mut profile=game::Profile::load(&base); let mut child:Option<Child>=None;
-    let mut log_cache:Option<String>=None; let mut log_refresh=-2.0;
-    let mut status=String::from("Atomic 0.2 · Готов к работе");
-    let mut update=String::from("Обновления ещё не проверялись.");
+    let mut tab=0u8;
+    let mut status=String::from("Atomic 0.3 · Предпросмотр");
+    let mut update=String::from("Релизы игры ещё не проверялись.");
     let mut selected:Option<Release>=None;
     let mut pending=None::<mpsc::Receiver<Result<Option<Release>,String>>>;
+    #[cfg(windows)]
+    let mut updater=self_update::Menu::new();
+    clear_background(BG);
+    label(f,"Atomic",24.,48.,28,FG);
+    next_frame().await;
+    #[cfg(windows)]
+    self_update::mark_ready();
     loop {
-        if let Some(p)=&mut child{
-            match p.try_wait(){
-                Ok(Some(s))=>{status=if s.success(){"Игра закрыта.".into()}else{format!("Horizon завершился ({s}). Подробности в журнале.")}; child=None;}
-                Ok(None)=>{}
-                Err(e)=>{status=format!("Ошибка процесса: {e}");child=None;}
-            }
+        #[cfg(windows)]
+        if let Some(menu)=&mut updater{
+            menu.poll();
+            if menu.apply(){return;}
         }
         if let Some(rx)=&pending{
             match rx.try_recv(){
@@ -139,7 +131,6 @@ async fn main(){
                 Err(mpsc::TryRecvError::Empty)=>{}
             }
         }
-        let backend=game::backend_at(&base);
         clear_background(BG);
         draw_rectangle(0.,0.,1100.,52.,RAIL);
         draw_rectangle(0.,52.,178.,638.,RAIL);
@@ -151,89 +142,45 @@ async fn main(){
         wordmark(f,52.,32.);
         label(f,"HORIZON  /  26.3",946.,32.,14,MUTED);
         label(f,"БИБЛИОТЕКА",17.,89.,12,MUTED);
-        for (i,name) in ["Главная","Обновления","Настройки","Журнал"].into_iter().enumerate(){
+        for (i,name) in ["Главная","Обновления"].into_iter().enumerate(){
             let y=103.+i as f32*43.;
             if button(f,name,Rect::new(10.,y,158.,36.),if tab==i as u8{SURFACE}else{RAIL},true){tab=i as u8;}
             if tab==i as u8{draw_rectangle(10.,y,3.,36.,A);}
         }
-        label(f,match tab{0=>"БИБЛИОТЕКА / MINECRAFT",1=>"ОБНОВЛЕНИЯ",2=>"НАСТРОЙКИ",_=>"ЖУРНАЛ"},213.,95.,16,MUTED);
+        label(f,if tab==0{"БИБЛИОТЕКА / MINECRAFT"}else{"ОБНОВЛЕНИЯ"},213.,95.,16,MUTED);
         draw_rectangle(213.,118.,854.,510.,SURFACE);
         draw_rectangle_lines(213.,118.,854.,510.,1.,EDGE);
         match tab{
             0=>{
                 banner(f,231.,137.,818.,238.);
                 label(f,"Minecraft",244.,433.,33,FG);
-                label(f,"Horizon  •  нативный клиент Rust",245.,465.,17,MUTED);
-                let size=game::SIZES[profile.resolution as usize];
-                label(f,&format!("Дальность: {} чанков    /    Окно: {} × {}",profile.chunks,size.0,size.1),245.,497.,17,FG);
-                if button(f,if child.is_some(){"Horizon работает…"}else{"Играть"},Rect::new(244.,541.,186.,51.),ACCENT,backend.is_some()&&child.is_none()){
-                    if let Some(path)=&backend{match game::start(path,Some(profile),&base){Ok(p)=>{child=Some(p);status="Запущен процесс Horizon.".into();}Err(e)=>status=format!("Не удалось запустить Horizon: {e}")}}
-                }
-                if button(f,"Открыть настройки",Rect::new(448.,541.,192.,51.),RAIL,true){tab=2;}
-                label(f,if backend.is_some(){"При первом запуске настройте профиль Horizon 26.3."}else{"Компонент Horizon не найден."},658.,569.,14,MUTED);
+                label(f,"Целевая версия: Horizon 26.3, нативный клиент Rust.",245.,465.,17,MUTED);
+                label(f,"Игровой клиент ещё не подключён.",245.,497.,17,FG);
+                label(f,"В этом архиве только Atomic. Вход и установка игры пока недоступны.",245.,527.,16,MUTED);
+                if button(f,"Открыть обновления",Rect::new(244.,551.,209.,47.),RAIL,true){tab=1;}
             }
             1=>{
-                label(f,"GitHub Releases",244.,185.,32,FG);
-                label(f,"Канал Atomic · Horizon 26.3 · Windows x64",244.,222.,18,MUTED);
-                label(f,&update,244.,276.,17,FG);
-                if button(f,if pending.is_some(){"Проверяем…"}else{"Проверить обновления"},Rect::new(244.,309.,244.,44.),ACCENT,pending.is_none()){
+                label(f,"Обновления Atomic",244.,185.,30,FG);
+                #[cfg(windows)]
+                if let Some(menu)=&mut updater{
+                    label(f,&menu.status,244.,224.,17,FG);
+                    if button(f,"Проверить Atomic",Rect::new(244.,249.,208.,42.),ACCENT,true){menu.check();}
+                }else{label(f,"Распакуйте архив и запустите файл с именем Atomic.exe.",244.,224.,17,MUTED);}
+                #[cfg(not(windows))]
+                label(f,"Автообновление доступно в версии для Windows.",244.,224.,17,MUTED);
+                draw_rectangle(244.,326.,790.,1.,EDGE);
+                label(f,"Релизы игры",244.,375.,28,FG);
+                label(f,&update,244.,414.,17,FG);
+                if button(f,if pending.is_some(){"Проверяем…"}else{"Проверить релизы игры"},Rect::new(244.,444.,244.,44.),ACCENT,pending.is_none()){
                     selected=None;let (tx,rx)=mpsc::channel();pending=Some(rx);update="Запрашиваем список релизов…".into();
                     std::thread::spawn(move ||{let _=tx.send(release_check());});
                 }
-                if let Some(r)=&selected{ if button(f,"Открыть релиз",Rect::new(501.,309.,160.,44.),RAIL,true){
+                if let Some(r)=&selected{ if button(f,"Открыть релиз",Rect::new(501.,444.,160.,44.),RAIL,true){
                     let url=format!("https://github.com/RebelGun222/minecraft-for-rust/releases/tag/horizon-26.3-win-{}",r.build);
                     if let Err(e)=open_item(&url){status=format!("Не удалось открыть релиз: {e}");}
                 }}
             }
-            2=>{
-                label(f,"Параметры запуска",244.,185.,32,FG);
-                label(f,"Дальность прорисовки",244.,241.,18,FG);
-                label(f,&format!("{} чанков",profile.chunks),723.,241.,18,FG);
-                let track=Rect::new(246.,251.,530.,24.);
-                let (mx,my)=mouse_position();
-                draw_rectangle(track.x,track.y+10.,track.w,4.,RAIL);
-                let filled=track.w*f32::from(profile.chunks-4)/28.;
-                draw_rectangle(track.x,track.y+10.,filled,4.,A);
-                draw_rectangle(track.x+filled-5.,track.y+4.,10.,16.,A);
-                if child.is_none()&&track.contains(vec2(mx,my))&&is_mouse_button_down(MouseButton::Left){
-                    let chosen=4+(((mx-track.x)/track.w)*28.).round() as u8;
-                    if chosen!=profile.chunks{profile.chunks=chosen;status=match profile.save(&base){Ok(())=>"Параметры сохранены.".into(),Err(e)=>format!("Не удалось сохранить: {e}")};}
-                }
-                label(f,"Меньше чанков — меньше нагрузка на память. Это не лимит RAM.",244.,301.,15,MUTED);
-                label(f,"Размер окна игры",244.,354.,18,FG);
-                for (i,(w,h)) in game::SIZES.into_iter().enumerate(){
-                    let label_text=format!("{w} × {h}");
-                    if button(f,&label_text,Rect::new(245.+i as f32*152.,369.,140.,38.),if profile.resolution==i as u8{ACCENT}else{RAIL},child.is_none()){
-                        profile.resolution=i as u8;status=match profile.save(&base){Ok(())=>"Параметры сохранены.".into(),Err(e)=>format!("Не удалось сохранить: {e}")};
-                    }
-                }
-                label(f,"Аккаунт и профиль Horizon 26.3",244.,479.,18,FG);
-                label(f,"Вход выполняется в самом Horizon. Atomic не получает пароль.",244.,507.,15,MUTED);
-                if button(f,if backend.is_some(){"Открыть Horizon"}else{"Скачать Horizon"},Rect::new(244.,540.,200.,43.),RAIL,child.is_none()){
-                    let result=match &backend{Some(path)=>game::start(path,None,&base).map(|_|()),None=>open_item(HORIZON)};
-                    if let Err(e)=result{status=format!("Не удалось открыть: {e}");}
-                }
-            }
-            _=>{
-                label(f,"Журнал запуска",244.,185.,32,FG);
-                let log=base.join(game::LOG);
-                if get_time()-log_refresh>=0.7 {
-                    log_cache=log_tail(&log); log_refresh=get_time();
-                }
-                if let Some(view)=&log_cache{
-                    let lines:Vec<_>=view.lines().rev().take(12).collect();
-                    if lines.is_empty(){label(f,"Horizon ещё не записал сообщения.",244.,235.,17,MUTED);}
-                    for (i,line) in lines.into_iter().rev().enumerate(){
-                        let short:String=line.chars().take(95).collect();
-                        label(f,&short,244.,235.+i as f32*24.,15,FG);
-                    }
-                    if button(f,"Открыть файл",Rect::new(244.,555.,150.,41.),RAIL,true){
-                        if let Err(e)=open_log(&log){status=format!("Не удалось открыть журнал: {e}");}
-                    }
-                }else{
-                    label(f,"Журнал появится после первого нажатия «Играть».",244.,235.,17,MUTED);
-                }
-            }
+            _=>{}
         }
         let line:String=status.chars().take(115).collect();label(f,&line,15.,711.,14,MUTED);
         next_frame().await;

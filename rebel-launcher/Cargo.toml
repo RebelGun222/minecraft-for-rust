@@ -1,6 +1,6 @@
 [package]
 name = "rebel-launcher"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "LGPL-3.0-or-later"
@@ -11,6 +11,9 @@ publish = false
 [dependencies]
 serde_json = "=1.0.157"
 macroquad = "=0.4.14"
+anyhow = "1"
+sha2 = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
 ureq = { version = "=2.12.1", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }
 
 [[bin]]

@@ -1,0 +1,490 @@
+use anyhow::{Context,Result,ensure};
+use serde_json::{Value,json};
+use sha2::{Digest,Sha256};
+use std::{fs,io::{Read,Write},path::{Path,PathBuf}};
+
+const TAG:&str="atomic-win-";
+const ASSET:&str="Atomic.exe";
+#[cfg(windows)]
+const FEED:&str="https://api.github.com/repos/RebelGun222/minecraft-for-rust/releases?per_page=30";
+const REPOSITORY:&str="https://github.com/RebelGun222/minecraft-for-rust";
+#[cfg(windows)]
+const STORE:&str=".atomic-updates";
+const GAME:&str="Atomic.exe";
+const MAX_BINARY:u64=32*1024*1024;
+#[cfg(windows)]
+const MAX_JSON:u64=512*1024;
+
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct Build {
+    pub number:u64,
+    hash:String,
+    size:u64,
+}
+impl Build {
+    fn new(number:u64,hash:&str,size:u64)->Result<Self> {
+        ensure!(number>0&&valid_hex(hash,64)&&(512..=MAX_BINARY).contains(&size),"Invalid Windows asset metadata");
+        Ok(Self{number,hash:hash.to_owned(),size})
+    }
+    fn directory(&self)->String {format!("{}-{}",self.number,self.hash)}
+    fn path(&self,store:&Path)->PathBuf {store.join(self.directory()).join(GAME)}
+    fn url(&self)->String {format!("{REPOSITORY}/releases/download/{TAG}{}/{ASSET}",self.number)}
+    fn json(&self)->Value {json!({"build":self.number,"sha256":self.hash,"size":self.size})}
+    fn parse(item:&Value)->Result<Self>{
+        Self::new(item["build"].as_u64().context("Missing build number")?,
+            item["sha256"].as_str().context("Missing build hash")?,
+            item["size"].as_u64().context("Missing build size")?)
+    }
+}
+fn valid_hex(s:&str,n:usize)->bool{s.len()==n && s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))}
+fn build_number(tag:&str)->Option<u64>{
+    let s=tag.strip_prefix(TAG)?;
+    let v=s.parse::<u64>().ok()?;
+    (v>0&&s==v.to_string()).then_some(v)
+}
+fn offer(data:&[u8],current:u64)->Result<Option<Build>>{
+    let body:Value=serde_json::from_slice(data)?;
+    let rows=body.as_array().context("Invalid GitHub releases list")?;
+    ensure!(rows.len()<=30,"Unexpected number of release entries");
+    let mut best=None::<Build>;
+    let mut seen=std::collections::BTreeSet::new();
+    for item in rows {
+        if item["draft"].as_bool()!=Some(false)||item["prerelease"].as_bool()!=Some(false){continue}
+        let Some(n)=item["tag_name"].as_str().and_then(build_number).filter(|n|*n>current) else{continue};
+        let Some(assets)=item["assets"].as_array() else {continue};
+        let files=assets.iter().filter(|a|a["name"].as_str()==Some(ASSET)).collect::<Vec<_>>();
+        let [file]=files.as_slice() else{continue};
+        if file["state"].as_str()!=Some("uploaded"){continue}
+        let Some(hash)=file["digest"].as_str().and_then(|s|s.strip_prefix("sha256:")) else{continue};
+        let Ok(b)=Build::new(n,hash,file["size"].as_u64().unwrap_or(0)) else{continue};
+        if file["browser_download_url"].as_str()!=Some(b.url().as_str()){continue}
+        ensure!(seen.insert(b.number),"Duplicate build tag in update feed");
+        if best.as_ref().is_none_or(|older| older.number < b.number){best=Some(b);}
+    }
+    Ok(best)
+}
+
+fn true_file(path:&Path)->bool{
+    fs::symlink_metadata(path).is_ok_and(|m|m.is_file()&&!reparse(&m))
+}
+fn real_dir(path:&Path)->bool{
+    fs::symlink_metadata(path).is_ok_and(|m|m.is_dir()&&!reparse(&m))
+}
+#[cfg(windows)]
+fn reparse(m:&fs::Metadata)->bool{
+    use std::os::windows::fs::MetadataExt;
+    m.file_attributes()&0x400!=0
+}
+#[cfg(not(windows))]
+fn reparse(m:&fs::Metadata)->bool{m.file_type().is_symlink()}
+fn pe64_gui(bytes:&[u8])->bool{
+    let at16=|n:usize|bytes.get(n..n+2).map(|p|u16::from_le_bytes(p.try_into().unwrap()));
+    if bytes.get(..2)!=Some(b"MZ"){return false}
+    let Some(offset)=bytes.get(0x3c..0x40).map(|n|u32::from_le_bytes(n.try_into().unwrap()) as usize) else{return false};
+    if offset<0x40||offset>bytes.len().saturating_sub(24+70){return false}
+    bytes.get(offset..offset+4)==Some(b"PE\0\0") && at16(offset+4)==Some(0x8664) &&
+        at16(offset+24)==Some(0x20b) && at16(offset+24+68)==Some(2)
+}
+fn validate_file(path:&Path,build:&Build)->Result<()> {
+    ensure!(true_file(path),"Invalid update file type");
+    let f=fs::File::open(path)?;
+    ensure!(f.metadata()?.len()==build.size,"Update file has the wrong size");
+    let mut bytes=Vec::new();
+    f.take(build.size+1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64==build.size,"Incomplete or oversized update");
+    ensure!(format!("{:x}",Sha256::digest(&bytes))==build.hash,"Update SHA-256 did not match GitHub");
+    ensure!(pe64_gui(&bytes),"Update is not a GUI Windows x64 executable");
+    Ok(())
+}
+fn token()->Result<String>{
+    use rand_core::{OsRng,RngCore};
+    let mut bytes=[0u8;16];
+    OsRng.try_fill_bytes(&mut bytes).map_err(|e|anyhow::anyhow!("Could not generate an update nonce: {e}"))?;
+    Ok(bytes.iter().map(|b|format!("{b:02x}")).collect())
+}
+fn make_folder(path:&Path)->Result<()> {
+    match fs::create_dir(path) {
+        Ok(())=>(),
+        Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>(),
+        Err(e)=>return Err(e.into()),
+    }
+    ensure!(real_dir(path),"Update path must be a regular directory");
+    Ok(())
+}
+fn write_atomic(path:&Path,value:&[u8])->Result<()> {
+    let dir=path.parent().context("Missing update directory")?;
+    let tmp=dir.join(format!(".writing-{}",token()?));
+    let out=(|| {
+        let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&tmp)?;
+        file.write_all(value)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp,path)?;
+        Ok(())
+    })();
+    if out.is_err(){let _=fs::remove_file(tmp);}
+    out
+}
+#[derive(Clone,Debug,Default,PartialEq,Eq)]
+struct Selection { active:Option<Build>, previous:Option<Build> }
+impl Selection {
+    fn read(store:&Path)->Result<Self>{
+        let p=store.join("selection.json");
+        if !p.try_exists()?{return Ok(Self::default())}
+        ensure!(real_dir(store)&&true_file(&p),"Invalid selection file type");
+        let mut bytes=Vec::new();
+        fs::File::open(p)?.take(8193).read_to_end(&mut bytes)?;
+        ensure!(bytes.len()<=8192,"Oversized selection");
+        let v:Value=serde_json::from_slice(&bytes)?;
+        let field=|k:&str|if v[k].is_null(){Ok(None)}else{Build::parse(&v[k]).map(Some)};
+        Ok(Self{active:field("active")?,previous:field("previous")?})
+    }
+    fn save(&self,store:&Path)->Result<()> {
+        ensure!(real_dir(store),"Invalid selection directory");
+        let bytes=serde_json::to_vec(&json!({"active":self.active.as_ref().map(Build::json),
+            "previous":self.previous.as_ref().map(Build::json)}))?;
+        write_atomic(&store.join("selection.json"),&bytes)
+    }
+    fn stage(&self,store:&Path,build:Build,current:u64)->Result<Self>{
+        ensure!(newer_than(build.number,current),"Only a newer build can be installed");
+        ensure!(real_dir(&store.join(build.directory())),"Invalid staged folder");
+        validate_file(&build.path(store),&build)?;
+        // A re-check before updating the pointer prevents replacing a newer
+        // build with a stale title menu's earlier offer.
+        ensure!(Self::read(store)?==*self,"Update selection changed; reopen the menu");
+        let next=Self{active:Some(build),previous:self.active.clone()};
+        next.save(store)?;
+        Ok(next)
+    }
+    fn reverted(&self)->Self{Self{active:self.previous.clone(),previous:None}}
+}
+fn newer_than(offer:u64,current:u64)->bool{offer>current}
+
+fn await_title(child:&mut std::process::Child,p:&Path,nonce:&str,timeout:std::time::Duration)->Result<bool>{
+    let end=std::time::Instant::now()+timeout;
+    let confirms=||true_file(p)&&fs::File::open(p).ok().is_some_and(|f|{
+        let mut s=String::new();
+        f.take(33).read_to_string(&mut s).is_ok()&&s==nonce
+    });
+    loop {
+        if confirms(){
+            let _=fs::remove_file(p);
+            return Ok(true)
+        }
+        if child.try_wait()?.is_some(){
+            let reached_title=confirms();
+            let _=fs::remove_file(p);
+            return Ok(reached_title)
+        }
+        if std::time::Instant::now()>=end {
+            let _=child.kill();
+            let _=child.wait();
+            let _=fs::remove_file(p);
+            return Ok(false)
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample()->Vec<u8>{
+        let mut exe=vec![0;512];
+        exe[..2].copy_from_slice(b"MZ");exe[0x3c]=0x80;
+        exe[0x80..0x84].copy_from_slice(b"PE\0\0");
+        exe[0x84..0x86].copy_from_slice(&0x8664_u16.to_le_bytes());
+        exe[0x98..0x9a].copy_from_slice(&0x20b_u16.to_le_bytes());
+        exe[0xdc..0xde].copy_from_slice(&2_u16.to_le_bytes());
+        exe
+    }
+    fn r(number:u64,draft:bool,url:&str,hash:&str)->Value {
+        json!({"tag_name":format!("{TAG}{number}"),"draft":draft,"prerelease":false,"assets":[
+            {"name":ASSET,"digest":format!("sha256:{hash}"),"size":512,"state":"uploaded","browser_download_url":url}
+        ]})
+    }
+    #[test]
+    fn only_a_newer_asset_in_the_pinned_repository_is_offered(){
+        let hash="a".repeat(64);
+        let allowed=|n|format!("{REPOSITORY}/releases/download/{TAG}{n}/{ASSET}");
+        let mut rows=vec![r(5,false,&allowed(5),&hash),r(7,false,"https://other.invalid/file",&hash),
+            r(8,true,&allowed(8),&hash),r(12,false,&allowed(12),"missing"),r(4,false,&allowed(4),&hash)];
+        assert_eq!(offer(&serde_json::to_vec(&rows).unwrap(),4).unwrap().unwrap().number,5);
+        assert!(offer(&serde_json::to_vec(&rows).unwrap(),5).unwrap().is_none());
+        rows.push(r(5,false,&allowed(5),&hash));
+        assert!(offer(&serde_json::to_vec(&rows).unwrap(),4).is_err());
+        assert_eq!(build_number("atomic-win-001"),None);
+        assert_eq!(build_number("atomic-win-../1"),None);
+    }
+
+
+    #[test]
+    fn refuses_game_assets_prereleases_and_non_adjacent_duplicate_builds() {
+        let hash="a".repeat(64);
+        let allowed=|n|format!("{REPOSITORY}/releases/download/{TAG}{n}/{ASSET}");
+        let mut game=r(11,false,&allowed(11),&hash);
+        game["tag_name"]=json!("horizon-26.3-win-11");
+        let mut preview=r(12,false,&allowed(12),&hash);
+        preview["prerelease"]=json!(true);
+        assert!(offer(&serde_json::to_vec(&vec![game,preview]).unwrap(),9).unwrap().is_none());
+        let lo = r(10,false,&allowed(10),&hash);
+        let hi = r(11,false,&allowed(11),&hash);
+        assert!(offer(&serde_json::to_vec(&vec![lo.clone(),hi,lo]).unwrap(),9).is_err());
+    }
+
+    #[test]
+    fn damaged_or_wrong_binary_never_changes_selection_and_rollback_preserves_previous(){
+        let root=std::env::temp_dir().join(format!("mc-update-test-{}",token().unwrap()));
+        make_folder(&root).unwrap();
+        let data=sample();
+        assert!(pe64_gui(&data));
+        let hash=format!("{:x}",Sha256::digest(&data));
+        let one=Build::new(1,&hash,512).unwrap();
+        let two=Build::new(2,&hash,512).unwrap();
+        for b in [&one,&two]{make_folder(&root.join(b.directory())).unwrap();}
+        fs::write(one.path(&root),&data).unwrap();
+        fs::write(two.path(&root),vec![0;512]).unwrap();
+        let base=Selection::default();
+        let first=base.stage(&root,one.clone(),0).unwrap();
+        assert!(base.stage(&root,one.clone(),0).is_err());
+        assert!(first.stage(&root,two.clone(),1).is_err());
+        assert_eq!(Selection::read(&root).unwrap(),first);
+        fs::write(two.path(&root),&data).unwrap();
+        let next=first.stage(&root,two.clone(),1).unwrap();
+        assert!(next.stage(&root,one.clone(),2).is_err());
+        assert_eq!(next.reverted(),first);
+        next.reverted().save(&root).unwrap();
+        assert_eq!(Selection::read(&root).unwrap(),first);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    #[ignore="spawned by the supervisor regression test only"]
+    fn test_child_process(){
+        let path=std::env::var_os("MC_TEST_READY").unwrap();
+        let data=std::env::var("MC_TEST_READY_DATA").unwrap();
+        fs::write(path,data.as_bytes()).unwrap();
+    }
+    #[test]
+    fn supervisor_requires_the_matching_title_token(){
+        let dir=std::env::temp_dir().join(format!("mc-updater-boot-{}",token().unwrap()));
+        make_folder(&dir).unwrap();
+        let mark=dir.join("ready");
+        let nonce=token().unwrap();
+        let spawn=|s:&str|std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored","--exact","self_update::tests::test_child_process"])
+            .env("MC_TEST_READY",&mark).env("MC_TEST_READY_DATA",s)
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        for (text,expected) in [("wrong",false),(nonce.as_str(),true)]{
+            let mut child=spawn(text);
+            assert_eq!(await_title(&mut child,&mark,&nonce,std::time::Duration::from_secs(8)).unwrap(),expected);
+            child.wait().unwrap();
+            assert!(!mark.exists());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::*;
+    use std::{os::windows::{process::CommandExt,fs::OpenOptionsExt},process::{Command,Stdio},sync::mpsc,
+        time::Duration};
+
+    const NO_WINDOW:u32=0x0800_0000;
+    const READY:&str="ATOMIC_READY_TOKEN";
+
+    fn compiled_build()->u64 {option_env!("ATOMIC_RELEASE_BUILD").and_then(|v|v.parse().ok()).unwrap_or(0)}
+
+    #[derive(Clone)]
+    struct Installation {root:PathBuf, store:PathBuf, current:PathBuf}
+    impl Installation {
+        fn detect()->Result<Self>{
+            let current=std::env::current_exe()?.canonicalize()?;
+            ensure!(current.file_name().and_then(|v|v.to_str()).is_some_and(|s|s.eq_ignore_ascii_case(GAME)),
+                "Use the original Atomic.exe filename");
+            let parent=current.parent().context("Missing executable directory")?;
+            let root=if let Some(store)=parent.parent().filter(|p|p.file_name().is_some_and(|n|n==STORE)){
+                let name=parent.file_name().and_then(|s|s.to_str()).context("Invalid build folder")?;
+                let (ver,hash)=name.split_once('-').context("Invalid build folder name")?;
+                ensure!(ver.parse::<u64>().ok()==Some(compiled_build())&&valid_hex(hash,64),"Update build number does not match release");
+                store.parent().context("Missing installation folder")?.to_owned()
+            }else{parent.to_owned()};
+            ensure!(true_file(&root.join(GAME)),"Stable launcher is missing");
+            let store=root.join(STORE);
+            Ok(Self{root,store,current})
+        }
+        fn running_stable(&self)->bool {self.current==self.root.join(GAME)}
+        fn relaunch(&self)->Result<()> {
+            Command::new(self.root.join(GAME)).current_dir(&self.root).env_remove(READY).spawn()?;
+            Ok(())
+        }
+        fn lock_selection(&self)->Result<fs::File>{
+            ensure!(real_dir(&self.store),"Invalid update folder");
+            let path=self.store.join("selection.lock");
+            ensure!(!path.try_exists()?||true_file(&path),"Invalid update lock file");
+            fs::OpenOptions::new().create(true).write(true).share_mode(0).open(path).context("Another update is changing the selected build")
+        }
+        fn change(&self,build:Option<Build>)->Result<()> {
+            let _lock=self.lock_selection()?;
+            let old=Selection::read(&self.store)?;
+            let previous=if let Some(b)=build {
+                old.stage(&self.store,b,compiled_build())?
+            }else{
+                ensure!(!self.running_stable()&&old.active.as_ref().is_some_and(|a|a.path(&self.store)==self.current),
+                    "The running build is no longer selected");
+                let previous=old.reverted();
+                previous.save(&self.store)?;
+                previous
+            };
+            if let Err(e)=self.relaunch(){
+                if Selection::read(&self.store)?==previous{old.save(&self.store)?;}
+                return Err(e);
+            }
+            Ok(())
+        }
+    }
+
+
+    fn curl(url:&str,dest:&mut impl Write,limit:u64,seconds:&str)->Result<u64>{
+        let sys=std::env::var_os("SystemRoot").map(PathBuf::from).context("Windows system directory missing")?;
+        ensure!(sys.is_absolute(),"Invalid Windows system directory");
+        let exe=sys.join("System32").join("curl.exe");
+        let mut child=Command::new(exe).creation_flags(NO_WINDOW)
+            // -q must be first: never read a user curl config for executable updates.
+            .args(["-q","--fail","--silent","--show-error","--location","--max-redirs","3",
+                "--proto","=https","--proto-redir","=https","--connect-timeout","5",
+                "--max-time",seconds,"--max-filesize",&limit.to_string(),"--user-agent",
+                "Atomic-Update/1","--",url])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
+            .context("Could not start Windows curl.exe")?;
+        let res=std::io::copy(&mut child.stdout.take().unwrap().take(limit+1),dest);
+        if !matches!(res,Ok(n) if n<=limit){let _=child.kill();}
+        let status=child.wait()?;
+        let n=res?;
+        ensure!(status.success()&&n<=limit,"GitHub request did not complete");
+        Ok(n)
+    }
+    fn latest(i:&Installation)->Result<Option<Build>>{
+        let mut json=Vec::new();
+        curl(FEED,&mut json,MAX_JSON,"12")?;
+        let Some(build)=offer(&json,compiled_build())? else{return Ok(None)};
+        make_folder(&i.store)?;
+        if true_file(&failure_path(i,&build)){return Ok(None)}
+        let dir=i.store.join(build.directory());
+        make_folder(&dir)?;
+        let exe=build.path(&i.store);
+        if validate_file(&exe,&build).is_ok(){return Ok(Some(build))}
+        let incoming=dir.join(format!(".download-{}",token()?));
+        let result=(||->Result<()> {
+            let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&incoming)?;
+            ensure!(curl(&build.url(),&mut file,build.size,"60")?==build.size,"Truncated download");
+            file.sync_all()?;
+            drop(file);
+            validate_file(&incoming,&build)?;
+            if validate_file(&exe,&build).is_ok(){fs::remove_file(&incoming)?;return Ok(())}
+            if exe.try_exists()? {ensure!(true_file(&exe),"Cannot overwrite a linked update file");}
+            fs::rename(&incoming,&exe)?;
+            Ok(())
+        })();
+        if result.is_err(){let _=fs::remove_file(&incoming);}
+        result?;
+        Ok(Some(build))
+    }
+
+    pub struct Menu {
+        install:Installation,
+        pending:Option<mpsc::Receiver<Result<Option<Build>>>>,
+        staged:Option<Build>,
+        pub status:String,
+    }
+    impl Menu {
+        pub fn new()->Option<Self>{
+            let install=Installation::detect().ok()?;
+            let mut menu=Self{install,pending:None,staged:None,status:String::new()};
+            menu.check();
+            Some(menu)
+        }
+        pub fn check(&mut self){
+            if self.pending.is_some() { return; }
+            self.staged=None;
+            let i=self.install.clone();
+            let (send,recv)=mpsc::sync_channel(1);
+            std::thread::spawn(move||{let _=send.send(latest(&i));});
+            self.status="Проверяем обновления Atomic…".into();
+            self.pending=Some(recv);
+        }
+        pub fn poll(&mut self){
+            let Some(rx)=&self.pending else{return};
+            let result=match rx.try_recv(){
+                Ok(r)=>r,
+                Err(mpsc::TryRecvError::Empty)=>return,
+                Err(mpsc::TryRecvError::Disconnected)=>Err(anyhow::anyhow!("Update check stopped")),
+            };
+            self.pending=None;
+            match result{
+                Ok(Some(build))=>{self.status=format!("Atomic №{} проверен. Перезапуск…",build.number);self.staged=Some(build);}
+                Ok(None)=>self.status="Нет более новой версии Atomic.".into(),
+                Err(e)=>{eprintln!("Updates: {e:#}");self.status="Не удалось проверить или скачать обновление Atomic.".into();}
+            }
+        }
+        pub fn apply(&mut self)->bool{
+            let Some(build)=self.staged.take() else {return false;};
+            match self.install.change(Some(build)){
+                Ok(())=>true,
+                Err(e)=>{eprintln!("Install update: {e:#}");self.status="Не удалось перезапустить Atomic.".into();false}
+            }
+        }
+    }
+
+    // The launcher waits for the title window to present a frame. An EXE that
+    // never reaches this point is not promoted, even if CreateProcess succeeds.
+    fn failure_path(i:&Installation,b:&Build)->PathBuf{i.store.join(format!(".failed-{}",b.directory()))}
+    fn ready_path(i:&Installation,nonce:&str)->PathBuf{i.store.join(format!(".ready-{nonce}"))}
+    pub fn mark_ready(){
+        let Ok(nonce)=std::env::var(READY) else{return};
+        if !valid_hex(&nonce,32){return}
+        let Ok(i)=Installation::detect() else{return};
+        if !i.running_stable()&&real_dir(&i.store){
+            let p=ready_path(&i,&nonce);
+            if let Ok(mut f)=fs::OpenOptions::new().create_new(true).write(true).open(p){let _=f.write_all(nonce.as_bytes());}
+        }
+    }
+    fn try_boot(i:&Installation,build:&Build)->Result<bool>{
+        if !newer_than(build.number,compiled_build()){return Ok(false)}
+        let nonce=token()?;
+        let p=ready_path(i,&nonce);
+        let path=build.path(&i.store);
+        ensure!(real_dir(&i.store.join(build.directory())),"Invalid staged folder");
+        validate_file(&path,build)?;
+        let mut child=Command::new(path).current_dir(&i.root).env(READY,&nonce).spawn()?;
+        let up=await_title(&mut child,&p,&nonce,Duration::from_secs(30))?;
+        if up {child.wait()?;}
+        Ok(up)
+    }
+
+    pub fn boot()->bool{
+        let Ok(i)=Installation::detect() else{return false};
+        if !i.running_stable(){return false}
+        let Ok(mut selection)=Selection::read(&i.store) else{return false};
+        for _ in 0..2 {
+            let Some(active)=&selection.active else{return false};
+            if !newer_than(active.number,compiled_build()){return false}
+            match try_boot(&i,active) {
+                Ok(true)=>return true,
+                Ok(false)=>eprintln!("Update build {} did not reach the title screen.",active.number),
+                Err(e)=>eprintln!("Update build {} failed: {e:#}",active.number),
+            }
+            let _=write_atomic(&failure_path(&i,active),b"failed\n");
+            let fallback=selection.reverted();
+            {
+                let Ok(_lock)=i.lock_selection() else{return false};
+                if Selection::read(&i.store).ok().as_ref()!=Some(&selection)||fallback.save(&i.store).is_err(){return false}
+            }
+            selection=fallback;
+        }
+        false
+    }
+}
+#[cfg(windows)]
+pub use windows::{Menu,boot,mark_ready};
