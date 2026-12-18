@@ -23,6 +23,7 @@ class PortOracle {
             WorldgenOracle.main(new String[]{out.resolve("worldgen").toString()});
             NamedNoiseOracle.main(new String[]{args[0],out.resolve("named-noise").toString()});
             FlatPresetOracle.main(new String[]{out.resolve("flat-presets").toString()});
+            StructureSpreadOracle.main(new String[]{args[0],out.resolve("structure-spread").toString()});
         }
         System.out.println("MC_SUITE done");
     }

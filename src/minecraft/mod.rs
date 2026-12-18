@@ -1,3 +1,5 @@
+#[allow(dead_code)]
+pub mod structure_spread;
 pub mod position_random;
 pub mod block_models;
 pub mod block_target;

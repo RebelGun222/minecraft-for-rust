@@ -200,7 +200,7 @@ const NOISE_PREFIX:&str="data/minecraft/worldgen/noise/";
 const FLAT_PREFIX:&str="data/minecraft/worldgen/flat_level_generator_preset/";
 type JsonRegistry=std::collections::BTreeMap<String,serde_json::Value>;
 
-fn jar_registry(path:&std::path::Path,prefix:&str)->anyhow::Result<JsonRegistry>{
+pub(crate) fn jar_registry(path:&std::path::Path,prefix:&str)->anyhow::Result<JsonRegistry>{
     use std::io::Read;
     let mut jar=zip::ZipArchive::new(std::fs::File::open(path)?)?;
     let paths=jar.file_names().filter_map(|s|s.strip_prefix(prefix)?.strip_suffix(".json").map(str::to_owned))
