@@ -15,12 +15,14 @@ hash=$(sha256sum -- "$MC_JAR")
 test "${hash%% *}" = 32a48281531d930e37901a7dda4bfa945f4ad92cbd3bd00308bfcc63a52809a1
 mkdir "$dir/classes"
 javac -proc:none -cp "$MC_JAR:$MC_LIBS_CP" -d "$dir/classes" \
-    tests/{Parity,CollisionOracle,TargetOracle,ModelOracle,WeightedOracle,PortOracle,SaveOracle}.java
+    tests/{Parity,CollisionOracle,TargetOracle,ModelOracle,WeightedOracle,PortOracle,SaveOracle,BiomeOracle}.java
 java --enable-native-access=ALL-UNNAMED -Dorg.lwjgl.system.allocator=system \
     -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" PortOracle "$MC_JAR" >"$dir/out" || { tail -60 "$dir/out"; exit 1; }
 export MC_SAVE_FIXTURE="$dir/save"
 java -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" SaveOracle "$MC_SAVE_FIXTURE" >"$dir/save-log" || { tail -60 "$dir/save-log"; exit 1; }
 cmp tests/fixtures/26.4.1-save-states.txt "$MC_SAVE_FIXTURE/registry.txt"
+export MC_BIOME_COLORS="$dir/colors" MC_BIOME_ZOOM="$dir/zoom"
+java -cp "$dir/classes:$MC_JAR:$MC_LIBS_CP" BiomeOracle "$MC_JAR" "$MC_BIOME_COLORS" "$MC_BIOME_ZOOM" >"$dir/biome-log" || { tail -60 "$dir/biome-log"; exit 1; }
 awk -v path="$dir" '
   /MC_SUITE [a-z_]+/{
      match($0,/MC_SUITE [a-z_]+/); part=substr($0,RSTART+9,RLENGTH-9); next

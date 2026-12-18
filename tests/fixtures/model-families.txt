@@ -162,3 +162,7 @@ black_wool
 black_concrete
 black_concrete_powder
 black_terracotta
+
+grass_block
+oak_leaves
+spruce_leaves

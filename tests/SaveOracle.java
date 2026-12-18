@@ -60,6 +60,9 @@ class SaveOracle {
         var data=new CompoundTag();
         NbtUtils.addCurrentDataVersion(data);
         data.putString("LevelName","Java мир 🌳");
+        var settings=new CompoundTag();
+        settings.putLong("seed",9001);
+        data.put("WorldGenSettings",settings);
         var spawn=LevelData.RespawnData.of(Level.OVERWORLD,new BlockPos(-1,66,33),90f,12f);
         data.put("spawn",LevelData.RespawnData.CODEC.encodeStart(NbtOps.INSTANCE,spawn).getOrThrow());
         level.put("Data",data);
@@ -79,12 +82,25 @@ class SaveOracle {
             var states=block.getStateDefinition().getPossibleStates();
             mixed.set(i&15,i>>8,(i>>4)&15,states.get(i%states.size()));
         }
+        var biomes=List.of("minecraft:plains","minecraft:badlands","minecraft:swamp","minecraft:dark_forest");
+        var idsForBiomes=new IdMapper<String>();
+        biomes.forEach(idsForBiomes::add);
+        var biomeStrategy=Strategy.createForBiomes(idsForBiomes);
+        var biomeCodec=PalettedContainer.codecRW(com.mojang.serialization.Codec.STRING,biomeStrategy,biomes.getFirst());
+        var biomeContainer=new PalettedContainer<>(biomes.getFirst(),biomeStrategy);
+        for(int x=0;x<16;x++) for(int y=0;y<16;y++) for(int z=0;z<16;z++) biomeContainer.set(x,y,z,biomes.get(x/4));
+        var noiseStrategy=Strategy.createForNoiseBiomes(idsForBiomes);
+        var noiseCodec=PalettedContainer.codecRW(com.mojang.serialization.Codec.STRING,noiseStrategy,biomes.getFirst());
+        var noise=new PalettedContainer<>(biomes.getFirst(),noiseStrategy);
+        for(int x=0;x<4;x++) for(int y=0;y<4;y++) for(int z=0;z<4;z++) noise.set(x,y,z,biomes.get(x));
         var sections=new ListTag();
         for(int y:new int[]{-5,-4,3,4,5}){
             var section=new CompoundTag();
             section.putByte("Y",(byte)y);
             if(y!=-5) section.put("block_states",codec.encodeStart(NbtOps.INSTANCE,
                 y==-4?uniform:y==3?surface:y==4?mixed:surface).getOrThrow());
+            if(y==3) section.put("noise_biomes",noiseCodec.encodeStart(NbtOps.INSTANCE,noise).getOrThrow());
+            else if(y!=-5) section.put("biomes",biomeCodec.encodeStart(NbtOps.INSTANCE,biomeContainer).getOrThrow());
             sections.add(section);
         }
         var chunk=new CompoundTag();

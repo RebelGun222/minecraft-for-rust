@@ -1,4 +1,4 @@
-use crate::{chunk::Column, minecraft::block_collision::{StateShape, state_shape}};
+use crate::{biome_color::{Biome,Colors}, chunk::Column, minecraft::block_collision::{StateShape, state_shape}};
 #[path="client_level.rs"]
 mod client_level;
 use macroquad::models::Vertex;
@@ -87,12 +87,73 @@ fn atlas(models:&BlockModels)->BlockAtlas {
     BlockAtlas{texture,layout}
 }
 
+const BLEND_RADIUS:i32=2;
+struct TintGrid {
+    origin:[i32;2],
+    zoom_seed:Option<i64>,
+    cells:HashMap<(i32,i32,i32),Vec<u32>>,
+    biomes:Vec<Option<Biome>>,
+    fallback:Option<Biome>,
+    grass_default:u32,
+}
+impl TintGrid {
+    fn new(db:&Colors,snapshot:Option<&mut crate::java_save::Snapshot>)->Self {
+        let fallback=db.biome("minecraft:plains");
+        let grass_default=db.grass_default;
+        let mut cells=HashMap::new();
+        let Some(map)=snapshot else {return Self{origin:[0,0],zoom_seed:None,cells,biomes:Vec::new(),fallback,grass_default}};
+        for c in &mut map.columns {
+            for (section,slab) in c.sections.iter_mut().enumerate(){
+                if !slab.biomes.is_empty(){
+                    cells.insert((c.x,section as i32-4,c.z),std::mem::take(&mut slab.biomes));
+                }
+            }
+        }
+        let biomes=map.biome_names.iter().map(|name|db.biome(name)).collect();
+        Self{origin:map.origin,zoom_seed:map.zoom_seed,cells,biomes,fallback,grass_default}
+    }
+    fn biome(&self,[x,y,z]:[i32;3])->Option<Biome>{
+        if self.cells.is_empty(){return self.fallback}
+        let y=y.clamp(-64,319);
+        if let Some(b)=self.cells.get(&(x>>4,y>>4,z>>4)).filter(|b|b.len()==4096){
+            return self.biomes[b[(((y&15)*16+(z&15))*16+(x&15)) as usize] as usize].or(self.fallback)
+        }
+        // 26.4.1 normally stores a block-resolution biome. Quart noise is
+        // only a fallback for sections without that table.
+        let p=[x,y,z];
+        let q=self.zoom_seed.map_or_else(||p.map(|v|v.div_euclid(4)),|seed|crate::biome_color::quart(seed,p));
+        let [x,y,z]=[q[0],q[1].clamp(-16,79),q[2]];
+        if let Some(b)=self.cells.get(&(x>>2,y>>2,z>>2)).filter(|b|b.len()==64){
+            return self.biomes[b[(((y&3)*4+(z&3))*4+(x&3)) as usize] as usize].or(self.fallback)
+        }
+        self.fallback
+    }
+    fn sample(&self,pos:IVec3,foliage:bool)->u32{
+        let [x,y,z]=[self.origin[0]+pos.x,pos.y-64,self.origin[1]+pos.z];
+        let fallback=if foliage {0x48b518}else{self.grass_default};
+        let resolve=|x,z|self.biome([x,y,z]).map_or(fallback,|b|if foliage {b.foliage()}else{b.grass(x,z)});
+        if self.cells.is_empty(){return resolve(x,z)}
+        let mut sum=[0_u32;3];
+        for dz in -BLEND_RADIUS..=BLEND_RADIUS {for dx in -BLEND_RADIUS..=BLEND_RADIUS {
+            let tint=resolve(x+dx,z+dz);
+            for (total,shift) in sum.iter_mut().zip([16,8,0]) {*total+=(tint>>shift)&255;}
+        }}
+        let n=((2*BLEND_RADIUS+1)*(2*BLEND_RADIUS+1)) as u32;
+        ((sum[0]/n)<<16)|((sum[1]/n)<<8)|(sum[2]/n)
+    }
+}
+fn lit(tint:u32,shade:f32)->Color{
+    let c=|shift:u32|((tint>>shift)&255) as f32*shade/255.;
+    Color::new(c(16),c(8),c(0),1.)
+}
+
 struct World {
     cells: Vec<u8>,
     collision_overrides: HashMap<usize, &'static StateShape>,
     models: Arc<BlockModels>,
     model_cells: HashMap<usize, (u32, usize)>,
     height: i32,
+    tint:Option<Arc<TintGrid>>,
 }
 fn index(p: IVec3) -> Option<usize> {
     if (0..N).contains(&p.x) && (0..N).contains(&p.z) && (0..H).contains(&p.y) {
@@ -120,9 +181,22 @@ impl World {
             models,
             model_cells: HashMap::new(),
             height: 0,
+            tint:None,
         }
     }
-    fn reset_with_models(&self) -> Self { Self::with_models(self.models.clone()) }
+    fn reset_with_models(&self) -> Self {
+        let mut w=Self::with_models(self.models.clone());
+        w.tint=self.tint.clone();
+        w
+    }
+    fn tint_for(&self,state:u32,pos:IVec3)->u32 {
+        match state {
+            8..=9=>self.tint.as_ref().map_or(0xffffff,|t|t.sample(pos,false)),
+            267..=294=>self.tint.as_ref().map_or(0xffffff,|t|t.sample(pos,true)),
+            295..=322=>0x619961,
+            _=>0xffffff,
+        }
+    }
     fn get(&self, p: IVec3) -> u8 {
         index(p).map_or(0, |i| self.cells[i])
     }
@@ -143,7 +217,14 @@ impl World {
     fn flat(&mut self, edits:&crate::offline::Edits) {
         for y in 0..crate::offline::FLAT_TILES.len() {
             for z in 0..N {
-                for x in 0..N {self.set(ivec3(x,y as i32,z),crate::offline::FLAT_TILES[y]);}
+                for x in 0..N {
+                    let p=ivec3(x,y as i32,z);
+                    let tile=crate::offline::FLAT_TILES[y];
+                    self.set(p,tile);
+                    if tile==1 && let Some(v)=self.models.variant_at(9,[p.x,p.y-64,p.z]){
+                        self.model_cells.insert(index(p).unwrap(),(9,v));
+                    }
+                }
             }
         }
         for (&p,&tile) in edits {self.set(IVec3::from_array(p),tile);}
@@ -289,6 +370,7 @@ impl World {
                     8 | 9 => 1,
                     10..=13 => 2,
                     14 => 9,
+                    267..=322=>5,
                     _ => 3,
                 }, |shape| shape.tile);
                 self.set(p, tile);
@@ -363,14 +445,16 @@ impl World {
         let (state,variant) = *self.model_cells.get(&index(pos)?)?;
         let quads = &self.models.quads[&state][variant].quads;
         let mut vertices = Vec::with_capacity(quads.len()*4);
+        let mut tint=None;
         for q in quads {
             if q.cull.is_some_and(|d|self.fully_occludes(pos+IVec3::from_array(NORMAL[d]))) {continue;}
             let light = [0.48,1.,0.7,0.7,0.84,0.84][q.face];
+            let rgb=if q.tint==Some(0) {*tint.get_or_insert_with(||self.tint_for(state,pos))}else{0xffffff};
             for i in 0..4 {
                 let [u,v] = q.uv[i].map(|n| n.clamp(0.,1.));
                 vertices.push(Vertex::new2(pos.as_vec3()+Vec3::from_array(q.points[i]),
                     layout.uv(q.tile,u,v),
-                    Color::new(light,light,light,1.)));
+                    lit(rgb,light)));
             }
         }
         Some(vertices)
@@ -439,13 +523,18 @@ impl World {
                             0.7
                         };
                         let id = m.vertices.len() as u16;
+                        let rgb=match (b,n.y){
+                            (1,1)=>self.tint_for(9,p),
+                            (5,_)=>self.tint_for(294,p),
+                            _=>0xffffff,
+                        };
                         for (a, d) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
                             let pt = center + u * (a - 0.5) + v * (d - 0.5);
                             let shade = light * (if n.y == 0 && d == 0. { 0.84 } else { 1. });
                             m.vertices.push(Vertex::new2(
                                 pt,
                                 t.layout.uv(tile as usize,a,1.-d),
-                                Color::new(shade, shade, shade, 1.),
+                                lit(rgb,shade),
                             ));
                         }
                         m.indices.extend([id, id + 1, id + 2, id, id + 2, id + 3]);
@@ -466,8 +555,38 @@ impl World {
         list
     }
 }
+fn native_window_config(title:&str)->Conf {
+    Conf{
+        window_title:title.into(),window_width:1280,window_height:720,
+        platform:macroquad::miniquad::conf::Platform{swap_interval:Some(0),..Default::default()},
+        ..Default::default()
+    }
+}
+struct FrameRate { window_start:f64,count:u32,measured:Option<u32> }
+impl FrameRate {
+    fn new(now:f64)->Self {Self{window_start:now,count:0,measured:None}}
+    fn presented(&mut self,now:f64) {
+        self.count+=1;
+        let elapsed=now-self.window_start;
+        if elapsed>=1. {
+            self.measured=Some((f64::from(self.count)/elapsed).round() as u32);
+            self.count=0;
+            self.window_start=now;
+        }
+    }
+}
+#[test]
+fn actual_rate_counts_frames_above_and_below_refresh() {
+    assert_eq!(native_window_config("test").platform.swap_interval,Some(0));
+    let mut fps=FrameRate::new(0.);
+    for n in 1..=144 {fps.presented(f64::from(n)/144.);}
+    assert_eq!(fps.measured,Some(144));
+    for n in 1..=17 {fps.presented(1.+f64::from(n)/17.);}
+    assert_eq!(fps.measured,Some(17));
+}
+
 pub fn title_screen() {
-    macroquad::Window::from_config(Conf{window_title:"Minecraft Rust".into(),window_width:1280,window_height:720,..Default::default()},crate::title::run());
+    macroquad::Window::from_config(native_window_config("Minecraft Rust"),crate::title::run());
 }
 pub async fn play_flat(save:(PathBuf,crate::offline::Edits)) {run(vec![],false,None,Some(save),None).await;}
 pub async fn play_live(link:crate::session::live::Link) {run(vec![],false,Some(client_level::Level::new(link)),None,None).await;}
@@ -476,17 +595,12 @@ pub fn launch(cols:Vec<Column>,capture:bool){window(cols,capture,None)}
 pub fn live(link:crate::session::live::Link){window(vec![],false,Some(client_level::Level::new(link)))}
 fn window(cols: Vec<Column>, capture: bool,level:Option<client_level::Level>) {
     macroquad::Window::from_config(
-        Conf {
-            window_title: "Minecraft for Rust 0.4 • 26.4.1".into(),
-            window_width: 1280,
-            window_height: 720,
-            ..Default::default()
-        },
+        native_window_config("Minecraft for Rust 0.4 • 26.4.1"),
         run(cols, capture,level,None,None),
     );
 }
 async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Level>,
-    mut flat:Option<(PathBuf,crate::offline::Edits)>, java:Option<crate::java_save::Snapshot>) {
+    mut flat:Option<(PathBuf,crate::offline::Edits)>, mut java:Option<crate::java_save::Snapshot>) {
     let local = cols.is_empty() && level.is_none() && java.is_none();
     let models = jar_path().map(|p| BlockModels::from_jar(&p)).and_then(|result|match result {
         Ok(models) => Some(models),
@@ -494,6 +608,9 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
     }).unwrap_or_default();
     if !models.quads.is_empty() {println!("Loaded {} block model states",models.quads.len());}
     let mut w = World::with_models(Arc::new(models));
+    if let Some(db)=jar_path().and_then(|path|Colors::load(&path).ok()) {
+        w.tint=Some(Arc::new(TintGrid::new(&db,java.as_mut())));
+    }
     let mut loaded=[[false;8];8];
     if let Some(snapshot)=&java{
         for c in &snapshot.columns {
@@ -541,6 +658,8 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
     set_cursor_grab(true);
     show_mouse(false);
     let mut frame = 0;
+    let timer=std::time::Instant::now();
+    let mut fps=FrameRate::new(0.);
     loop {
         let dt = get_frame_time().min(0.045);
         let was_typing=level.as_ref().is_some_and(|l|l.chat.is_some());
@@ -680,21 +799,12 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
         }
         set_default_camera();
         let dark = Color::from_rgba(13, 25, 34, 205);
-        draw_rectangle(18., 18., 288., 36., dark);
+        let label=if level.is_some(){"LIVE"}else if java.is_some(){"JAVA / READ-ONLY"}else if flat.is_some(){"LOCAL FLAT"}else if local{"LOCAL"}else{"SNAPSHOT"};
+        let fps_value=fps.measured.map_or_else(||"--".to_owned(),|n|n.to_string());
+        let hud=format!("{label}  /  {}  /  {fps_value} FPS",if fly{"FLY"}else{"WALK"});
+        draw_rectangle(18.,18.,measure_text(&hud,None,21,1.).width+24.,36.,dark);
         if let Some(l)=&level{l.hud(slot);}
-        let label = if level.is_some(){"LIVE"}else if java.is_some() {"JAVA / READ-ONLY"}else if flat.is_some() {"LOCAL FLAT"}else if local { "LOCAL" } else { "SNAPSHOT" };
-        draw_text(
-            &format!(
-                "{}  /  {}  /  {} FPS",
-                label,
-                if fly { "FLY" } else { "WALK" },
-                get_fps()
-            ),
-            30.,
-            42.,
-            21.,
-            WHITE,
-        );
+        draw_text(&hud,30.,42.,21.,WHITE);
         draw_rectangle(sw / 2. - 8., sh / 2. - 1., 16., 2., WHITE);
         draw_rectangle(sw / 2. - 1., sh / 2. - 8., 2., 16., WHITE);
         if local {
@@ -745,6 +855,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
         }
         frame += 1;
         next_frame().await;
+        fps.presented(timer.elapsed().as_secs_f64());
     }
 }
 
@@ -996,4 +1107,33 @@ fn flat_preview_loads_local_layers_and_keeps_saved_placement(){
     assert_eq!(hit.pos,ivec3(64,4,64));
     assert_eq!(hit.face,1);
     assert!(w.hits(vec3(64.5,6.1,64.5)));
+}
+
+#[test]
+#[ignore = "requires Java save and original model/biome assets"]
+fn tinted_grass_uses_saved_biomes_and_original_quad_flags(){
+    let dir=PathBuf::from(std::env::var_os("MC_SAVE_FIXTURE").unwrap());
+    let jar=jar_path().unwrap();
+    let mut snapshot=crate::java_save::open(&dir).unwrap();
+    let db=Colors::load(&jar).unwrap();
+    let grid=Arc::new(TintGrid::new(&db,Some(&mut snapshot)));
+    let mut w=World::with_models(Arc::new(BlockModels::from_jar(&jar).unwrap()));
+    w.tint=Some(grid.clone());
+    let c=&snapshot.columns[0];
+    let x=c.x*16-snapshot.origin[0];
+    let z=c.z*16-snapshot.origin[1];
+    w.load_at(c,x,z);
+    let quads=&w.models.quads[&9][0].quads;
+    assert_eq!(quads.iter().filter(|q|q.tint==Some(0)).count(),5);
+    assert_eq!(quads.iter().filter(|q|q.tint.is_none()).count(),5);
+    let mut seen=std::collections::BTreeSet::new();
+    for dx in [0,3,6,9,12,15]{
+        let p=ivec3(x+dx,144,z+8);
+        let vertices=w.model_vertices(p,AtlasLayout::new(w.models.textures.len())).unwrap();
+        let top=vertices.chunks_exact(4).find(|v|v.iter().all(|v|v.position.y==145.)).unwrap();
+        let color:[u8;4]=lit(grid.sample(p,false),1.).into();
+        assert_eq!(top[0].color,color);
+        seen.insert(color);
+    }
+    assert!(seen.len()>=4,"world grass should vary with original biome colors");
 }

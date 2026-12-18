@@ -5,6 +5,7 @@ use sha2::{Digest,Sha256};
 pub struct Quad {
     pub face: usize,
     pub tile: usize,
+    pub tint: Option<u8>,
     pub cull: Option<usize>,
     pub points: [[f32; 3]; 4],
     pub uv: [[f32; 2]; 4],
@@ -179,7 +180,8 @@ fn bake(jar: &mut Jar, variant: &Json, atlas: &mut Vec<String>) -> anyhow::Resul
                 let dot=|axis:[f32;3]| 0.5+(0..3).map(|j|p[j]*axis[j]).sum::<f32>();
                 [dot(du),dot(dv)]
             });
-            quads.push(Quad {face:into,tile,cull,points,uv});
+            let tint=f["tintindex"].as_u64().map(u8::try_from).transpose()?;
+            quads.push(Quad {face:into,tile,cull,points,uv,tint});
         }
     }
     Ok(quads)

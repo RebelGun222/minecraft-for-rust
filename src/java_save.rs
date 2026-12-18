@@ -7,7 +7,7 @@ use crate::{chunk::{Column,Section}, wire::{array,byte,take}};
 const VERSION:i32=5141;
 const LIMIT:usize=8*1024*1024;
 type Fields=HashMap<String,Tag>;
-enum Tag { Ignore, Int(i32), Float(f32), Str(String), List(Vec<Tag>), Compound(Fields), Ints(Vec<i32>), Longs(Vec<u64>) }
+enum Tag { Ignore, Int(i32), Long(i64), Float(f32), Str(String), List(Vec<Tag>), Compound(Fields), Ints(Vec<i32>), Longs(Vec<u64>) }
 
 fn string(input:&mut &[u8])->Result<String>{
     let n=u16::from_be_bytes(array(input)?) as usize;
@@ -46,7 +46,8 @@ fn parse(input:&mut &[u8],id:u8,depth:usize,budget:&mut usize)->Result<Tag>{
         2=>Tag::Int(i32::from(i16::from_be_bytes(array(input)?))),
         3=>Tag::Int(i32::from_be_bytes(array(input)?)),
         5=>Tag::Float(f32::from_be_bytes(array(input)?)),
-        4|6=>{take(input,8)?;Tag::Ignore}
+        4=>Tag::Long(i64::from_be_bytes(array(input)?)),
+        6=>{take(input,8)?;Tag::Ignore}
         7=>{let n=len(input,1)?;take(input,n)?;Tag::Ignore}
         8=>Tag::Str(string(input)?),
         9=>{
@@ -156,7 +157,26 @@ fn blocks(fields:&Fields)->Result<Vec<u32>>{
     crate::minecraft::simple_bit_storage::unpack(words,bits,4096).into_iter()
         .map(|n|ids.get(n as usize).copied().context("Palette index outside block palette")).collect()
 }
-fn read_column<R:Read+Seek>(f:&mut R,x:i32,z:i32)->Result<Option<Column>>{
+fn biome_cells(fields:&Fields,names:&mut HashMap<String,u32>,size:usize)->Result<Vec<u32>>{
+    let Some(Tag::List(entries))=fields.get("palette") else{bail!("Missing biome palette")};
+    ensure!((1..=size).contains(&entries.len()),"Biome palette size");
+    let mut ids=Vec::new();
+    for b in entries{
+        let Tag::Str(name)=b else{bail!("Invalid biome identifier")};
+        let next=names.len() as u32+1;
+        ids.push(*names.entry(name.clone()).or_insert(next));
+    }
+    if ids.len()==1 {
+        ensure!(!fields.contains_key("data"),"Unexpected data in single-entry biome palette");
+        return Ok(vec![ids[0];size]);
+    }
+    let Some(Tag::Longs(words))=fields.get("data") else{bail!("Missing packed biomes")};
+    let bits=(usize::BITS-(ids.len()-1).leading_zeros()) as usize;
+    ensure!(words.len()==size.div_ceil(64/bits),"Incorrect packed biome length");
+    crate::minecraft::simple_bit_storage::unpack(words,bits,size).into_iter()
+        .map(|n|ids.get(n as usize).copied().context("Biome index outside palette")).collect()
+}
+fn read_column<R:Read+Seek>(f:&mut R,x:i32,z:i32,names:&mut HashMap<String,u32>)->Result<Option<Column>>{
     let entry=(x.rem_euclid(32)+z.rem_euclid(32)*32) as u64*4;
     f.seek(SeekFrom::Start(entry))?;
     let mut raw=[0;4]; f.read_exact(&mut raw)?;
@@ -201,6 +221,11 @@ fn read_column<R:Read+Seek>(f:&mut R,x:i32,z:i32)->Result<Option<Column>>{
             sections[i].blocks=cells;
             sections[i].non_air=n;
         }
+        if row.contains_key("biomes"){
+            sections[i].biomes=biome_cells(compound(row,"biomes")?,names,4096)?;
+        } else if row.contains_key("noise_biomes"){
+            sections[i].biomes=biome_cells(compound(row,"noise_biomes")?,names,64)?;
+        }
     }
     Ok(Some(Column{x,z,sections}))
 }
@@ -210,9 +235,11 @@ pub struct Snapshot {
     pub spawn:[i32;3],
     pub angle:[f32;2],
     pub origin:[i32;2],
+    pub zoom_seed:Option<i64>,
+    pub biome_names:Vec<String>,
     pub columns:Vec<Column>,
 }
-fn metadata(dir:&Path)->Result<(String,[i32;3],[f32;2])>{
+fn metadata(dir:&Path)->Result<(String,[i32;3],[f32;2],Option<i64>)>{
     let raw=bounded(GzDecoder::new(File::open(dir.join("level.dat"))?))?;
     let fields=root(&raw)?;
     let data=compound(&fields,"Data")?;
@@ -225,10 +252,12 @@ fn metadata(dir:&Path)->Result<(String,[i32;3],[f32;2])>{
     ensure!((-30_000_000..=30_000_000).contains(&p[0])&&(-30_000_000..=30_000_000).contains(&p[2])
         &&(-64..320).contains(&p[1]),"Spawn outside world bounds");
     let angle=["yaw","pitch"].map(|k|match s.get(k){Some(Tag::Float(v)) if v.is_finite()=>*v,_=>0.});
-    Ok((name,p,angle))
+    let seed=compound(data,"WorldGenSettings").ok().and_then(|f|match f.get("seed"){Some(Tag::Long(seed))=>Some(*seed),_=>None});
+    Ok((name,p,angle,seed))
 }
 pub fn open(dir:&Path)->Result<Snapshot>{
-    let (name,spawn,angle)=metadata(dir)?;
+    let (name,spawn,angle,seed)=metadata(dir)?;
+    let mut names=HashMap::new();
     let region=dir.join("dimensions/minecraft/overworld/region");
     let mut files=HashMap::<(i32,i32),Option<File>>::new();
     let (cx,cz)=(spawn[0].div_euclid(16),spawn[2].div_euclid(16));
@@ -245,12 +274,14 @@ pub fn open(dir:&Path)->Result<Snapshot>{
             }
         };
         if let Some(f)=f {
-            let got=read_column(f,x,z).with_context(||format!("Chunk {x}, {z}"))?;
+            let got=read_column(f,x,z,&mut names).with_context(||format!("Chunk {x}, {z}"))?;
             if let Some(c)=got {columns.push(c);}
         }
     }}
     ensure!(columns.iter().any(|c|c.x==cx&&c.z==cz),"No complete chunk at Java spawn");
-    Ok(Snapshot{name,spawn,angle,origin:[base.0*16,base.1*16],columns})
+    let mut biome_names=vec![String::new();names.len()+1];
+    for (name,id) in names {biome_names[id as usize]=name;}
+    Ok(Snapshot{name,spawn,angle,origin:[base.0*16,base.1*16],zoom_seed:seed.map(crate::biome_color::zoom_seed),biome_names,columns})
 }
 pub fn discover()->Vec<(String,PathBuf)>{
     let root=std::env::var_os("MC_JAVA_SAVES").map(PathBuf::from).or_else(||
@@ -259,7 +290,7 @@ pub fn discover()->Vec<(String,PathBuf)>{
     let Some(entries)=root.and_then(|p|std::fs::read_dir(p).ok()) else{return Vec::new()};
     let mut worlds=entries.flatten().take(512).filter_map(|entry|{
         let path=entry.path();
-        metadata(&path).ok().map(|(name,_,_)|(name,path))
+        metadata(&path).ok().map(|(name,_,_,_)|(name,path))
     }).collect::<Vec<_>>();
     worlds.sort();
     worlds
@@ -273,6 +304,7 @@ fn original_java_region() {
     assert_eq!(map.name, "Java мир 🌳");
     assert_eq!(map.spawn, [-1, 66, 33]);
     assert_eq!(map.angle, [90., 12.]);
+    assert_eq!(map.zoom_seed,Some(crate::biome_color::zoom_seed(9001)));
     let column = map.columns.iter().find(|c| (c.x,c.z)==(-1,2)).unwrap();
     assert_eq!(column.sections[0].blocks, vec![1;4096]);
     assert!(column.sections[1].blocks.is_empty());
@@ -281,6 +313,10 @@ fn original_java_region() {
     assert_eq!(column.sections[8].blocks, ids);
     assert_eq!(&column.sections[9].blocks[..4], &[9, 10, 10, 9]);
     assert!(column.sections[9].blocks[256..].iter().all(|&id|id==0));
+    let samples=column.sections[9].biomes.iter().map(|&id|map.biome_names[id as usize].as_str()).collect::<Vec<_>>();
+    assert_eq!(samples.len(),4096);
+    assert_eq!(column.sections[7].biomes.len(),64);
+    assert_eq!([samples[0],samples[4],samples[8],samples[12]],["minecraft:plains","minecraft:badlands","minecraft:swamp","minecraft:dark_forest"]);
 }
 
 #[test]
@@ -310,5 +346,5 @@ fn all_original_registry_states_and_defaults() {
 fn rejects_truncated_region_without_reads_past_end() {
     let mut data=vec![0;8192];
     data[..4].copy_from_slice(&0x201u32.to_be_bytes());
-    assert!(read_column(&mut std::io::Cursor::new(data),0,0).is_err());
+    assert!(read_column(&mut std::io::Cursor::new(data),0,0,&mut HashMap::new()).is_err());
 }
