@@ -1,40 +1,57 @@
-# Minecraft for Rust
+# Minecraft for Rust · 0.2.0
 
-Experimental Minecraft **Java Edition 26.4.1** network tooling in **Rust Edition 2024** (protocol **779**).
+Консольный клиент для проверки входа в Minecraft Java Edition 26.4.1 (протокол 779). Цель этой версии — получить и разобрать первый чанк с сервера. После получения отдельного чанка или завершения первой непустой группы чанков клиент отключается. Графики, управления и полноценной игры пока нет.
 
-**Current scope: server-list status + ping only. This is not a playable Minecraft client.** No world loading, rendering, authentication, multiplayer login, or TLauncher integration has been implemented yet.
+## Windows x64
 
-## Build and test
+1. Открой [GitHub Actions](https://github.com/RebelGun222/minecraft-for-rust/actions/workflows/build.yml) и выбери успешную сборку нужного коммита.
+2. Скачай архив **minecraft-rust-windows-x64**, распакуй и запусти **minecraft-rust.exe**. Для скачивания через Actions может потребоваться вход на GitHub.
+3. Выбери режим и введи адрес и порт своего сервера. Если друг открыл мир для сети, укажи его адрес в локальной сети и порт, который игра показала при открытии мира. На компьютере друга Rust не нужен.
 
-Install Rust using [rustup](https://rustup.rs/). Then run:
+Первый режим показывает статус и задержку. Для второго нужен тестовый сервер, который сам разрешает вход по нику. Если сервер требует авторизацию, выбирай третий режим. Клиент не меняет настройки сервера. Даже тестовый вход может создать запись игрока на сервере.
 
-```sh
-cargo test
-cargo build --release
-```
+## Командная строка
 
-GitHub Actions runs tests on Linux and Windows, then uploads `minecraft-rust.exe` as an artifact when the Windows job succeeds.
+~~~powershell
+.\minecraft-rust.exe status localhost 25565
+.\minecraft-rust.exe ping localhost 25565
+.\minecraft-rust.exe join 127.0.0.1 25565 Steve
+.\minecraft-rust.exe online localhost 25565 YOUR_PUBLIC_APP_CLIENT_ID
+~~~
 
-## Usage
+В последней команде замени YOUR_PUBLIC_APP_CLIENT_ID на публичный Client ID приложения Microsoft с разрешённым входом по коду устройства и доступом к сервисам Minecraft. Своего зарегистрированного приложения в этой сборке нет. Вводи код только на странице Microsoft, которую открыл для своего запроса. Для получения профиля нужна учётная запись с Java Edition. Не подставляй пароль, токен или секрет приложения. Токены используются в памяти процесса, не записываются в файлы и не отправляются игровому серверу. Реальный вход в Microsoft в CI не выполняется.
 
-```sh
-cargo run -- status localhost 25565
-cargo run -- ping localhost 25565
-```
+Адрес и порт указываются отдельно. Поиск SRV, прокси и автоматические переходы на другой сервер не поддерживаются. Для обычного сервера порт по умолчанию в меню — 25565.
 
-`status` prints the Java server status JSON. `ping` additionally measures the Minecraft status ping/pong round trip. SRV discovery is not supported; use the actual host and port. The client uses connection/read/write timeouts and rejects oversized packets.
+## Как читать результат
 
-## TLauncher
+| Строка | Что проверено |
+| --- | --- |
+| Status ping RTT | Ответ на запрос статуса и время обмена Ping/Pong |
+| Login OK | Получен профиль и подтверждены параметры подключения |
+| Configuration OK | Завершено согласование конфигурации, подсчитаны пакеты реестров |
+| Play / entity | Получен идентификатор игрока |
+| Chunk (x, z) | Разобраны секции, состояния блоков, биомы и структура световых данных |
 
-TLauncher starts a Java entry point and **cannot directly execute this Rust binary as a Minecraft version**. A separate experimental Java bootstrap/profile may be developed later, after the native client supports a real game session. Do not modify the original TLauncher version or pass session tokens on the command line. This project neither contains nor redistributes the TLauncher executable, Minecraft JAR, Mojang assets, or user credentials.
+Код выхода 0 для join и online означает, что прочитан чанк. Диагностика ошибок показывает этап. В режиме status или ping ответ сервера не доказывает возможность войти в мир.
 
-## Milestones
+## Что реализовано
 
-- [x] Packet framing and VarInt basics; status/pong decoding with unit tests
-- [ ] Login/configuration state machine, authentication and encryption
-- [ ] Resource loading, chunk parsing and rendering
-- [ ] Game input, physics and world interactions
-- [ ] Standalone client interoperability tests with vanilla server
-- [ ] Optional TLauncher-compatible bootstrap integration
+* Login Start, ответы на необязательные запросы, проверка профиля, Microsoft Device Code, Xbox Live, XSTS, Minecraft Services и запрос присоединения к сессии.
+* Обмен X25519, HKDF-SHA256, HMAC и два потока AES-128-CFB8. Параметры шифрования и zlib меняются на границе пакетов после подтверждения Apply Options или Login Finished.
+* Параметры клиента, пустой список кешированных пакетов данных, Keep Alive, Pong, подтверждение телепорта и группы чанков. Ресурспаки отклоняются. При запросе принятия правил соединение останавливается.
+* Разбор палитр блоков и биомов, пропуск ограниченного по глубине NBT блок-сущностей, проверка структуры массивов освещения. Данные не сохраняются после завершения. Содержимое реестров, теги и большинство игровых событий не интерпретируются.
 
-The matching protocol version is necessary but **not sufficient** for multiplayer compatibility. Implementing a complete game client is a major project.
+TLauncher.exe не нужен для запуска этой утилиты. Она не устанавливает профиль TLauncher и не читает его данные. Подключение из лаунчера, отображение мира и совместная игра остаются отдельными этапами.
+
+## Сборка и тестирование
+
+Rust stable с Edition 2024. В Windows с MSVC Build Tools можно запустить build.bat. Команды для терминала приведены ниже.
+
+~~~sh
+cargo test --locked --all-targets
+cargo build --locked --release
+bash tests/java-peer.sh
+~~~
+
+Последний тест предназначен для Linux с JDK 25. Он запускает собранный клиент на 127.0.0.1 и проверяет два сценария со сжатием, без шифрования и с ним. Java-сторона вызывает классы обмена ключами из оригинального клиента 26.4.1. Для остальных пакетов используется тестовый сценарий и искусственный чанк. Тест не запускает полноценный сервер и не обращается к учётным записям. Скрипт временно загружает проверяемый по SHA-256 JAR и две библиотеки из источников, указанных в манифесте игры. Можно задать MC_JAR с путём к локальному 26.4.1.jar. Файлы игры в репозиторий и архив Windows не входят.

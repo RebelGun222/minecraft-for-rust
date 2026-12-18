@@ -17,20 +17,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked --all-targets
+      - run: cargo fmt --all -- --check
+        if: runner.os == 'Linux'
+      - run: cargo test --release --locked --all-targets
       - run: cargo build --locked --release
-      - name: Export dependency resolution and formatted sources
-        if: runner.os == 'Linux'
-        run: cargo fmt
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: rust-sources
-          path: |
-            src/*.rs
-            tests/*.rs
-            Cargo.lock
-            Cargo.toml
       - uses: actions/setup-java@v5
         if: runner.os == 'Linux'
         with:

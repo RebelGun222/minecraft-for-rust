@@ -6,7 +6,11 @@ use sha2::Sha256;
 use x25519_dalek::{EphemeralSecret, PublicKey};
 
 const X25519_SPKI: &[u8] = &[48, 42, 48, 5, 6, 3, 43, 101, 110, 3, 33, 0];
-const SALT: [u64; 3] = [3195254534265565831, 8302438179253405948, 6794457759077931664];
+const SALT: [u64; 3] = [
+    3195254534265565831,
+    8302438179253405948,
+    6794457759077931664,
+];
 
 pub struct Exchange {
     pub ciphers: Ciphers,
@@ -17,7 +21,9 @@ pub struct Exchange {
 fn hmac(key: [u8; 32], fields: &[&[u8]]) -> [u8; 32] {
     let mut mac = Hmac::<Sha256>::new_from_slice(&key).unwrap();
     for (i, part) in fields.iter().enumerate() {
-        if i != 0 { mac.update(b"+"); }
+        if i != 0 {
+            mac.update(b"+");
+        }
         mac.update(part);
     }
     mac.finalize().into_bytes().into()
@@ -41,7 +47,8 @@ fn iv_pair(signature: &[u8]) -> [u8; 32] {
 
 fn derive<const N: usize>(hk: &Hkdf<Sha256>, label: String) -> [u8; N] {
     let mut out = [0; N];
-    hk.expand(label.as_bytes(), &mut out).expect("fixed HKDF output size");
+    hk.expand(label.as_bytes(), &mut out)
+        .expect("fixed HKDF output size");
     out
 }
 
@@ -51,7 +58,9 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
     ensure!(server.encode_utf16().count() <= 20, "invalid server id");
     ensure!(count(&mut packet, 44)? == 44, "X25519 public key length");
     let der = take(&mut packet, 44)?;
-    let raw = der.strip_prefix(X25519_SPKI).ok_or_else(|| crate::invalid("expected X25519 SPKI"))?;
+    let raw = der
+        .strip_prefix(X25519_SPKI)
+        .ok_or_else(|| crate::invalid("expected X25519 SPKI"))?;
     let peer = PublicKey::from(<[u8; 32]>::try_from(raw)?);
     let auth = byte(&mut packet)?;
     ensure!(auth <= 1 && packet.is_empty(), "bad key request");
@@ -61,16 +70,29 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
     let shared = secret.diffie_hellman(&peer);
     ensure!(shared.was_contributory(), "invalid peer key");
     let mut hk_salt = salt.to_vec();
-    for word in SALT { hk_salt.extend(word.to_be_bytes()); }
+    for word in SALT {
+        hk_salt.extend(word.to_be_bytes());
+    }
     let hk = Hkdf::<Sha256>::new(Some(&hk_salt), shared.as_bytes());
     let params = format!("a={server};b={name}");
     let streams = format!("{params};protocol={PROTOCOL_VERSION}");
-    let signature = hmac(derive(&hk, format!("verify;{params}")), &[
-        &PROTOCOL_VERSION.to_be_bytes(), salt, &[if auth == 1 {1} else {2}],
-        server.as_bytes(), der, name.as_bytes(), &client,
-    ]);
+    let signature = hmac(
+        derive(&hk, format!("verify;{params}")),
+        &[
+            &PROTOCOL_VERSION.to_be_bytes(),
+            salt,
+            &[if auth == 1 { 1 } else { 2 }],
+            server.as_bytes(),
+            der,
+            name.as_bytes(),
+            &client,
+        ],
+    );
     let join_digest = (auth == 1).then(|| {
-        let hash = hmac(derive(&hk, format!("authenticate;{params}")), &[der, &client]);
+        let hash = hmac(
+            derive(&hk, format!("authenticate;{params}")),
+            &[der, &client],
+        );
         data_encoding::BASE32HEX_NOPAD.encode(&hash[..25])
     });
     let ciphers = Ciphers::new(
@@ -81,7 +103,11 @@ pub fn exchange(mut packet: &[u8], name: &str) -> Result<Exchange> {
     let mut reply = vec![44];
     reply.extend(client);
     reply.extend(signature);
-    Ok(Exchange { ciphers, reply, join_digest })
+    Ok(Exchange {
+        ciphers,
+        reply,
+        join_digest,
+    })
 }
 
 #[test]

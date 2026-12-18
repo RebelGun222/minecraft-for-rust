@@ -71,8 +71,8 @@ public class Peer {
     byte[] recv() throws IOException {
         int n = var(in);
         check(n > 0 && n < 4096);
-        byte[] data = in.readNBytes(n);
-        check(data.length == n);
+        byte[] data = new byte[n];
+        in.readFully(data);
         if (!compressed) return data;
         var body = new DataInputStream(new ByteArrayInputStream(data));
         int size = var(body);
@@ -147,9 +147,11 @@ public class Peer {
                 expect(3);
                 send(51, 0,0,0,42, 0,1,"minecraft:overworld",10,4,4,0,1,0,
                      0,"minecraft:overworld",0,0,0,0,0,63,0,0);
-                send(74, v(300), new byte[60]);
-                expect(0, v(300));
-                expect(31, new byte[33]);
+                long x = Double.doubleToLongBits(24.25);
+                send(74, v(300), x, new byte[52]);
+                expect(0, v(300), x, new byte[24]);
+                send(74, v(301), x, new byte[51], 1);
+                expect(0, v(301), Double.doubleToLongBits(48.5), new byte[24]);
                 send(46, SALT);
                 expect(28, SALT);
                 send(13);

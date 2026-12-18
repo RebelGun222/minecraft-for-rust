@@ -11,7 +11,9 @@ fn local(command: &str, peer: impl FnOnce(&mut TcpStream) + Send + 'static) -> O
     let join = command == "join";
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        socket.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
         let mut handshake = [0; 17];
         socket.read_exact(&mut handshake).unwrap();
         assert_eq!(&handshake[0..5], &[16, 0, 0x8b, 6, 9]);
@@ -22,7 +24,9 @@ fn local(command: &str, peer: impl FnOnce(&mut TcpStream) + Send + 'static) -> O
     });
     let mut cli = Command::new(env!("CARGO_BIN_EXE_minecraft-rust"));
     cli.args([command, "127.0.0.1", &port.to_string()]);
-    if command == "join" { cli.arg("Steve"); }
+    if command == "join" {
+        cli.arg("Steve");
+    }
     let out = cli.output().unwrap();
     server.join().unwrap();
     out

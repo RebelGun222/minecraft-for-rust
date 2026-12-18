@@ -1,4 +1,6 @@
-use crate::{auth::Player, chunk, crypto, read_string, read_varint, wire::*, write_string, write_varint};
+use crate::{
+    auth::Player, chunk, crypto, read_string, read_varint, wire::*, write_string, write_varint,
+};
 use anyhow::{Context, Result, bail, ensure};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -6,7 +8,9 @@ use std::time::{Duration, Instant};
 type Socket = Wire<TcpStream>;
 
 pub fn connect(host: &str, port: u16, player: Player) -> Result<()> {
-    let stream = (host, port).to_socket_addrs()?.take(8)
+    let stream = (host, port)
+        .to_socket_addrs()?
+        .take(8)
         .find_map(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(5)).ok())
         .context("server unreachable")?;
     stream.set_read_timeout(Some(Duration::from_secs(20)))?;
@@ -52,14 +56,19 @@ fn decline_pack(wire: &mut Socket, id: u8, data: &[u8]) -> Result<()> {
 fn finished(mut data: &[u8], player: &Player) -> Result<u8> {
     let profile = take(&mut data, 16)?;
     let name = read_string(&mut data)?;
-    ensure!(name.eq_ignore_ascii_case(&player.name), "profile name mismatch");
+    ensure!(
+        name.eq_ignore_ascii_case(&player.name),
+        "profile name mismatch"
+    );
     if player.online() {
         ensure!(profile == player.id.as_bytes(), "profile UUID mismatch");
     }
     for _ in 0..count(&mut data, 1024)? {
         read_string(&mut data)?;
         read_string(&mut data)?;
-        if byte(&mut data)? != 0 { read_string(&mut data)?; }
+        if byte(&mut data)? != 0 {
+            read_string(&mut data)?;
+        }
     }
     take(&mut data, 16)?; // session UUID
     let flags = byte(&mut data)?;
@@ -76,9 +85,18 @@ fn login(wire: &mut Socket, player: &Player, limit: Instant) -> Result<()> {
         let mut data = packet.as_slice();
         let id = read_varint(&mut data)?;
         let flags = match id {
-            0 => bail!("server rejected login: {:?}", read_string(&mut data)?.chars().take(500).collect::<String>()),
+            0 => bail!(
+                "server rejected login: {:?}",
+                read_string(&mut data)?
+                    .chars()
+                    .take(500)
+                    .collect::<String>()
+            ),
             1 => {
-                ensure!(wire.crypto.is_none() && pending.is_none(), "repeated key request");
+                ensure!(
+                    wire.crypto.is_none() && pending.is_none(),
+                    "repeated key request"
+                );
                 let key = crypto::exchange(data, &player.name)?;
                 if let Some(hash) = key.join_digest {
                     player.authorize(&hash)?;
@@ -90,7 +108,10 @@ fn login(wire: &mut Socket, player: &Player, limit: Instant) -> Result<()> {
             }
             2 => finished(data, player)?,
             3 => {
-                ensure!(compression.is_none() && wire.threshold.is_none(), "repeated compression");
+                ensure!(
+                    compression.is_none() && wire.threshold.is_none(),
+                    "repeated compression"
+                );
                 compression = Some(count(&mut data, i32::MAX as usize)?);
                 ensure!(data.is_empty(), "bad compression threshold");
                 continue;
@@ -102,24 +123,48 @@ fn login(wire: &mut Socket, player: &Player, limit: Instant) -> Result<()> {
                 wire.send(2, &reply)?;
                 continue;
             }
-            5 => { no_cookie(wire, 4, data)?; continue; }
+            5 => {
+                no_cookie(wire, 4, data)?;
+                continue;
+            }
             6 if data.len() == 1 => data[0],
             _ => bail!("unknown login packet {id}"),
         };
         ensure!(flags & !3 == 0, "unknown connection flags");
-        if flags & 1 != 0 { ensure!(pending.is_some(), "missing session keys"); }
-        if flags & 2 != 0 { ensure!(compression.is_some(), "missing compression threshold"); }
+        if flags & 1 != 0 {
+            ensure!(pending.is_some(), "missing session keys");
+        }
+        if flags & 2 != 0 {
+            ensure!(compression.is_some(), "missing compression threshold");
+        }
         if id == 2 {
-            ensure!(!player.online() || authorized, "server did not verify online profile");
-            ensure!(pending.is_none() || flags & 1 != 0, "encryption not activated");
-            ensure!(compression.is_none() || flags & 2 != 0, "compression not activated");
+            ensure!(
+                !player.online() || authorized,
+                "server did not verify online profile"
+            );
+            ensure!(
+                pending.is_none() || flags & 1 != 0,
+                "encryption not activated"
+            );
+            ensure!(
+                compression.is_none() || flags & 2 != 0,
+                "compression not activated"
+            );
         }
         // Both acknowledgements are sent with the OLD stream options.
         wire.send(if id == 2 { 3 } else { 5 }, &[])?;
-        if flags & 1 != 0 { wire.crypto = pending.take(); }
-        if flags & 2 != 0 { wire.threshold = compression.take(); }
+        if flags & 1 != 0 {
+            wire.crypto = pending.take();
+        }
+        if flags & 2 != 0 {
+            wire.threshold = compression.take();
+        }
         if id == 2 {
-            println!("Login OK / encrypted={} / compression={:?}", wire.crypto.is_some(), wire.threshold);
+            println!(
+                "Login OK / encrypted={} / compression={:?}",
+                wire.crypto.is_some(),
+                wire.threshold
+            );
             return Ok(());
         }
     }
@@ -178,23 +223,20 @@ impl Pose {
         write_varint(read_varint(&mut data)?, &mut ack);
         ensure!(data.len() == 60, "bad position length");
         let flags = u32::from_be_bytes(data[56..].try_into()?);
-        let mut pos = vec![];
         for (i, v) in self.xyz.iter_mut().enumerate() {
             let previous = if flags & (1 << i) != 0 { *v } else { 0.0 };
             *v = f64::from_be_bytes(array(&mut data)?) + previous;
             ensure!(v.is_finite(), "invalid coordinate");
-            pos.extend(v.to_be_bytes());
+            ack.extend(v.to_be_bytes());
         }
         take(&mut data, 24)?; // velocity
         for (i, v) in self.angles.iter_mut().enumerate() {
             let previous = if flags & (8 << i) != 0 { *v } else { 0.0 };
             *v = f32::from_be_bytes(array(&mut data)?) + previous;
             ensure!(v.is_finite(), "invalid angle");
-            pos.extend(v.to_be_bytes());
+            ack.extend(v.to_be_bytes());
         }
-        pos.push(0);
-        wire.send(0, &ack)?;
-        wire.send(31, &pos)
+        wire.send(0, &ack)
     }
 }
 
@@ -215,7 +257,10 @@ fn play(wire: &mut Socket, limit: Instant) -> Result<()> {
             13 => batch = true,
             22 => no_cookie(wire, 21, data)?,
             33 => bail!("disconnected by server before first chunk"),
-            46 => { ensure!(data.len() == 8, "invalid keepalive"); wire.send(28, data)?; }
+            46 => {
+                ensure!(data.len() == 8, "invalid keepalive");
+                wire.send(28, data)?;
+            }
             47 => {
                 ensure!(joined, "chunk before play login");
                 let column = chunk::decode(data)?;
@@ -227,7 +272,10 @@ fn play(wire: &mut Socket, limit: Instant) -> Result<()> {
                 println!("Play / entity {entity}");
                 joined = true;
             }
-            63 => { ensure!(data.len() == 4, "invalid ping"); wire.send(45, data)?; }
+            63 => {
+                ensure!(data.len() == 4, "invalid ping");
+                wire.send(45, data)?;
+            }
             74 => pose.teleport(wire, data)?,
             83 => decline_pack(wire, 50, data)?,
             121 => bail!("reconfiguration requested before first chunk"),
@@ -238,8 +286,12 @@ fn play(wire: &mut Socket, limit: Instant) -> Result<()> {
             let biomes: usize = column.sections.iter().map(|s| s.biomes.len()).sum();
             let filled: usize = column.sections.iter().map(|s| s.non_air as usize).sum();
             let fluids: usize = column.sections.iter().map(|s| s.fluids as usize).sum();
-            println!("Chunk ({}, {}) / {} sections / {blocks} blocks / {biomes} biome cells / {filled} non-air / {fluids} fluids",
-                column.x, column.z, column.sections.len());
+            println!(
+                "Chunk ({}, {}) / {} sections / {blocks} blocks / {biomes} biome cells / {filled} non-air / {fluids} fluids",
+                column.x,
+                column.z,
+                column.sections.len()
+            );
             return Ok(());
         }
     }

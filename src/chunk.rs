@@ -24,7 +24,9 @@ fn palette(data: &mut &[u8], size: usize, min: usize, max: usize) -> Result<Vec<
     if bits <= max {
         let n = count(data, 1 << bits)?;
         ensure!(n > 0, "empty local palette");
-        for _ in 0..n { ids.push(read_varint(data)?); }
+        for _ in 0..n {
+            ids.push(read_varint(data)?);
+        }
     }
     let per_word = 64 / bits;
     let mask = (1u64 << bits) - 1;
@@ -34,8 +36,11 @@ fn palette(data: &mut &[u8], size: usize, min: usize, max: usize) -> Result<Vec<
         let mut word = u64::from_be_bytes(array(data)?);
         for _ in 0..per_word.min(size - out.len()) {
             let item = (word & mask) as u32;
-            out.push(if ids.is_empty() { item } else {
-                *ids.get(item as usize).ok_or_else(|| crate::invalid("unknown palette index"))?
+            out.push(if ids.is_empty() {
+                item
+            } else {
+                *ids.get(item as usize)
+                    .ok_or_else(|| crate::invalid("unknown palette index"))?
             });
             word >>= bits;
         }
@@ -53,22 +58,35 @@ fn nbt_string(data: &mut &[u8]) -> Result<()> {
 fn nbt(data: &mut &[u8], kind: u8, depth: u8) -> Result<()> {
     ensure!(depth < 64, "NBT nesting limit");
     match kind {
-        1..=6 => { take(data, [0,1,2,4,8,4,8][kind as usize])?; }
+        1..=6 => {
+            take(data, [0, 1, 2, 4, 8, 4, 8][kind as usize])?;
+        }
         7 | 11 | 12 => {
             let len = u32::from_be_bytes(array(data)?) as usize;
             ensure!(len <= 8_388_608, "NBT array size");
-            take(data, len * match kind { 7 => 1, 11 => 4, _ => 8 })?;
+            take(
+                data,
+                len * match kind {
+                    7 => 1,
+                    11 => 4,
+                    _ => 8,
+                },
+            )?;
         }
         8 => nbt_string(data)?,
         9 => {
             let item = byte(data)?;
             let n = u32::from_be_bytes(array(data)?) as usize;
             ensure!(n <= data.len(), "invalid NBT list");
-            for _ in 0..n { nbt(data, item, depth + 1)?; }
+            for _ in 0..n {
+                nbt(data, item, depth + 1)?;
+            }
         }
         10 => loop {
             let tag = byte(data)?;
-            if tag == 0 { break; }
+            if tag == 0 {
+                break;
+            }
             nbt_string(data)?;
             nbt(data, tag, depth + 1)?;
         },
@@ -94,7 +112,8 @@ pub fn decode(mut data: &[u8]) -> Result<Column> {
         let fluids = u16::from_be_bytes(array(&mut buf)?);
         ensure!(non_air <= 4096 && fluids <= 4096, "invalid section counts");
         sections.push(Section {
-            non_air, fluids,
+            non_air,
+            fluids,
             blocks: palette(&mut buf, 4096, 4, 8)?,
             biomes: palette(&mut buf, 64, 1, 3)?,
         });
@@ -112,7 +131,10 @@ pub fn decode(mut data: &[u8]) -> Result<Column> {
     let mut masks = [0; 4];
     for mask in &mut masks {
         let n = count(&mut data, 33)?;
-        *mask = take(&mut data, n)?.iter().map(|b| b.count_ones() as usize).sum::<usize>();
+        *mask = take(&mut data, n)?
+            .iter()
+            .map(|b| b.count_ones() as usize)
+            .sum::<usize>();
     }
     for mask in &masks[..2] {
         let layers = count(&mut data, 258)?;
@@ -142,9 +164,34 @@ mod tests {
 
     #[test]
     fn direct_palette_and_limits() {
-        assert_eq!(palette(&mut &[9, 0,0,0,0,0,0,1,1][..], 1, 4, 8).unwrap(), [257]);
+        assert_eq!(
+            palette(&mut &[9, 0, 0, 0, 0, 0, 0, 1, 1][..], 1, 4, 8).unwrap(),
+            [257]
+        );
         assert!(palette(&mut &[32][..], 4096, 4, 8).is_err());
         assert!(nbt(&mut &[10; 100][..], 10, 0).is_err());
         assert!(decode(&[0; 30]).is_err());
+    }
+
+    #[test]
+    fn chunk_with_heightmap_nbt_and_light() {
+        let mut bytes = vec![0; 8];
+        bytes.extend([1, 4, 1]);
+        bytes.extend(7u64.to_be_bytes());
+        // One uniform stone section with a biome palette of two entries.
+        bytes.extend([18, 16, 0, 0, 0, 0, 1, 1, 2, 4, 6]);
+        bytes.extend(1u64.to_be_bytes());
+        bytes.extend([1, 0, 0, 64, 1, 10, 3, 0, 1, b'x', 0, 0, 0, 7, 0]);
+        bytes.extend([1, 1, 0, 0, 0, 1, 0x80, 16]);
+        bytes.extend([0xff; 2048]);
+        bytes.push(0);
+        let chunk = decode(&bytes).unwrap();
+        assert_eq!(chunk.sections[0].blocks[4095], 1);
+        assert_eq!(&chunk.sections[0].biomes[..2], &[6, 4]);
+        for n in [0, 8, 24, 44, bytes.len() - 2, bytes.len() - 1] {
+            assert!(decode(&bytes[..n]).is_err());
+        }
+        bytes.push(0);
+        assert!(decode(&bytes).is_err());
     }
 }

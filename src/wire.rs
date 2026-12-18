@@ -32,7 +32,11 @@ pub struct Wire<S> {
 
 impl<S: Read + Write> Wire<S> {
     pub fn new(stream: S) -> Self {
-        Self { stream, crypto: None, threshold: None }
+        Self {
+            stream,
+            crypto: None,
+            threshold: None,
+        }
     }
 
     pub fn send(&mut self, id: u8, data: &[u8]) -> Result<()> {
@@ -57,7 +61,10 @@ impl<S: Read + Write> Wire<S> {
         frame.extend(body);
         if let Some(keys) = &mut self.crypto {
             for b in &mut frame {
-                keys.tx.encrypt_block_mut(aes::cipher::Block::<Encoder>::from_mut_slice(std::slice::from_mut(b)));
+                keys.tx
+                    .encrypt_block_mut(aes::cipher::Block::<Encoder>::from_mut_slice(
+                        std::slice::from_mut(b),
+                    ));
             }
         }
         self.stream.write_all(&frame)?;
@@ -69,7 +76,10 @@ impl<S: Read + Write> Wire<S> {
         self.stream.read_exact(data)?;
         if let Some(keys) = &mut self.crypto {
             for b in data {
-                keys.rx.decrypt_block_mut(aes::cipher::Block::<Decoder>::from_mut_slice(std::slice::from_mut(b)));
+                keys.rx
+                    .decrypt_block_mut(aes::cipher::Block::<Decoder>::from_mut_slice(
+                        std::slice::from_mut(b),
+                    ));
             }
         }
         Ok(())
@@ -101,18 +111,27 @@ fn uncompress(mut data: &[u8], threshold: usize) -> Result<Vec<u8>> {
         ensure!(!data.is_empty(), "empty packet");
         return Ok(data.to_vec());
     }
-    ensure!((threshold..=MAX_DATA).contains(&n), "invalid uncompressed size {n}");
+    ensure!(
+        (threshold..=MAX_DATA).contains(&n),
+        "invalid uncompressed size {n}"
+    );
     let mut out = vec![0; n + 1];
     let mut z = Decompress::new(true);
     let status = z.decompress(data, &mut out, FlushDecompress::Finish)?;
-    ensure!(status == Status::StreamEnd && z.total_out() == n as u64
-        && z.total_in() == data.len() as u64, "invalid zlib payload");
+    ensure!(
+        status == Status::StreamEnd
+            && z.total_out() == n as u64
+            && z.total_in() == data.len() as u64,
+        "invalid zlib payload"
+    );
     out.truncate(n);
     Ok(out)
 }
 
 pub fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-    let (a, b) = input.split_at_checked(n).ok_or_else(|| invalid("truncated packet"))?;
+    let (a, b) = input
+        .split_at_checked(n)
+        .ok_or_else(|| invalid("truncated packet"))?;
     *input = b;
     Ok(a)
 }
@@ -158,7 +177,7 @@ mod tests {
             wrong[0] = n;
             assert!(uncompress(&wrong, 1).is_err());
         }
-        assert!(uncompress(&data[..data.len()-1], 3).is_err());
+        assert!(uncompress(&data[..data.len() - 1], 3).is_err());
         assert!(uncompress(&[data, &[1]].concat(), 3).is_err());
     }
 }
