@@ -1,0 +1,91 @@
+// Java 25 with the original 26.4.1 JAR and launcher libraries (including LWJGL natives).
+import com.google.gson.*;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.math.Quadrant;
+import java.io.*;
+import java.util.*;
+import java.util.zip.ZipFile;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.renderer.block.dispatch.Variant;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.resources.model.cuboid.CuboidFace;
+import net.minecraft.client.resources.model.cuboid.FaceBakery;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+
+class ModelOracle {
+    static final Identifier MATERIAL = Identifier.parse("minecraft:block/oak_planks");
+    static final class Sprite extends TextureAtlasSprite {
+        Sprite(SpriteContents contents) { super(MATERIAL, contents, 16, 16, 0, 0, 0); }
+    }
+    static final ModelBaker.Interner INTERNER = new ModelBaker.Interner() {
+        public Vector3fc vector(Vector3fc v) { return v; }
+        public BakedQuad.MaterialInfo materialInfo(BakedQuad.MaterialInfo m) { return m; }
+    };
+    static JsonObject read(ZipFile jar, String name) throws Exception {
+        try (var reader = new InputStreamReader(jar.getInputStream(jar.getEntry("assets/minecraft/"+name+".json")), java.nio.charset.StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject();
+        }
+    }
+    static String geom(String model) {return "models/"+model.replace("minecraft:","");}
+    static Vector3f xyz(JsonArray v) { return new Vector3f(v.get(0).getAsFloat(),v.get(1).getAsFloat(),v.get(2).getAsFloat()); }
+    static Quadrant rotate(JsonObject v,String key) {return Quadrant.parseJson(v.has(key)?v.get(key).getAsInt():0);}
+    static Direction name(String n) {return Direction.valueOf(n.toUpperCase(Locale.ROOT));}
+    static List<BakedQuad> bake(ZipFile jar, JsonObject v, BakedQuad.MaterialInfo mat) throws Exception {
+        var model = read(jar,geom(v.get("model").getAsString()));
+        while (!model.has("elements")) model=read(jar,geom(model.get("parent").getAsString()));
+        var state = new Variant.SimpleModelState(rotate(v,"x"),rotate(v,"y"),Quadrant.R0,v.has("uvlock")&&v.get("uvlock").getAsBoolean()).asModelState();
+        var out = new ArrayList<BakedQuad>();
+        for (var element : model.getAsJsonArray("elements")) {
+            var e = element.getAsJsonObject();
+            for (var f : new TreeMap<>(e.getAsJsonObject("faces").asMap()).entrySet()) {
+                var j=f.getValue().getAsJsonObject();
+                var dir=name(f.getKey());
+                var uv=j.getAsJsonArray("uv");
+                // oak_planks uses implicit full-face UV on its inherited full cube.
+                if (uv==null) uv=JsonParser.parseString("[0,0,16,16]").getAsJsonArray();
+                var mapping=new CuboidFace.UVs(uv.get(0).getAsFloat(),uv.get(1).getAsFloat(),uv.get(2).getAsFloat(),uv.get(3).getAsFloat());
+                out.add(FaceBakery.bakeQuad(INTERNER,xyz(e.getAsJsonArray("from")),xyz(e.getAsJsonArray("to")),mapping,
+                    rotate(j,"rotation"),mat,dir,state,null));
+            }
+        }
+        return out;
+    }
+    public static void main(String[] args) throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        try (var jar=new ZipFile(args[0]); var sprite=new Sprite(new SpriteContents(MATERIAL,new FrameSize(16,16),new NativeImage(16,16,true)))) {
+            var mat=new BakedQuad.MaterialInfo(sprite,null,null,null,null,-1,null,0);
+            var variants=Map.of("oak_slab",read(jar,"blockstates/oak_slab").getAsJsonObject("variants"),
+                                "oak_stairs",read(jar,"blockstates/oak_stairs").getAsJsonObject("variants"));
+            for (var s : Block.BLOCK_STATE_REGISTRY) {
+                String block=BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
+                if (!variants.containsKey(block)) continue;
+                var props=new TreeMap<String,String>();
+                s.getValues().forEach(v->{var p=v.property(); if(!p.getName().equals("waterlogged")) props.put(p.getName(),v.valueName());});
+                String selector=String.join(",",props.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toList());
+                int id=Block.getId(s);
+                System.out.printf(Locale.ROOT,"MC_MODEL_STATE %d %s %s%n",id,block,selector);
+                for (var q : bake(jar, variants.get(block).getAsJsonObject(selector), mat)) {
+                    var r=new StringBuilder("MC_QUAD ").append(id).append(" ").append(q.direction().get3DDataValue());
+                    for (int i=0;i<4;i++) {
+                        var p=q.position(i); long uv=q.packedUV(i);
+                        for (float v : new float[]{p.x(),p.y(),p.z(),UVPair.unpackU(uv),UVPair.unpackV(uv)})
+                            r.append(" ").append(Math.round(v*100000));
+                    }
+                    System.out.println(r);
+                }
+            }
+        }
+    }
+}

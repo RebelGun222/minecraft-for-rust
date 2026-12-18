@@ -3,7 +3,8 @@ use crate::{chunk::Column, minecraft::block_collision::{StateShape, state_shape}
 mod client_level;
 use macroquad::models::Vertex;
 use macroquad::prelude::*;
-use std::{collections::HashMap, io::Read, path::PathBuf};
+use std::{collections::HashMap, io::Read, path::PathBuf, sync::Arc};
+use crate::minecraft::block_models::{BlockModels, NORMAL};
 const N: i32 = 128;
 const H: i32 = 512;
 const TILES: [&str; 12] = [
@@ -107,6 +108,8 @@ fn atlas() -> Texture2D {
 struct World {
     cells: Vec<u8>,
     collision_overrides: HashMap<usize, &'static StateShape>,
+    models: Arc<BlockModels>,
+    model_cells: HashMap<usize, u32>,
     height: i32,
 }
 fn index(p: IVec3) -> Option<usize> {
@@ -125,19 +128,26 @@ impl BlockTarget {
 }
 
 impl World {
-    fn new() -> Self {
+    #[cfg(test)]
+    fn new() -> Self { Self::with_models(Arc::default()) }
+
+    fn with_models(models: Arc<BlockModels>) -> Self {
         Self {
             cells: vec![0; (N * N * H) as usize],
             collision_overrides: HashMap::new(),
+            models,
+            model_cells: HashMap::new(),
             height: 0,
         }
     }
+    fn reset_with_models(&self) -> Self { Self::with_models(self.models.clone()) }
     fn get(&self, p: IVec3) -> u8 {
         index(p).map_or(0, |i| self.cells[i])
     }
     fn set(&mut self, p: IVec3, b: u8) {
         if let Some(i) = index(p) {
             if !self.collision_overrides.is_empty() { self.collision_overrides.remove(&i); }
+            if !self.model_cells.is_empty() { self.model_cells.remove(&i); }
             self.cells[i] = b;
             self.height = self.height.max(p.y + 1)
         }
@@ -270,6 +280,9 @@ impl World {
                 if !self.collision_overrides.is_empty() {
                     for j in i..i+16 { self.collision_overrides.remove(&j); }
                 }
+                if !self.model_cells.is_empty() {
+                    for j in i..i+16 { self.model_cells.remove(&j); }
+                }
             }
         }
     }
@@ -289,6 +302,9 @@ impl World {
                     _ => 3,
                 }, |shape| shape.tile);
                 self.set(p, tile);
+                if let Some(i) = index(p) {
+                    if self.models.quads.contains_key(&id) { self.model_cells.insert(i,id); }
+                }
                 if let (Some(i), Some(shape)) = (index(p), shape) {
                     // Standard full cubes and invisible empty tiles need no per-cell storage.
                     if tile != 0 && shape.boxes.as_ref() != [[0., 0., 0., 1., 1., 1.]] {
@@ -345,6 +361,27 @@ impl World {
             point: Vec3::from_array(hit.point.map(|v| v as f32))})
     }
 
+    fn fully_occludes(&self, p: IVec3) -> bool {
+        index(p).is_some_and(|i| !matches!(self.cells[i],0|5|7) && !self.collision_overrides.contains_key(&i))
+    }
+
+    fn oak_vertices(&self, pos: IVec3) -> Option<Vec<Vertex>> {
+        let state = self.model_cells.get(&index(pos)?)?;
+        let quads = &self.models.quads[state];
+        let mut vertices = Vec::with_capacity(quads.len()*4);
+        for q in quads {
+            if q.cull.is_some_and(|d|self.fully_occludes(pos+IVec3::from_array(NORMAL[d]))) {continue;}
+            let light = [0.48,1.,0.7,0.7,0.84,0.84][q.face];
+            for i in 0..4 {
+                let [u,v] = q.uv[i].map(|n| n.clamp(0.,1.));
+                vertices.push(Vertex::new2(pos.as_vec3()+Vec3::from_array(q.points[i]),
+                    vec2((7.01+u*0.98)/12.,0.01+v*0.98),
+                    Color::new(light,light,light,1.)));
+            }
+        }
+        Some(vertices)
+    }
+
     fn meshes(&self, t: &Texture2D) -> Vec<Mesh> {
         self.region(t,0,0,N)
     }
@@ -364,6 +401,19 @@ impl World {
                     if b == 0 {
                         continue;
                     }
+                    if let Some(vertices) = self.oak_vertices(p) {
+                        for face in vertices.chunks_exact(4) {
+                            let id = m.vertices.len() as u16;
+                            m.vertices.extend_from_slice(face);
+                            m.indices.extend([id,id+1,id+2,id,id+2,id+3]);
+                            if m.indices.len() >= 4500 {
+                                list.push(m);
+                                m = blank();
+                                if list.len() >= if width==16 {24} else {320} {return list;}
+                            }
+                        }
+                        continue;
+                    }
                     for n in [
                         IVec3::Y,
                         IVec3::X,
@@ -372,7 +422,8 @@ impl World {
                         -IVec3::Z,
                         -IVec3::Y,
                     ] {
-                        if self.get(p + n) != 0 {
+                        if self.get(p + n) != 0 && !index(p+n).is_some_and(|i|
+                            self.model_cells.contains_key(&i) && self.collision_overrides.contains_key(&i)) {
                             continue;
                         }
                         let tile = match (b, n.y) {
@@ -436,7 +487,12 @@ fn window(cols: Vec<Column>, capture: bool,level:Option<client_level::Level>) {
 }
 async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Level>) {
     let local = cols.is_empty() && level.is_none();
-    let mut w = World::new();
+    let models = jar_path().map(|p| BlockModels::from_jar(&p)).and_then(|result|match result {
+        Ok(models) => Some(models),
+        Err(e) => {eprintln!("Oak models unavailable: {e}"); None}
+    }).unwrap_or_default();
+    if !models.quads.is_empty() {println!("Loaded {} oak model states",models.quads.len());}
+    let mut w = World::with_models(Arc::new(models));
     if local {
         w.demo()
     } else {
@@ -741,4 +797,70 @@ fn java_chunk_target_fixture() {
         if !correct {failures.push((row, hit));}
     }
     assert!(failures.is_empty(), "{} Java/Rust disagreements; first four {:?}", failures.len(), &failures[..failures.len().min(4)]);
+}
+
+#[test]
+#[ignore = "requires original Java 26.4.1 assets"]
+fn oak_model_vertices_survive_section_reload() {
+    use crate::chunk::Section;
+    let path=std::env::var_os("MC_JAR").unwrap();
+    let mut w=World::with_models(std::sync::Arc::new(BlockModels::from_jar(PathBuf::from(path).as_path()).unwrap()));
+    let mut blocks=vec![0;4096];
+    blocks[0]=16005; // dry bottom slab, from the pinned Java registry
+    let pos=ivec3(8,0,8);
+    let col=Column{x:0,z:0,sections:vec![Section{blocks,biomes:vec![0;64],non_air:1,fluids:0}]};
+    w.load_at(&col,8,8);
+    let model=w.oak_vertices(pos).unwrap();
+    assert_eq!(model.len(),24);
+    assert_eq!(model.iter().map(|x|x.position.y).fold(0.,f32::max),0.5);
+    w.clear_column(8,8);
+    assert!(w.oak_vertices(pos).is_none());
+    w.load_at(&col,8,8);
+    assert_eq!(w.oak_vertices(pos).unwrap().len(),24);
+    let empty=w.reset_with_models();
+    assert!(empty.oak_vertices(pos).is_none());
+    assert_eq!(empty.models.quads.len(),86);
+}
+
+#[test]
+#[ignore = "requires an X11 display, original Java assets and MC_OAK_PREVIEW output path"]
+fn oak_native_mesh_capture() {
+    use crate::chunk::Section;
+    let path=std::env::var_os("MC_OAK_PREVIEW").unwrap();
+    let done=Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saved=done.clone();
+    macroquad::Window::from_config(Conf {
+        window_title: "Oak model render test".into(), window_width: 900, window_height: 520,
+        ..Default::default()
+    }, async move {
+        let path_jar = jar_path().unwrap();
+        let models = Arc::new(BlockModels::from_jar(&path_jar).unwrap());
+        let mut world = World::with_models(models);
+        let mut blocks = vec![0;4096];
+        for (x,id) in [16005,16003,16007,5464,5466,5470].into_iter().enumerate() {
+            blocks[x*2+2+6*16+8*256]=id;
+        }
+        let col=Column{x:0,z:0,sections:vec![Section{blocks,biomes:vec![0;64],non_air:6,fluids:0}]};
+        world.load_at(&col,0,0);
+        let atlas = atlas();
+        let meshes = world.region(&atlas,0,0,16);
+        assert!(meshes.iter().map(|m|m.indices.len()).sum::<usize>()>6*36);
+        for f in 0..5 {
+            clear_background(Color::from_rgba(54,73,92,255));
+            set_camera(&Camera3D{position:vec3(7.5,13.8,14.),target:vec3(7.5,8.35,6.5),up:Vec3::Y,
+                fovy:60f32.to_radians(),..Default::default()});
+            for m in &meshes {draw_mesh(m);}
+            set_default_camera();
+            if f==4 {
+                let image=get_screen_data();
+                let changed=image.bytes.chunks_exact(4).filter(|p|p[..3]!=[54,73,92]).count();
+                assert!(changed>3000, "models not visible: {changed} pixels");
+                image.export_png(&path.to_string_lossy());
+                saved.store(true,std::sync::atomic::Ordering::SeqCst);
+                break;
+            }
+            next_frame().await;
+        }
+    });
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
 }
