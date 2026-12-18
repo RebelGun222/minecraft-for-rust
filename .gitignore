@@ -1,0 +1,8 @@
+/target/
+*.log
+*.jar
+*.zip
+*.exe
+*.dll
+.idea/
+.vscode/
