@@ -19,6 +19,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --all-targets
       - run: cargo build --release
+      - name: Export dependency resolution and formatted sources
+        if: runner.os == 'Linux'
+        run: cargo fmt
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: rust-sources
+          path: |
+            src/*.rs
+            Cargo.lock
+            Cargo.toml
+      - uses: actions/setup-java@v5
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Java 26.4.1 loopback interoperability
+        if: runner.os == 'Linux'
+        run: bash tests/java-peer.sh
       - name: Smoke test executable
         if: runner.os == 'Windows'
         run: |
