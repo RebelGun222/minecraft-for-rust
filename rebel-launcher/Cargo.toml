@@ -10,3 +10,9 @@ publish = false
 
 [dependencies]
 serde_json = "=1.0.157"
+macroquad = "=0.4.14"
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+
+[[bin]]
+name = "Atomic"
+path = "src/main.rs"

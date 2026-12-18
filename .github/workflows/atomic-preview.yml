@@ -1,0 +1,62 @@
+name: Atomic Windows preview
+on:
+  push:
+    branches: ['port/horizon-26.3']
+    paths:
+      - 'rebel-launcher/**'
+      - '.github/workflows/atomic-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/port/horizon-26.3'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test and build Atomic
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path rebel-launcher/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Atomic tests failed' }
+          cargo build --release --locked --manifest-path rebel-launcher/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Atomic build failed' }
+      - name: Assemble the portable preview
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest 'https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.110/horizon-launcher-windows-x64.zip' -OutFile horizon-backend.zip
+          $digest = (Get-FileHash horizon-backend.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne '7fee5bb42751653da2b6334171cdb6bc9ec551aaa0e60493d8a4446b024b2f92') { throw 'Horizon package digest differs' }
+          New-Item -ItemType Directory -Path dist/Atomic | Out-Null
+          Expand-Archive -Path horizon-backend.zip -DestinationPath dist/Atomic/backend
+          if (-not (Test-Path dist/Atomic/backend/horizon-launcher.exe -PathType Leaf)) { throw 'Horizon executable is missing' }
+          Copy-Item rebel-launcher/target/release/Atomic.exe dist/Atomic/
+          Copy-Item rebel-launcher/README.ru.md,LICENSE,THIRD_PARTY_NOTICES.md dist/Atomic/
+          Copy-Item LICENSES dist/Atomic/ -Recurse
+      - name: Verify Windows executables and documented launch backend
+        shell: pwsh
+        run: |
+          foreach($path in @('dist/Atomic/Atomic.exe','dist/Atomic/backend/horizon-launcher.exe')) {
+            $b = [IO.File]::ReadAllBytes((Resolve-Path $path))
+            $pe = [BitConverter]::ToInt32($b,0x3c)
+            if ([BitConverter]::ToUInt16($b,0) -ne 0x5a4d -or [BitConverter]::ToUInt32($b,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($b,$pe+4) -ne 0x8664) { throw "Not a Windows x64 build: $path" }
+            if ($path.EndsWith('/Atomic.exe') -and [BitConverter]::ToUInt16($b,$pe+24+68) -ne 2) { throw 'Atomic must open without a console' }
+          }
+          $p = Start-Process -FilePath (Resolve-Path 'dist/Atomic/backend/horizon-launcher.exe') -ArgumentList 'play','--help' -NoNewWindow -RedirectStandardOutput 'horizon-help.txt' -PassThru
+          if (-not $p.WaitForExit(20000)) { $p.Kill(); throw 'Horizon help timed out' }
+          if ($p.ExitCode -ne 0 -or -not (Select-String horizon-help.txt -Pattern '--instance' -SimpleMatch -Quiet)) { throw 'Unexpected Horizon play interface' }
+          Compress-Archive -Path dist/Atomic -DestinationPath Atomic-Windows-x64.zip
+          (Get-FileHash Atomic-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant() + '  Atomic-Windows-x64.zip' | Out-File Atomic-Windows-x64.sha256 -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-Windows-x64
+          path: |
+            Atomic-Windows-x64.zip
+            Atomic-Windows-x64.sha256
+          if-no-files-found: error
+          retention-days: 14
