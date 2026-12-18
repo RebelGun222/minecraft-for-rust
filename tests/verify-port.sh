@@ -56,7 +56,7 @@ fi
 export MC_VECTORS="$dir/positions" MC_MODEL_QUADS="$dir/models_QUAD"
 export MC_SPRUCE_HITS="$dir/spruce_collision_HIT" MC_SPRUCE_RAYS="$dir/spruce_targeting_TARGET"
 export MC_WEIGHTED_POS="$dir/weighted_VARIANT" MC_WEIGHTED_RNG="$dir/weighted_RANDOM"
-flags=(--include-ignored)
+flags=(--include-ignored --skip updater::tests::test_child_process)
 if [[ -z "${MC_OAK_PREVIEW:-}" ]]; then flags+=(--skip oak_native_mesh_capture); fi
 cargo test --locked --all-targets -- "${flags[@]}"
 if [[ "${MC_PORT_PEER:-0}" == 1 ]]; then

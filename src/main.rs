@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod offline;
+#[cfg(any(windows,test))] mod updater;
 mod biome_color;
 mod java_save;
 mod minecraft;
@@ -169,7 +170,11 @@ fn main() -> anyhow::Result<()> {
     if !args.is_empty() { attach_cli_console(); }
     match args.as_slice() {
         [cmd, rest @ ..] if cmd=="install" && rest.len()<=1 => installer::install(rest.first())?,
-        [] => graphics::title_screen(),
+        [] => {
+            #[cfg(windows)]
+            if updater::boot() {return Ok(());}
+            graphics::title_screen()
+        },
         [cmd,host,port,name] if cmd=="live"=>main_live(host,port,name)?,
         [cmd] if cmd == "demo" || cmd == "--screenshot" => {
             graphics::launch(vec![], cmd == "--screenshot")

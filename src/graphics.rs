@@ -12,6 +12,8 @@ fn jar_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("MC_JAR") {
         paths.push(p.into());
     }
+    #[cfg(windows)]
+    if let Some(root)=crate::updater::resource_root(){paths.push(root.join("26.4.1.jar"));}
     if let Ok(p) = std::env::current_exe() {
         paths.push(p.with_file_name("26.4.1.jar"));
     }

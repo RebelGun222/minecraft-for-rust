@@ -10,6 +10,8 @@ jobs:
         os: [ubuntu-latest, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      MC_RUST_BUILD: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,6 +45,9 @@ jobs:
           name: screenshot
           path: preview.png
           if-no-files-found: error
+      - name: Exercise Windows update rollback
+        if: runner.os == 'Windows'
+        run: ./tests/windows-updater-smoke.ps1 -Launcher target/release/minecraft-rust.exe -BundledBuild $env:MC_RUST_BUILD
       - name: Assemble and verify launcher
         if: runner.os == 'Windows'
         run: |
@@ -50,6 +55,8 @@ jobs:
           javac --release 17 -d classes launcher/Bootstrap.java
           jar --create --file dist/bootstrap.jar -C classes .
           Copy-Item target/release/minecraft-rust.exe,README.md,launcher/Install.cmd dist/
+          Copy-Item dist/minecraft-rust.exe dist/minecraft-rust-windows-x64.exe
+          Set-Content dist/UPDATE-TAG.txt "rust-win-$env:MC_RUST_BUILD"
           Set-Content fixture/versions/26.4.1/26.4.1.json '{"id":"26.4.1","javaVersion":{"majorVersion":25}}'
           Set-Content fixture/versions/26.4.1/26.4.1.jar 'unchanged'
           ./dist/minecraft-rust.exe install fixture

@@ -48,12 +48,23 @@ async fn world_font()->Option<Font>{
 }
 pub async fn run(){
     let mut page=Page::Title;
-    let mut input:String=std::env::current_exe().ok().and_then(|p|
-        std::fs::read_to_string(p.with_file_name("server.txt")).ok()).map(|s|s.trim().chars().take(280).collect())
+    let root={
+        let exe_dir=||std::env::current_exe().ok()?.parent().map(std::path::Path::to_path_buf);
+        #[cfg(windows)]
+        {crate::updater::resource_root().or_else(exe_dir)}
+        #[cfg(not(windows))]
+        {exe_dir()}
+    };
+    let mut input:String=root.and_then(|p|
+        std::fs::read_to_string(p.join("server.txt")).ok()).map(|s|s.trim().chars().take(280).collect())
         .unwrap_or_else(||"localhost 25565 Steve".into());
     let mut error=String::new();
     let mut worlds:Vec<(String,std::path::PathBuf)>=Vec::new();
     let mut selected=0usize;
+    #[cfg(windows)]
+    let mut updates=crate::updater::Menu::new();
+    #[cfg(windows)]
+    let mut first_frame=true;
     let world_font=world_font().await;
     #[cfg(target_os="linux")]
     let diagnostics=std::env::var_os("MC_TITLE_PREVIEW");
@@ -74,6 +85,14 @@ pub async fn run(){
                 if button("Singleplayer",x,201.,320.) {choice=Some(0);}
                 if button("Multiplayer",x,251.,320.) {choice=Some(1);}
                 if button("Quit Game",x,301.,320.) {choice=Some(2);}
+                #[cfg(windows)]
+                if let Some(menu)=&mut updates {
+                    menu.poll();
+                    if menu.label().is_some_and(|label|button(label,x,369.,320.))&&menu.primary(){break}
+                    if menu.enabled()&&button("Disable Auto-check",x,419.,320.){menu.disable();}
+                    if menu.can_restore()&&button("Restore Previous Build",x,469.,320.)&&menu.restore(){break}
+                    if !menu.status.is_empty(){center(&menu.status,mid,540.,20,LIGHTGRAY);}
+                }
             }
             Page::Singleplayer=>{
                 center("Select World",mid,194.,26,WHITE);
@@ -148,6 +167,8 @@ pub async fn run(){
             frame+=1;
         }
         next_frame().await;
+        #[cfg(windows)]
+        if std::mem::take(&mut first_frame){crate::updater::mark_ready();}
     }
 }
 
