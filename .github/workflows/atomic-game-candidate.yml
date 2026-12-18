@@ -1,0 +1,72 @@
+name: Atomic game 26.3 Windows candidate
+on:
+  push:
+    branches: ['port/horizon-26.3']
+    paths:
+      - '.github/workflows/atomic-game-candidate.yml'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atomic-game-26-3-x64
+  cancel-in-progress: true
+jobs:
+  windows-core:
+    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/port/horizon-26.3'
+    runs-on: windows-2025
+    timeout-minutes: 85
+    env:
+      RUSTFLAGS: '-C target-feature=+crt-static'
+      HORIZON_VERSION: 26.3-atomic-candidate
+      CARGO_PROFILE_FAST_INCREMENTAL: 'false'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.1
+      - name: Confirm upstream 26.3 and untouched authorization sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:crates)" = '0bc5d077370e8f6ab8835bf5320e82e50a8c7b5f'
+          test "$(git rev-parse HEAD:launcher)" = 'f14c5e2a1a575e6913f15acd3493327cd72117f1'
+          git show HEAD:crates/horizon-core/src/version.rs | grep -Fx 'pub const VANILLA_VERSION: &str = "26.3";'
+          git show HEAD:crates/horizon-core/src/version.rs | grep -Fx 'pub const PROTOCOL_VERSION: i32 = 777;'
+          git show HEAD:crates/horizon-core/src/version.rs | grep -Fx 'pub const DATA_VERSION: i32 = 5023;'
+      - name: Compile original Horizon client and resource preparer
+        shell: bash
+        run: cargo build --locked --profile fast -p horizon-official --bin horizon-official -p horizon-prepare --bin horizon-prepare
+      - name: Check both binaries through their documented launch interface
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory dist/AtomicGame263 | Out-Null
+          Copy-Item target/fast/horizon-official.exe dist/AtomicGame263/horizon-client.exe
+          Copy-Item target/fast/horizon-prepare.exe dist/AtomicGame263/
+          Copy-Item research-lock.json,LICENSE,THIRD_PARTY_NOTICES.md dist/AtomicGame263/
+          Copy-Item LICENSES dist/AtomicGame263/ -Recurse
+          Copy-Item docs/api/launch-guide.md dist/AtomicGame263/
+          foreach ($name in @('horizon-client','horizon-prepare')) {
+            $p = Start-Process -FilePath (Resolve-Path "dist/AtomicGame263/$name.exe") -ArgumentList '--launch-api' -WorkingDirectory (Resolve-Path 'dist/AtomicGame263') -RedirectStandardOutput "$name-api.json" -RedirectStandardError "$name-api.log" -PassThru
+            if (-not $p.WaitForExit(30000)) { $p.Kill(); throw "Launch API timed out: $name" }
+            if ($p.ExitCode -ne 0) { Get-Content "$name-api.log"; throw "Launch API failed: $name" }
+            $json = Get-Content "$name-api.json" -Raw | ConvertFrom-Json
+            if ($json.launch_api -notmatch '^0\.1\.') { throw "Unexpected launch API: $name" }
+            if ($name -eq 'horizon-prepare' -and $json.minecraft -ne '26.3') { throw 'Incorrect target Minecraft version' }
+            Get-Content "$name-api.json" -Raw
+          }
+          if (Get-ChildItem dist/AtomicGame263 -Recurse -File | Where-Object { $_.Name -match '\.jar$|^horizon-launcher\.exe$' }) { throw 'Unexpected files in candidate' }
+          "Engine/preparer candidate only; local resources, official owner flow and a Windows world-entry check are not part of this CI artifact." | Set-Content dist/AtomicGame263/BUILD-STATUS.txt
+          Compress-Archive -Path dist/AtomicGame263 -DestinationPath Atomic-Game-26.3-Windows-x64-candidate.zip
+          Get-FileHash Atomic-Game-26.3-Windows-x64-candidate.zip -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-Game-26.3-Windows-x64-CI-candidate
+          path: Atomic-Game-26.3-Windows-x64-candidate.zip
+          if-no-files-found: error
+          retention-days: 14
