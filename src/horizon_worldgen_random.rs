@@ -10,6 +10,10 @@ use worldgen::{WorldgenRandom,WorldgenSource,slime_chunk_random};
 pub(crate) struct BlockPos(pub i32,pub i32,pub i32);
 
 #[derive(Clone,Copy,Debug)] pub(crate) struct InvalidBound;
+impl std::fmt::Display for InvalidBound{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str("random bound must be positive")}
+}
+impl std::error::Error for InvalidBound {}
 pub(crate) trait PositionalRandom:Sized {
  type Source:RandomSource;
  fn at(&self,p:BlockPos)->Self::Source;

@@ -35,6 +35,7 @@ class PortOracle {
             SimplexOracle.main(new String[]{out.resolve("simplex").toString()});
             BiomeTemperatureOracle.main(new String[]{out.resolve("biome-temperature").toString()});
             WorldgenWrapperOracle.main(new String[]{out.resolve("worldgen-wrapper").toString()});
+            BlockPileOracle.main(new String[]{out.resolve("block-pile").toString()});
             UpscaleOracle.main(new String[]{out.resolve("upscale").toString()});
         }
         System.out.println("MC_SUITE done");

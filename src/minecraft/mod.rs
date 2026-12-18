@@ -1,3 +1,4 @@
+pub(crate) mod block_pile;
 pub(crate) mod structure_order;
 #[allow(dead_code)]
 pub mod structure_spread;
