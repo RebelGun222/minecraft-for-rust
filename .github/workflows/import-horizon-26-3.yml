@@ -1,0 +1,54 @@
+name: Import pinned Horizon 26.3 into isolated branch
+on:
+  push:
+    branches: ['port/horizon-26.3']
+permissions: {}
+jobs:
+  import:
+    if: >-
+      github.repository == 'RebelGun222/minecraft-for-rust' &&
+      github.ref == 'refs/heads/port/horizon-26.3' &&
+      github.event.before == 'fb88f77837d779f8643f124ed4a369c70d97de2c' &&
+      github.event.head_commit.message == 'Import pinned Horizon 26.3 into isolated branch'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Import and verify the pinned source using Git
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/port/horizon-26.3
+          git init -q import
+          cd import
+          git remote add origin https://github.com/RebelGun222/minecraft-for-rust.git
+          git fetch --no-tags origin "refs/heads/port/horizon-26.3:refs/remotes/origin/import"
+          test "$(git rev-parse refs/remotes/origin/import)" = "$GITHUB_SHA"
+          set -euo pipefail
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          upstream=8ac3dd0a8323ec54f484df08bb8affe2a60e5b4c
+          git -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/horizon-rust/horizon.git 'refs/tags/launcher@0.2.110'
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$upstream"
+          test "$(git rev-parse "$upstream^{tree}")" = a29d4581c7f3c560c18575ac40d15ceb4c5a6ec2
+          test "$(git ls-tree -r "$upstream" | wc -l)" = 13778
+          moved='^([.]github|[.]gitlab|[.]githooks|[.]claude|AGENTS[.]md|CLAUDE[.]md)$'
+          git ls-tree "$upstream" > ../horizon-root.tree
+          git ls-tree --name-only "$upstream" | grep -Fxq upstream-config && exit 1
+          archive=$(awk -F '\t' -v pat="$moved" '$2 ~ pat' ../horizon-root.tree | git mktree)
+          test "$(git ls-tree "$archive" | wc -l)" = 6
+          tree=$({ awk -F '\t' -v pat="$moved" '$2 !~ pat' ../horizon-root.tree; printf '040000 tree %s\tupstream-config\n' "$archive"; } | git mktree)
+          test "$(git ls-tree -r "$tree" | wc -l)" = 13778
+          test "$(git ls-tree --name-only "$tree" .github)" = ''
+          test "$(git rev-parse "$tree:crates")" = "$(git rev-parse "$upstream:crates")"
+          printf 'Verified import tree: %s\n' "$tree"
+          
+          test "$tree" = 2421a2232108981278068b44cacce87de2fe19ba
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" -p "$GITHUB_SHA" -m 'Import Horizon launcher@0.2.110 source (Minecraft 26.3)' -m 'Upstream: https://github.com/horizon-rust/horizon/commit/8ac3dd0a8323ec54f484df08bb8affe2a60e5b4c. The byte-identical upstream automation and agent configuration are archived under upstream-config and not activated.')
+          git -c "credential.helper=!gh auth git-credential" -c core.hooksPath=/dev/null push origin "$commit:refs/heads/port/horizon-26.3"
+          test "$(git ls-remote origin refs/heads/port/horizon-26.3 | cut -f1)" = "$commit"
