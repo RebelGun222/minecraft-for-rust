@@ -116,6 +116,14 @@ fn index(p: IVec3) -> Option<usize> {
         None
     }
 }
+#[derive(Clone, Copy, Debug)]
+struct BlockTarget { pos: IVec3, face: u8, point: Vec3 }
+impl BlockTarget {
+    fn neighbor(self) -> IVec3 {
+        self.pos + [-IVec3::Y, IVec3::Y, -IVec3::Z, IVec3::Z, -IVec3::X, IVec3::X][self.face as usize]
+    }
+}
+
 impl World {
     fn new() -> Self {
         Self {
@@ -319,6 +327,24 @@ impl World {
         }
         false
     }
+    fn outline_boxes(&self, pos: IVec3) -> &'static [[f32; 6]] {
+        let Some(i) = index(pos) else { return &[]; };
+        if self.cells[i] == 0 { return &[]; }
+        // The original Java outline and collision boxes independently matched
+        // for each supported state. Other states still use the prototype cube.
+        self.collision_overrides.get(&i)
+            .map_or(crate::minecraft::block_target::CUBE.as_slice(), |shape| shape.boxes.as_ref())
+    }
+
+    fn pick_block(&self, start: Vec3, end: Vec3) -> Option<BlockTarget> {
+        let hit = crate::minecraft::block_target::clip(
+            start.to_array().map(f64::from), end.to_array().map(f64::from),
+            |pos| self.outline_boxes(IVec3::from_array(pos)),
+        )?;
+        Some(BlockTarget {pos: IVec3::from_array(hit.block), face: hit.face,
+            point: Vec3::from_array(hit.point.map(|v| v as f32))})
+    }
+
     fn meshes(&self, t: &Texture2D) -> Vec<Mesh> {
         self.region(t,0,0,N)
     }
@@ -452,17 +478,8 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
         let forward = vec3(yaw.cos(), 0., yaw.sin());
         let right = forward.cross(Vec3::Y);
         let dir = forward * pitch.cos() + Vec3::Y * pitch.sin();
-        let mut hit_point=eye;
-        let mut target = None;
-        let mut prev = eye.floor().as_ivec3();
-        for i in 1..=150 {
-            let p = (eye + dir * (i as f32 * 0.04)).floor().as_ivec3();
-            if w.get(p) != 0 {
-                hit_point=eye+dir*(i as f32*0.04);target = Some((p, prev));
-                break;
-            }
-            prev = p;
-        }
+        let picked = w.pick_block(eye, eye + dir * 6.);
+        let target = picked.map(|hit| (hit.pos, hit.neighbor()));
         if active {
             if level.is_none() && is_key_pressed(KeyCode::F) {
                 fly = !fly;
@@ -534,7 +551,7 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
                 }
             }
         }
-        if let Some(l)=&mut level{l.tick(&w,eye,yaw,pitch,slot,old_slot,target,hit_point,active);}
+        if let Some(l)=&mut level{l.tick(&w,eye,yaw,pitch,slot,old_slot,picked,active);}
         let (sw, sh) = (screen_width(), screen_height());
         clear_background(Color::from_rgba(148, 205, 246, 255));
         set_camera(&Camera3D {
@@ -560,7 +577,11 @@ async fn run(cols: Vec<Column>, capture: bool,mut level:Option<client_level::Lev
             draw_mesh(m)
         }
         if let Some((hit, _)) = target {
-            draw_cube_wires(hit.as_vec3() + Vec3::splat(0.5), Vec3::splat(1.005), BLACK)
+            for b in w.outline_boxes(hit) {
+                let min = vec3(b[0], b[1], b[2]);
+                let max = vec3(b[3], b[4], b[5]);
+                draw_cube_wires(hit.as_vec3() + (min+max)*0.5, max-min + Vec3::splat(0.005), BLACK);
+            }
         }
         set_default_camera();
         let dark = Color::from_rgba(13, 25, 34, 205);
@@ -687,4 +708,37 @@ fn java_chunk_collision_fixture() {
     world.load_at(&column, 5, 5);
     assert!(world.hits(vec3(7.5, 1.8, 5.5))); // Reload preserves collision.
 
+}
+
+
+#[test]
+fn java_chunk_target_fixture() {
+    use crate::chunk::Section;
+    let refs = include_str!("../tests/fixtures/26.4.1-block-targets.txt");
+    let offset = ivec3(8, 8, 8);
+    let offset_vec = offset.as_vec3();
+    let mut world = World::new();
+    let mut previous = None;
+    let mut failures = Vec::new();
+    assert_eq!(refs.lines().count(), 1272);
+    for row in refs.lines() {
+        let v = row.split_whitespace().map(|x| x.parse::<f64>().unwrap()).collect::<Vec<_>>();
+        let id = v[0] as u32;
+        if previous != Some(id) {
+            world.clear_column(8, 8);
+            let mut blocks = vec![0; 4096];
+            blocks[8*256] = id;
+            world.load_at(&Column {x: 0,z: 0,sections: vec![Section {blocks, biomes: vec![0;64], non_air: 1, fluids: 0}]}, 8, 8);
+            previous = Some(id);
+        }
+        world.set(offset + IVec3::Z, if v[1] > 0. {3} else {0});
+        let coords = |i: usize| vec3(v[i] as f32, v[i+1] as f32, v[i+2] as f32);
+        let hit = world.pick_block(offset_vec + coords(2), offset_vec + coords(5));
+        let correct = if v[8] < 0. {hit.is_none()} else {
+            hit.is_some_and(|h| h.face == v[8] as u8 && h.pos == offset + coords(9).as_ivec3()
+                && h.point.distance(offset_vec + coords(12)) < 0.00002)
+        };
+        if !correct {failures.push((row, hit));}
+    }
+    assert!(failures.is_empty(), "{} Java/Rust disagreements; first four {:?}", failures.len(), &failures[..failures.len().min(4)]);
 }

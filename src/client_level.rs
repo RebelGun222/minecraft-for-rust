@@ -89,7 +89,7 @@ impl Level{
         let p=eye.floor().as_ivec3()+self.origin;
         self.epoch>0 && !self.closed && self.tiles.contains_key(&(p.x>>4,p.z>>4))
     }
-    pub fn tick(&mut self,w:&World,eye:Vec3,yaw:f32,pitch:f32,slot:usize,old:usize,target:Option<(IVec3,IVec3)>,hit:Vec3,active:bool){
+    pub fn tick(&mut self,w:&World,eye:Vec3,yaw:f32,pitch:f32,slot:usize,old:usize,target:Option<BlockTarget>,active:bool){
         if !self.ready(eye){return}
         let now=get_time();
         let send=|i|{let _=self.link.commands.try_send(i);};
@@ -99,10 +99,8 @@ impl Level{
             self.last=now;
         }
         if old!=slot{send(Input::Slot(slot))}
-        let selected=target.filter(|_|active).map(|(p,near)|{
-            let n=near-p;
-            let face=match (n.x,n.y,n.z){(_, -1,_)=>0,(_,1,_)=>1,(_,_, -1)=>2,(_,_,1)=>3,(-1,_,_)=>4,_=>5};
-            ((p+self.origin).to_array(),face,(hit-p.as_vec3()).to_array())
+        let selected=target.filter(|_|active).map(|hit|{
+            ((hit.pos+self.origin).to_array(),hit.face,(hit.point-hit.pos.as_vec3()).to_array())
         });
         if let Some((p,f,start))=self.dig{
             if !is_mouse_button_down(MouseButton::Left)||selected.map(|s|s.0)!=Some(p){

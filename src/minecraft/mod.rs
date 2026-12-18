@@ -1,3 +1,4 @@
+pub mod block_target;
 pub mod block_collision;
 pub mod core;
 pub mod vec_delta_codec;
