@@ -82,12 +82,36 @@ fn unpack<R:Read+Seek>(stream:R,out:&Path)->Result<()> {
     ensure!(doc["minecraft"]["version"].as_str()==Some("26.3"),"Архив не для версии 26.3");
     Ok(())
 }
+fn version_name(release:&Release)->Result<String>{
+    ensure!(release.build>0&&release.sha256.len()==64&&release.sha256.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')),"Некорректное имя игрового релиза");
+    Ok(format!("26.3-{}{}-{}",if release.preview{"test-"}else{""},release.build,&release.sha256[..12]))
+}
+fn existing_in(versions:&Path,release:&Release)->Result<Option<PathBuf>>{
+    if !regular_dir(versions){return Ok(None);}
+    let path=versions.join(version_name(release)?);
+    if !regular_dir(&path){return Ok(None);}
+    for binary in ["horizon-client.exe","horizon-prepare.exe"]{
+        let e=path.join(binary);
+        if !fs::symlink_metadata(&e).is_ok_and(|m|m.is_file()&&!m.file_type().is_symlink())||pe_x64(&e).is_err(){return Ok(None);}
+    }
+    let Ok(f)=File::open(path.join("research-lock.json")) else{return Ok(None)};
+    let Ok(doc)=serde_json::from_reader::<_,serde_json::Value>(f.take(1024*1024+1))else{return Ok(None)};
+    if doc["minecraft"]["version"].as_str()!=Some("26.3"){return Ok(None);}
+    Ok(Some(path))
+}
+#[cfg(windows)]
+pub fn locate_existing(release:&Release)->Option<PathBuf>{
+    let p=std::env::var_os("APPDATA").map(PathBuf::from).filter(|p|p.is_absolute())?;
+    let minecraft=p.join(".minecraft"); let atomic=minecraft.join("atomic");
+    if !regular_dir(&p)||!regular_dir(&minecraft)||!regular_dir(&atomic){return None;}
+    existing_in(&atomic.join("versions"),release).ok().flatten()
+}
 fn install_verified<R:Read>(release:&Release,input:R,versions:&Path)->Result<PathBuf>{
     let expected=release.canonical_download_url();
     ensure!(release.url==expected&&release.build>0&&(1..=MAX_ZIP).contains(&release.bytes),"Неизвестный релиз игры");
     ensure!(release.sha256.len()==64&&release.sha256.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')),"Некорректный SHA-256");
     ensure!(regular_dir(versions),"Некорректная папка установки");
-    let name=format!("26.3-{}{}-{}",if release.preview{"test-"}else{""},release.build,&release.sha256[..12]);
+    let name=version_name(release)?;
     let final_path=versions.join(name);
     ensure!(!final_path.try_exists()?,"Эта сборка уже установлена, файлы не изменены");
     let stage=tempfile::Builder::new().prefix(".incoming-").tempdir_in(versions)?;
@@ -155,6 +179,9 @@ mod tests {
         let tmp=tempfile::tempdir().unwrap(); let bytes=zip(None);let r=release(&bytes);
         let folder=install_verified(&r,&bytes[..],tmp.path()).unwrap();
         assert!(folder.join("horizon-client.exe").is_file());
+        assert_eq!(existing_in(tmp.path(),&r).unwrap(),Some(folder.clone()));
+        fs::remove_file(folder.join("horizon-prepare.exe")).unwrap();
+        assert_eq!(existing_in(tmp.path(),&r).unwrap(),None);
         assert!(install_verified(&r,&bytes[..],tmp.path()).is_err());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(),1);
     }

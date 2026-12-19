@@ -5,6 +5,7 @@ const GAME_VERSION:&str="26.3";
 enum State { MissingRoot, MissingVersion, MissingAssets, Found }
 pub struct Layout { pub root:Option<PathBuf>, state:State }
 impl Layout {
+    pub fn found(&self)->bool{self.state==State::Found}
     pub fn label(&self)->&'static str{
         match self.state{
             State::MissingRoot=>"Стандартная папка .minecraft не найдена.",

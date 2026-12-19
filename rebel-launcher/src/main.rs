@@ -171,7 +171,7 @@ fn open_item(target:impl AsRef<std::ffi::OsStr>)->std::io::Result<()> {
 }
 fn release_check()->Result<Option<Release>,String>{
     let agent=ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
-    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.6")
+    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.7")
         .set("Accept","application/vnd.github+json").call().map_err(|e| match e {
             ureq::Error::Status(403 | 429, _) => "GitHub отклонил запрос. Попробуйте позже.".to_owned(),
             ureq::Error::Status(code, _) => format!("GitHub вернул HTTP {code}."),
@@ -181,7 +181,7 @@ fn release_check()->Result<Option<Release>,String>{
     response.into_reader().take(512*1024+1).read_to_end(&mut raw).map_err(|e|e.to_string())?;
     parse_feed(&raw,0).map_err(|e|format!("Некорректный ответ GitHub: {e:?}"))
 }
-type Check = mpsc::Receiver<Result<Option<Release>,String>>;
+type Check = mpsc::Receiver<Result<Option<(Release,Option<PathBuf>)>,String>>;
 type Install = mpsc::Receiver<Result<PathBuf,String>>;
 #[derive(Clone,Copy)]
 enum Intent{Check,Download}
@@ -189,7 +189,16 @@ enum Intent{Check,Download}
 fn launch_probe(pending:&mut Option<(Intent,Check)>, intent:Intent, status:&mut String){
     if pending.is_some(){return;}
     let (tx,rx)=mpsc::channel();*pending=Some((intent,rx));*status="Проверяем релизы GitHub…".into();
-    std::thread::spawn(move||{let _=tx.send(release_check());});
+    std::thread::spawn(move||{
+        let found=release_check().map(|release|release.map(|r|{
+            #[cfg(windows)]
+            let installed=game_install::locate_existing(&r);
+            #[cfg(not(windows))]
+            let installed=None;
+            (r,installed)
+        }));
+        let _=tx.send(found);
+    });
 }
 fn main(){
     #[cfg(windows)]
@@ -209,7 +218,7 @@ async fn run(){
     let mut install:Option<Install>=None;
     let mut installed:Option<PathBuf>=None;
     let mut game_is_preview=false;
-    let layout=minecraft_layout::probe_default();
+    let mut layout=minecraft_layout::probe_default();
     launch_probe(&mut pending,Intent::Check,&mut status);
     #[cfg(windows)]
     let mut updater=self_update::Menu::new();
@@ -228,8 +237,13 @@ async fn run(){
                     match result {
                         Ok(None)=>{game_is_preview=false;status="Совместимый релиз игры пока не опубликован.".into();},
                         Err(e)=>status=e,
-                        Ok(Some(release))=>{
+                        Ok(Some((release,existing)))=>{
                           game_is_preview=release.preview;
+                          if let Some(path)=existing{
+                            installed=Some(path);
+                            status=format!("Установлена сборка 26.3 №{}.",release.build);
+                            continue;
+                          }
                           match intent {
                             Intent::Check=>status=format!("Доступна {} сборка 26.3 №{}.",if release.preview{"тестовая"}else{"стабильная"},release.build),
                             Intent::Download=>{
@@ -273,7 +287,7 @@ async fn run(){
         core_mark(12.,7.,0.27,0.);
         tracked(&f.title,"ATOMIC",58.,33.,17,FG,5.);
         text(&f.ui,"/  CORE",185.,32.,13,MUTED);
-        text(&f.mono,"ATOMIC  /  v0.6.0",14.,710.,12,MUTED);
+        text(&f.mono,"ATOMIC  /  v0.7.0",14.,710.,12,MUTED);
         text(&f.mono,"WINDOWS  x64",939.,710.,12,MUTED);
         let available=pending.is_none()&&install.is_none();
         let download_label=if game_is_preview{"Скачать тестовый ZIP"}else{"Скачать игру"};
@@ -288,7 +302,11 @@ async fn run(){
                 text(&f.mono,"HORIZON 26.3",X+22.,222.,13,A);
                 text(&f.title,"MINECRAFT",X+22.,272.,37,FG);
                 text(&f.ui,&profile.nick,X+22.,301.,17,MUTED);
-                if cmd(&f,download_label,Rect::new(X+22.,315.,190.,42.),true,available){action=Some(Intent::Download);}
+                let play=Rect::new(X+22.,315.,145.,42.);
+                area(play,PANEL);border(play);text(&f.ui,"Играть",play.x+14.,play.y+27.,15,MUTED);
+                if cmd(&f,download_label,Rect::new(X+178.,315.,190.,42.),installed.is_none(),available&&installed.is_none()){action=Some(Intent::Download);}
+                let why=if installed.is_none(){"Сначала скачай клиент 26.3"}else if !layout.found(){"Нужна установленная копия Minecraft 26.3"}else{"Не подключён официальный вход Microsoft"};
+                text(&f.ui,why,X+384.,342.,14,MUTED);
                 let mid=X+W/2.;
                 for (i,(key,value)) in [("Игровой профиль","Основной".to_owned()),("Режим запуска","Клиент не подключён".into()),
                     ("Память (настройка)",format!("{} MB",profile.ram)),("Исполняемый файл",if installed.is_some(){"Пакет установлен".into()}else{"Не установлен".into()})].into_iter().enumerate() {
@@ -297,6 +315,10 @@ async fn run(){
                     text(&f.ui,key,x+12.,y+20.,13,MUTED);text(&f.ui,&value,x+12.,y+45.,17,FG);
                 }
                 text(&f.ui,&status,X,553.,15,MUTED);
+                if cmd(&f,"Проверить готовность",Rect::new(X,565.,190.,40.),false,true){
+                    layout=minecraft_layout::probe_default();
+                    action=Some(Intent::Check);
+                }
                 if cmd(&f,"Открыть загрузки",Rect::new(X+W-200.,565.,200.,40.),false,true){page=Page::Downloads;}
             }
             Page::Builds=>{
@@ -305,14 +327,14 @@ async fn run(){
                 core_mark(X+12.,185.,85./140.,0.);
                 text(&f.ui,"Основной профиль",X+110.,218.,18,FG);
                 text(&f.ui,&status,X+110.,250.,15,MUTED);
-                if cmd(&f,download_label,Rect::new(X,310.,200.,42.),true,available){action=Some(Intent::Download);}
+                if cmd(&f,download_label,Rect::new(X,310.,200.,42.),true,available&&installed.is_none()){action=Some(Intent::Download);}
             }
             Page::Downloads=>{
                 section_title(&f,"Загрузки");
                 area(Rect::new(X,175.,W,154.),PANEL);
                 text(&f.title,"Minecraft 26.3",X+16.,211.,19,FG);
                 text(&f.ui,&status,X+16.,245.,15,MUTED);
-                if cmd(&f,download_label,Rect::new(X+16.,269.,170.,40.),true,available){action=Some(Intent::Download);}
+                if cmd(&f,download_label,Rect::new(X+16.,269.,170.,40.),true,available&&installed.is_none()){action=Some(Intent::Download);}
                 if cmd(&f,"Проверить релизы",Rect::new(X+198.,269.,180.,40.),false,available){action=Some(Intent::Check);}
                 if let Some(path)=&installed{
                     if cmd(&f,"Открыть папку",Rect::new(X+390.,269.,160.,40.),false,true)&&open_item(path).is_err(){status="Не удалось открыть папку.".into();}
