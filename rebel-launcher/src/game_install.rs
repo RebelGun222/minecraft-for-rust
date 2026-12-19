@@ -1,5 +1,7 @@
 use anyhow::{Context,Result,ensure};
-use rebel_launcher::{Release,WINDOWS_X64_ASSET};
+use rebel_launcher::Release;
+#[cfg(test)]
+use rebel_launcher::WINDOWS_X64_ASSET;
 use sha2::{Digest,Sha256};
 use std::{collections::BTreeSet,fs::{self,File,OpenOptions},io::{self,Read,Seek,Write},path::{Path,PathBuf}};
 use zip::ZipArchive;
@@ -81,11 +83,11 @@ fn unpack<R:Read+Seek>(stream:R,out:&Path)->Result<()> {
     Ok(())
 }
 fn install_verified<R:Read>(release:&Release,input:R,versions:&Path)->Result<PathBuf>{
-    let expected=format!("https://github.com/RebelGun222/minecraft-for-rust/releases/download/horizon-26.3-win-{}/{WINDOWS_X64_ASSET}",release.build);
+    let expected=release.canonical_download_url();
     ensure!(release.url==expected&&release.build>0&&(1..=MAX_ZIP).contains(&release.bytes),"Неизвестный релиз игры");
     ensure!(release.sha256.len()==64&&release.sha256.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')),"Некорректный SHA-256");
     ensure!(regular_dir(versions),"Некорректная папка установки");
-    let name=format!("26.3-{}-{}",release.build,&release.sha256[..12]);
+    let name=format!("26.3-{}{}-{}",if release.preview{"test-"}else{""},release.build,&release.sha256[..12]);
     let final_path=versions.join(name);
     ensure!(!final_path.try_exists()?,"Эта сборка уже установлена, файлы не изменены");
     let stage=tempfile::Builder::new().prefix(".incoming-").tempdir_in(versions)?;
@@ -111,7 +113,7 @@ fn install_verified<R:Read>(release:&Release,input:R,versions:&Path)->Result<Pat
 pub fn download(release:Release)->Result<PathBuf>{
     let root=PathBuf::from(std::env::var_os("APPDATA").context("Не найдена папка AppData")?);
     ensure!(root.is_absolute(),"Не найден корректный AppData");
-    let expected=format!("https://github.com/RebelGun222/minecraft-for-rust/releases/download/horizon-26.3-win-{}/{WINDOWS_X64_ASSET}",release.build);
+    let expected=release.canonical_download_url();
     ensure!(release.url==expected&&release.build>0&&(1..=MAX_ZIP).contains(&release.bytes),"Неизвестный релиз игры");
     let agent=ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(180)).redirects(0).build();
     let mut url=expected;let mut response=None;
@@ -148,7 +150,7 @@ mod tests {
         if let Some(extra)=extra{w.start_file(extra,SimpleFileOptions::default()).unwrap();w.write_all(b"unexpected").unwrap();}
         w.finish().unwrap().into_inner()
     }
-    fn release(b:&[u8])->Release{Release{build:42,sha256:format!("{:x}",Sha256::digest(b)),bytes:b.len() as u64,url:format!("https://github.com/RebelGun222/minecraft-for-rust/releases/download/horizon-26.3-win-42/{WINDOWS_X64_ASSET}")}}
+    fn release(b:&[u8])->Release{Release{build:42,preview:false,sha256:format!("{:x}",Sha256::digest(b)),bytes:b.len() as u64,url:format!("https://github.com/RebelGun222/minecraft-for-rust/releases/download/horizon-26.3-win-42/{WINDOWS_X64_ASSET}")}}
     #[test]fn staged_game_does_not_replace_an_existing_install(){
         let tmp=tempfile::tempdir().unwrap(); let bytes=zip(None);let r=release(&bytes);
         let folder=install_verified(&r,&bytes[..],tmp.path()).unwrap();
@@ -163,4 +165,21 @@ mod tests {
         assert!(install_verified(&release(&archive),&archive[..],tmp.path()).is_err());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(),0);
     }
+    #[test]
+    #[ignore = "requires the verified CI candidate archive"]
+    fn verified_windows_candidate_installs_without_touching_existing_files(){
+        let path=std::env::var_os("ATOMIC_CANDIDATE_ZIP").expect("candidate path");
+        let zip=std::fs::read(path).unwrap();
+        let mut r=release(&zip);
+        assert_eq!(r.sha256,"60ece98b9392b4ce2a03d491c78264169ceb2264de10e6d0cc9a0552856e8a84");
+        r.build=1;r.preview=true;r.url=r.canonical_download_url();
+        let dir=tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("vanilla-test"),b"unchanged").unwrap();
+        let installed=install_verified(&r,&zip[..],dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("vanilla-test")).unwrap(),b"unchanged");
+        assert!(installed.join("horizon-client.exe").is_file());
+        assert!(installed.join("horizon-prepare.exe").is_file());
+        assert!(!installed.join("horizon-launcher.exe").exists());
+    }
+
 }

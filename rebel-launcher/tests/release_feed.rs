@@ -60,3 +60,25 @@ fn feed_has_size_and_shape_limits() {
     assert_eq!(parse_feed(&vec![b' '; 512 * 1024 + 1], 0), Err(FeedError::TooLarge));
     assert_eq!(parse(0, vec![json!(null);31]), Err(FeedError::TooManyEntries));
 }
+
+fn test_release(n:u64)->Value{
+    let tag=format!("horizon-26.3-test-win-{n}");
+    let mut row=release(n);
+    row["tag_name"]=json!(tag);
+    row["prerelease"]=json!(true);
+    row["assets"][0]["browser_download_url"]=json!(format!(
+        "https://github.com/RebelGun222/minecraft-for-rust/releases/download/{tag}/{WINDOWS_X64_ASSET}"
+    ));
+    row
+}
+#[test]
+fn preview_is_found_by_default_but_a_stable_build_has_priority(){
+    let test=parse(0,vec![test_release(3),test_release(7)]).unwrap().unwrap();
+    assert!(test.preview);
+    assert_eq!(test.build,7);
+    let stable=parse(0,vec![test_release(40),release(1)]).unwrap().unwrap();
+    assert!(!stable.preview);
+    assert_eq!(stable.build,1);
+    let mut invalid=test_release(8);invalid["prerelease"]=json!(false);
+    assert_eq!(parse(0,vec![invalid]).unwrap(),None);
+}

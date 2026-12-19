@@ -5,6 +5,7 @@ mod self_update;
 #[cfg(any(windows,test))]
 mod game_install;
 mod profile;
+mod minecraft_layout;
 use macroquad::prelude::*;
 use rebel_launcher::{parse_feed, Release, RELEASE_FEED};
 use std::{io::Read, path::PathBuf, sync::mpsc, time::Duration};
@@ -170,7 +171,7 @@ fn open_item(target:impl AsRef<std::ffi::OsStr>)->std::io::Result<()> {
 }
 fn release_check()->Result<Option<Release>,String>{
     let agent=ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
-    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.5")
+    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.6")
         .set("Accept","application/vnd.github+json").call().map_err(|e| match e {
             ureq::Error::Status(403 | 429, _) => "GitHub отклонил запрос. Попробуйте позже.".to_owned(),
             ureq::Error::Status(code, _) => format!("GitHub вернул HTTP {code}."),
@@ -207,6 +208,9 @@ async fn run(){
     let mut pending:Option<(Intent,Check)>=None;
     let mut install:Option<Install>=None;
     let mut installed:Option<PathBuf>=None;
+    let mut game_is_preview=false;
+    let layout=minecraft_layout::probe_default();
+    launch_probe(&mut pending,Intent::Check,&mut status);
     #[cfg(windows)]
     let mut updater=self_update::Menu::new();
     #[cfg(windows)]
@@ -222,10 +226,12 @@ async fn run(){
                 Ok(result)=>{
                     pending=None;
                     match result {
-                        Ok(None)=>status="Совместимый релиз игры пока не опубликован.".into(),
+                        Ok(None)=>{game_is_preview=false;status="Совместимый релиз игры пока не опубликован.".into();},
                         Err(e)=>status=e,
-                        Ok(Some(release))=>match intent {
-                            Intent::Check=>status=format!("Доступна версия 26.3, сборка №{}.",release.build),
+                        Ok(Some(release))=>{
+                          game_is_preview=release.preview;
+                          match intent {
+                            Intent::Check=>status=format!("Доступна {} сборка 26.3 №{}.",if release.preview{"тестовая"}else{"стабильная"},release.build),
                             Intent::Download=>{
                                 #[cfg(windows)]
                                 {
@@ -236,6 +242,7 @@ async fn run(){
                                 #[cfg(not(windows))]
                                 {status="Загрузка игры доступна в Windows-версии Atomic.".into();}
                             }
+                          }
                         }
                     }
                 }
@@ -266,9 +273,10 @@ async fn run(){
         core_mark(12.,7.,0.27,0.);
         tracked(&f.title,"ATOMIC",58.,33.,17,FG,5.);
         text(&f.ui,"/  CORE",185.,32.,13,MUTED);
-        text(&f.mono,"ATOMIC  /  v0.5.0",14.,710.,12,MUTED);
+        text(&f.mono,"ATOMIC  /  v0.6.0",14.,710.,12,MUTED);
         text(&f.mono,"WINDOWS  x64",939.,710.,12,MUTED);
         let available=pending.is_none()&&install.is_none();
+        let download_label=if game_is_preview{"Скачать тестовый ZIP"}else{"Скачать игру"};
         let mut action=None;
         match page {
             Page::Home=>{
@@ -280,7 +288,7 @@ async fn run(){
                 text(&f.mono,"HORIZON 26.3",X+22.,222.,13,A);
                 text(&f.title,"MINECRAFT",X+22.,272.,37,FG);
                 text(&f.ui,&profile.nick,X+22.,301.,17,MUTED);
-                if cmd(&f,"Скачать игру",Rect::new(X+22.,315.,190.,42.),true,available){action=Some(Intent::Download);}
+                if cmd(&f,download_label,Rect::new(X+22.,315.,190.,42.),true,available){action=Some(Intent::Download);}
                 let mid=X+W/2.;
                 for (i,(key,value)) in [("Игровой профиль","Основной".to_owned()),("Режим запуска","Клиент не подключён".into()),
                     ("Память (настройка)",format!("{} MB",profile.ram)),("Исполняемый файл",if installed.is_some(){"Пакет установлен".into()}else{"Не установлен".into()})].into_iter().enumerate() {
@@ -297,14 +305,14 @@ async fn run(){
                 core_mark(X+12.,185.,85./140.,0.);
                 text(&f.ui,"Основной профиль",X+110.,218.,18,FG);
                 text(&f.ui,&status,X+110.,250.,15,MUTED);
-                if cmd(&f,"Скачать игру",Rect::new(X,310.,200.,42.),true,available){action=Some(Intent::Download);}
+                if cmd(&f,download_label,Rect::new(X,310.,200.,42.),true,available){action=Some(Intent::Download);}
             }
             Page::Downloads=>{
                 section_title(&f,"Загрузки");
                 area(Rect::new(X,175.,W,154.),PANEL);
                 text(&f.title,"Minecraft 26.3",X+16.,211.,19,FG);
                 text(&f.ui,&status,X+16.,245.,15,MUTED);
-                if cmd(&f,"Скачать игру",Rect::new(X+16.,269.,170.,40.),true,available){action=Some(Intent::Download);}
+                if cmd(&f,download_label,Rect::new(X+16.,269.,170.,40.),true,available){action=Some(Intent::Download);}
                 if cmd(&f,"Проверить релизы",Rect::new(X+198.,269.,180.,40.),false,available){action=Some(Intent::Check);}
                 if let Some(path)=&installed{
                     if cmd(&f,"Открыть папку",Rect::new(X+390.,269.,160.,40.),false,true)&&open_item(path).is_err(){status="Не удалось открыть папку.".into();}
@@ -334,7 +342,13 @@ async fn run(){
                 }
                 text(&f.ui,"Сохраняется в профиле, но не меняет память нативного клиента.",X,380.,14,MUTED);
                 text(&f.ui,&status,X,415.,14,MUTED);
-                if cmd(&f,"Лицензии",Rect::new(X,440.,160.,38.),false,true){page=Page::Licenses;}
+                text(&f.ui,"Ресурсы Minecraft 26.3",X,463.,18,FG);
+                text(&f.ui,layout.label(),X,493.,14,MUTED);
+                if let Some(path)=layout.root.as_ref(){
+                    let display:String=path.display().to_string().chars().take(95).collect();
+                    text(&f.ui,&display,X,518.,14,MUTED);
+                }
+                if cmd(&f,"Лицензии",Rect::new(X,546.,160.,38.),false,true){page=Page::Licenses;}
             }
             Page::Profile=>{
                 section_title(&f,"Профиль");

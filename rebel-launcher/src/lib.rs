@@ -9,6 +9,7 @@ pub const RELEASE_FEED: &str =
     "https://api.github.com/repos/RebelGun222/minecraft-for-rust/releases?per_page=30";
 pub const WINDOWS_X64_ASSET: &str = "rebel-26.3-windows-x64.zip";
 const TAG_PREFIX: &str = "horizon-26.3-win-";
+const TEST_TAG_PREFIX: &str = "horizon-26.3-test-win-";
 const DOWNLOAD_BASE: &str = "https://github.com/RebelGun222/minecraft-for-rust/releases/download";
 const FEED_LIMIT: usize = 512 * 1024;
 const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
@@ -16,6 +17,7 @@ const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Release {
     pub build: u64,
+    pub preview: bool,
     pub sha256: String,
     pub bytes: u64,
     pub url: String,
@@ -29,12 +31,20 @@ pub enum FeedError {
     DuplicateBuild(u64),
 }
 
+impl Release {
+    pub fn canonical_download_url(&self)->String {
+        let prefix=if self.preview{TEST_TAG_PREFIX}else{TAG_PREFIX};
+        format!("{DOWNLOAD_BASE}/{prefix}{}/{WINDOWS_X64_ASSET}",self.build)
+    }
+}
+
 fn candidate(row: &Value, installed: u64) -> Option<Release> {
-    if row["draft"].as_bool() != Some(false) || row["prerelease"].as_bool() != Some(false) {
+    if row["draft"].as_bool() != Some(false) {
         return None;
     }
     let tag = row["tag_name"].as_str()?;
-    let n = tag.strip_prefix(TAG_PREFIX)?;
+    let preview=row["prerelease"].as_bool()?;
+    let n = tag.strip_prefix(if preview{TEST_TAG_PREFIX}else{TAG_PREFIX})?;
     let build = n.parse::<u64>().ok()?;
     if build == 0 || build <= installed || n != build.to_string() {
         return None;
@@ -60,7 +70,7 @@ fn candidate(row: &Value, installed: u64) -> Option<Release> {
     if asset["browser_download_url"].as_str() != Some(url.as_str()) {
         return None;
     }
-    Some(Release { build, sha256: hash.to_owned(), bytes, url })
+    Some(Release { build, preview, sha256: hash.to_owned(), bytes, url })
 }
 
 pub fn parse_feed(raw: &[u8], installed_build: u64) -> Result<Option<Release>, FeedError> {
@@ -74,10 +84,10 @@ pub fn parse_feed(raw: &[u8], installed_build: u64) -> Result<Option<Release>, F
     let mut seen = BTreeSet::new();
     let mut best: Option<Release> = None;
     for item in rows.iter().filter_map(|row| candidate(row, installed_build)) {
-        if !seen.insert(item.build) {
+        if !seen.insert((item.preview,item.build)) {
             return Err(FeedError::DuplicateBuild(item.build));
         }
-        if best.as_ref().is_none_or(|previous| item.build > previous.build) {
+        if best.as_ref().is_none_or(|previous| (!item.preview, item.build) > (!previous.preview, previous.build)) {
             best = Some(item);
         }
     }
