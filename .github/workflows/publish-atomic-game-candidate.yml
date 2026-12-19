@@ -1,0 +1,54 @@
+name: Publish approved 26.3 candidate
+on:
+  push:
+    branches: ['port/horizon-26.3']
+    paths: ['.github/workflows/publish-atomic-game-candidate.yml']
+permissions: {}
+jobs:
+  publish:
+    if: >-
+      github.repository == 'RebelGun222/minecraft-for-rust' &&
+      github.ref == 'refs/heads/port/horizon-26.3' &&
+      github.event.before == '1165fef542b70a9754b04776f490cb3d7762efe7' &&
+      github.event.head_commit.message == 'Publish approved 26.3 Windows candidate as a prerelease'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: RebelGun222/minecraft-for-rust
+      BUILD_COMMIT: 4606dc5775a327f666c3d27caca65ed8d225b6b0
+      TAG: horizon-26.3-test-win-1
+    steps:
+      - name: Verify the exact tested package
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/50411334624" --jq '[.head_sha, .status, .conclusion] | @tsv' |
+            grep -Fx "$(printf '%s\tcompleted\tsuccess' "$BUILD_COMMIT")"
+          gh api "repos/$GH_REPO/actions/artifacts/17279802737" --jq '.workflow_run.head_sha' | grep -Fx "$BUILD_COMMIT"
+          gh api "repos/$GH_REPO/actions/artifacts/17279802737/zip" > ci.zip
+          echo '5259257a3e6241064924d689d1454a4caa6e9d9d91ac0ba6ea44e5ab9ded50c2  ci.zip' | sha256sum -c
+          unzip -p ci.zip 'Atomic-Game-26.3-Windows-x64-candidate.zip' > rebel-26.3-windows-x64.zip
+          echo '60ece98b9392b4ce2a03d491c78264169ceb2264de10e6d0cc9a0552856e8a84  rebel-26.3-windows-x64.zip' | sha256sum -c
+          unzip -Z1 rebel-26.3-windows-x64.zip > package-files.txt
+          grep -Fx 'AtomicGame263/horizon-client.exe' package-files.txt
+          grep -Fx 'AtomicGame263/horizon-prepare.exe' package-files.txt
+          if grep -iE '\.jar$|horizon-launcher\.exe$' package-files.txt; then exit 1; fi
+      - name: Publish only the approved test artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'Release already exists; not overwriting it.' >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Тестовый пакет Horizon 26.3 для Windows x64: клиент и подготовщик ресурсов. Сборка из указанного исходного коммита и ответы команд `--launch-api` проверены. Запуск мира и сквозная установка с учётной записью Windows ещё не проверены.
+
+          Horizon Launcher, оригинальные JAR и ресурсы Minecraft не входят в ZIP. Для игрового запуска нужны штатная проверка владения и ресурсы установленной копии 26.3. Это не готовая к игре автономная сборка.
+          EOF
+          gh release create "$TAG" rebel-26.3-windows-x64.zip --repo "$GH_REPO" --target "$BUILD_COMMIT" --prerelease --latest=false --title 'Horizon 26.3 · Windows x64 — тестовый пакет 1' --notes-file notes.md
+          gh release view "$TAG" --repo "$GH_REPO" --json url,isPrerelease,isDraft,assets
