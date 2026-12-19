@@ -2,15 +2,18 @@
 
 #[cfg(any(windows, test))]
 mod self_update;
+#[cfg(any(windows,test))]
+mod game_install;
+mod profile;
 use macroquad::prelude::*;
 use rebel_launcher::{parse_feed, Release, RELEASE_FEED};
-use std::{collections::VecDeque, io::Read, sync::mpsc, time::Duration};
+use std::{io::Read, path::PathBuf, sync::mpsc, time::Duration};
 
-const BG: Color = Color::from_hex(0x191820);
-const RAIL: Color = Color::from_hex(0x141318);
-const PANEL: Color = Color::from_hex(0x211f29);
-const LINE: Color = Color::from_hex(0x353141);
-const SELECT: Color = Color::from_hex(0x312747);
+const BG: Color = Color::from_hex(0x141318);
+const RAIL: Color = Color::from_hex(0x18161e);
+const PANEL: Color = Color::from_hex(0x1e1c25);
+const LINE: Color = Color::from_hex(0x312c3b);
+const SELECT: Color = Color::from_hex(0x302741);
 const A: Color = Color::from_hex(0xa48cf2);
 const PALE: Color = Color::from_hex(0xc4b5fd);
 const CORE: Color = Color::from_hex(0x8063ce);
@@ -19,17 +22,16 @@ const MUTED: Color = Color::from_hex(0xaaa2b8);
 
 const WIDTH: f32 = 1100.;
 const HEIGHT: f32 = 720.;
-const RAIL_W: f32 = 52.;
-const TOP: f32 = 48.;
-const FOOT: f32 = 676.;
-const X: f32 = 84.;
-const W: f32 = 984.;
+const RAIL_W: f32 = 196.;
+const TOP: f32 = 52.;
+const FOOT: f32 = 690.;
+const X: f32 = 224.;
+const W: f32 = 848.;
 const INTER_OFL:&str=include_str!("../assets/fonts/Inter-OFL.txt");
 const MONO_OFL:&str=include_str!("../assets/fonts/JetBrainsMono-OFL.txt");
-const UPDATE_BUTTON: Rect = Rect::new(879., 683., 189., 29.);
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Home, Updates, Log, Licenses }
+enum Page { Home, Builds, Downloads, Settings, Profile, Licenses }
 struct Fonts { ui: Font, title: Font, mono: Font }
 impl Fonts {
     fn load() -> Self {
@@ -57,14 +59,6 @@ fn border(r: Rect) {
 }
 fn hovering(r:Rect)->bool {
     let (x,y)=mouse_position(); r.contains(vec2(x,y))
-}
-fn button(f: &Font, s: &str, r: Rect, active: bool) -> bool {
-    let hover=active&&hovering(r);
-    area(r,if hover { SELECT } else { PANEL }); border(r);
-    if hover {draw_rectangle(r.x,r.y,r.w,1.,A);}
-    let m=measure_text(s,Some(f),13,1.);
-    text(f,s,r.x+(r.w-m.width)/2.,r.y+r.h/2.+4.7,13,if active{FG}else{MUTED});
-    hover && is_mouse_button_pressed(MouseButton::Left)
 }
 fn shell_part(x:f32,y:f32,s:f32,c:Color,right:bool) {
     let p=|a:f32,b:f32|vec2(x+a*s,y+b*s);
@@ -122,62 +116,50 @@ fn config() -> Conf {
         ..Default::default()
     }
 }
-fn nav(f: &Fonts, page: &mut Page) {
-    for (i,(target,name)) in [(Page::Home,"Библиотека"),(Page::Updates,"Обновления"),(Page::Log,"Журнал")].into_iter().enumerate(){
-        let y=68.+i as f32*46.;
-        let r=Rect::new(6.,y,40.,40.);
-        let hover=hovering(r);
-        if *page==target||hover { area(r,SELECT); }
-        if *page==target {draw_rectangle(0.,y,2.,40.,A);}
-        let c=if *page==target||hover {PALE}else{MUTED};
-        let cx=26.;let cy=y+20.;
-        match target {
-            Page::Home=>{
-                for dy in [-8.,2.] {for dx in [-8.,2.] {draw_rectangle_lines(cx+dx,cy+dy,6.,6.,1.2,c);}}
-            }
-            Page::Updates=>{
-                draw_line(cx,cy-8.,cx,cy+3.,1.4,c);
-                draw_line(cx-4.,cy-1.,cx,cy+3.,1.4,c);draw_line(cx+4.,cy-1.,cx,cy+3.,1.4,c);
-                draw_line(cx-7.,cy+8.,cx+7.,cy+8.,1.4,c);
-            }
-            Page::Log|Page::Licenses=>{
-                draw_rectangle_lines(cx-7.,cy-8.,14.,16.,1.2,c);
-                for dy in [-3.,1.,5.] {draw_line(cx-4.,cy+dy,cx+4.,cy+dy,1.1,c);}
-            }
-        }
-        if hover {
-            if is_mouse_button_pressed(MouseButton::Left){*page=target;}
-            else {
-                let width=measure_text(name,Some(&f.ui),13,1.).width+20.;
-                area(Rect::new(54.,y+7.,width,26.),RAIL);
-                text(&f.ui,name,63.,y+25.,13,FG);
-            }
-        }
+fn cmd(f:&Fonts,label:&str,r:Rect,primary:bool,enabled:bool)->bool{
+    let hover=enabled&&hovering(r);
+    area(r,if primary&&enabled{A}else if hover{SELECT}else{PANEL});
+    border(r);
+    text(&f.ui,label,r.x+14.,r.y+r.h/2.+5.,15,if !enabled{MUTED}else if primary{BG}else{FG});
+    hover&&is_mouse_button_pressed(MouseButton::Left)
+}
+fn nav(f:&Fonts,page:&mut Page){
+    let nav=[(Some(Page::Home),"Главная"),(Some(Page::Builds),"Сборки"),(None,"Модификации"),(None,"Серверы"),
+        (Some(Page::Downloads),"Загрузки"),(Some(Page::Settings),"Настройки"),(Some(Page::Profile),"Профиль")];
+    text(&f.ui,"РАБОЧАЯ ОБЛАСТЬ",18.,86.,12,MUTED);
+    for (i,(view,label)) in nav.into_iter().enumerate(){
+        let y=110.+i as f32*47.;
+        let r=Rect::new(10.,y,175.,40.);
+        let active=view==Some(*page);let over=view.is_some()&&hovering(r);
+        if active||over{area(r,SELECT);}
+        if active{area(Rect::new(10.,y,3.,40.),A);}
+        text(&f.ui,label,24.,y+25.,15,if view.is_some(){FG}else{Color::from_hex(0x6a6277)});
+        if over&&is_mouse_button_pressed(MouseButton::Left){if let Some(v)=view{*page=v;}}
     }
 }
-fn banner(f:&Fonts) {
-    let r=Rect::new(X,106.,W,358.);
-    let sky0=Color::from_hex(0x211b37);let sky1=Color::from_hex(0x6e5a93);
-    for i in 0..358{
-        let t=i as f32/r.h;
-        area(Rect::new(r.x,r.y+i as f32,r.w,1.),Color::new(
-            sky0.r+(sky1.r-sky0.r)*t,sky0.g+(sky1.g-sky0.g)*t,sky0.b+(sky1.b-sky0.b)*t,1.));
-    }
-    let px=|x:f32|x*r.w/440.;let py=|y:f32|y*r.h/160.;
-    area(Rect::new(r.x+px(320.),r.y+py(24.),px(32.),py(32.)),Color::new(0.769,0.710,0.992,0.65));
-    let far=[(0.,115.),(30.,90.),(65.,65.),(100.,95.),(135.,110.),(175.,80.),(210.,55.),(240.,80.),(280.,105.),(315.,75.),(350.,90.),(390.,65.),(440.,65.)];
-    let near=[(0.,125.),(50.,108.),(100.,130.),(160.,112.),(220.,133.),(270.,115.),(310.,140.),(365.,108.),(405.,128.),(440.,128.)];
-    for (layer,c) in [(&far[..],0x39314d),(&near[..],0x242033)] {
-        for pair in layer.windows(2) {
-            let (x,y)=pair[0];let end=pair[1].0;
-            area(Rect::new(r.x+px(x),r.y+py(y),px(end-x)+0.35,r.h-py(y)),Color::from_hex(c));
-        }
-    }
-    area(Rect::new(r.x,r.y+py(148.),r.w,py(12.)),BG);
-    border(r);
-    tracked(&f.mono,"HORIZON  /  RUST",r.x+38.,r.y+69.,16,PALE,2.2);
-    text(&f.title,"MINECRAFT",r.x+36.,r.y+137.,56,FG);
-    text(&f.ui,"Твой мир. Твои правила.",r.x+39.,r.y+177.,22,PALE);
+fn section_title(f:&Fonts,title:&str){
+    text(&f.ui,"БИБЛИОТЕКА  /  MINECRAFT",X,85.,13,MUTED);
+    text(&f.title,title,X,136.,34,FG);
+}
+fn stripe(x:f32,y:f32,w:f32,h:f32,c:Color){
+    draw_triangle(vec2(x,y),vec2(x+w,y),vec2(x+w-100.,y+h),c);
+    draw_triangle(vec2(x,y),vec2(x+w-100.,y+h),vec2(x-100.,y+h),c);
+}
+fn tex(img:&image::RgbaImage)->Texture2D{
+    let t=Texture2D::from_rgba8(img.width() as u16,img.height() as u16,img.as_raw());
+    t.set_filter(FilterMode::Nearest);t
+}
+fn skin_preview(skin:&Texture2D,x:f32,y:f32){
+    let b=|sx:f32,sy:f32,w:f32,h:f32,dx:f32,dy:f32| {
+        draw_texture_ex(skin,x+dx,y+dy,WHITE,DrawTextureParams{source:Some(Rect::new(sx,sy,w,h)),
+            dest_size:Some(vec2(w*6.,h*6.)),..Default::default()});
+    };
+    let tall=skin.height()>=64.;
+    b(8.,8.,8.,8.,24.,0.);b(40.,8.,8.,8.,24.,0.);
+    b(20.,20.,8.,12.,24.,48.);b(44.,20.,4.,12.,0.,48.);
+    b(if tall{36.}else{44.},if tall{52.}else{20.},4.,12.,72.,48.);
+    b(4.,20.,4.,12.,24.,120.);b(if tall{20.}else{4.},if tall{52.}else{20.},4.,12.,48.,120.);
+    if tall{ b(20.,36.,8.,12.,24.,48.);b(44.,36.,4.,12.,0.,48.);b(52.,52.,4.,12.,72.,48.);b(4.,36.,4.,12.,24.,120.);b(4.,52.,4.,12.,48.,120.); }
 }
 fn open_item(target:impl AsRef<std::ffi::OsStr>)->std::io::Result<()> {
     #[cfg(windows)]
@@ -188,7 +170,7 @@ fn open_item(target:impl AsRef<std::ffi::OsStr>)->std::io::Result<()> {
 }
 fn release_check()->Result<Option<Release>,String>{
     let agent=ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
-    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.4")
+    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.5")
         .set("Accept","application/vnd.github+json").call().map_err(|e| match e {
             ureq::Error::Status(403 | 429, _) => "GitHub отклонил запрос. Попробуйте позже.".to_owned(),
             ureq::Error::Status(code, _) => format!("GitHub вернул HTTP {code}."),
@@ -199,183 +181,200 @@ fn release_check()->Result<Option<Release>,String>{
     parse_feed(&raw,0).map_err(|e|format!("Некорректный ответ GitHub: {e:?}"))
 }
 type Check = mpsc::Receiver<Result<Option<Release>,String>>;
-fn event(log:&mut VecDeque<String>, msg:String) {
-    if log.len()>=12 {log.pop_front();}
-    log.push_back(msg);
-}
-fn start_check(pending:&mut Option<Check>, status:&mut String, log:&mut VecDeque<String>) {
-    if pending.is_some(){return}
-    let (tx,rx)=mpsc::channel();
-    *pending=Some(rx);*status="Проверяем релизы игры…".into();
-    event(log,status.clone());
-    std::thread::spawn(move || {let _=tx.send(release_check());});
+type Install = mpsc::Receiver<Result<PathBuf,String>>;
+#[derive(Clone,Copy)]
+enum Intent{Check,Download}
+
+fn launch_probe(pending:&mut Option<(Intent,Check)>, intent:Intent, status:&mut String){
+    if pending.is_some(){return;}
+    let (tx,rx)=mpsc::channel();*pending=Some((intent,rx));*status="Проверяем релизы GitHub…".into();
+    std::thread::spawn(move||{let _=tx.send(release_check());});
 }
 fn main(){
     #[cfg(windows)]
-    if self_update::boot(){return;}
+    if self_update::boot(){return}
     macroquad::Window::from_config(config(),run());
 }
 async fn run(){
     let f=Fonts::load();
     let mut page=Page::Home;
-    let mut update="Релизы игры ещё не проверялись.".to_owned();
-    let mut selected:Option<Release>=None;
-    let mut pending:Option<Check>=None;
-    let mut log=VecDeque::new();
-    let mut license_scroll=0usize;
-    let license_lines:Vec<&str>=INTER_OFL.lines().chain(std::iter::once("")).chain(MONO_OFL.lines()).collect();
-    event(&mut log,"Atomic 0.4 запущен".to_owned());
+    let mut profile=profile::Profile::load();
+    let mut nick=profile.nick.clone();
+    let mut focused=false;
+    let mut skin=profile.preview().as_ref().map(tex);
+    let mut profile_status=String::from("Настройки локального профиля");
+    let mut status=String::from("Игровой клиент не подключён");
+    let mut pending:Option<(Intent,Check)>=None;
+    let mut install:Option<Install>=None;
+    let mut installed:Option<PathBuf>=None;
     #[cfg(windows)]
     let mut updater=self_update::Menu::new();
     #[cfg(windows)]
-    let mut last_updater=String::new();
-
-    let t0=get_time();
-    while get_time()-t0<0.28 {
-        let t=((get_time()-t0)/0.28) as f32;
-        clear_background(RAIL);
-        core_mark(494.,248.,0.8,(t*std::f32::consts::PI).sin()*8.);
-        tracked(&f.title,"ATOMIC",492.,398.,20,FG,6.);
-        next_frame().await;
-    }
-
-    #[cfg(windows)]
-    let mut mark_first_frame=true;
+    let mut mark_first=true;
+    let mut license_scroll=0usize;
+    let licenses:Vec<_>=INTER_OFL.lines().chain(std::iter::once("")).chain(MONO_OFL.lines()).collect();
     loop {
         #[cfg(windows)]
-        if let Some(menu)=&mut updater {
-            menu.poll();
-            if menu.status!=last_updater {
-                last_updater=menu.status.clone();
-                event(&mut log,last_updater.clone());
-            }
-            if menu.apply(){return;}
-        }
-        if let Some(rx)=&pending {
-            match rx.try_recv() {
+        if let Some(m)=&mut updater {m.poll();if m.apply(){return;}}
+        if let Some((intent,rx))=&pending{
+            let intent=*intent;
+            match rx.try_recv(){
                 Ok(result)=>{
                     pending=None;
-                    match result{
-                        Ok(Some(r))=>{update=format!("Найден игровой релиз №{}.",r.build);selected=Some(r);}
-                        Ok(None)=>{update="Подходящих новых релизов 26.3 нет.".into();selected=None;}
-                        Err(e)=>{update=e;selected=None;}
+                    match result {
+                        Ok(None)=>status="Совместимый релиз игры пока не опубликован.".into(),
+                        Err(e)=>status=e,
+                        Ok(Some(release))=>match intent {
+                            Intent::Check=>status=format!("Доступна версия 26.3, сборка №{}.",release.build),
+                            Intent::Download=>{
+                                #[cfg(windows)]
+                                {
+                                    status=format!("Скачиваем и проверяем сборку №{}…",release.build);
+                                    let (tx,rx)=mpsc::channel();install=Some(rx);
+                                    std::thread::spawn(move||{let _=tx.send(game_install::download(release).map_err(|e|e.to_string()));});
+                                }
+                                #[cfg(not(windows))]
+                                {status="Загрузка игры доступна в Windows-версии Atomic.".into();}
+                            }
+                        }
                     }
-                    event(&mut log,update.clone());
                 }
-                Err(mpsc::TryRecvError::Disconnected)=>{
-                    pending=None;update="Проверка прервалась.".into();event(&mut log,update.clone());
-                }
+                Err(mpsc::TryRecvError::Empty)=>{}
+                Err(mpsc::TryRecvError::Disconnected)=>{pending=None;status="Проверка релиза прервана.".into();}
+            }
+        }
+        if let Some(rx)=&install{
+            match rx.try_recv(){
+                Ok(Ok(path))=>{install=None;installed=Some(path);status="Пакет проверен и установлен. Запуск пока не подключён.".into();}
+                Ok(Err(e))=>{install=None;status=e;}
+                Err(mpsc::TryRecvError::Disconnected)=>{install=None;status="Загрузка прервана.".into();}
                 Err(mpsc::TryRecvError::Empty)=>{}
             }
         }
-
+        if page==Page::Profile&&focused {
+            while let Some(c)=get_char_pressed(){if nick.len()<16&&(c.is_ascii_alphanumeric()||c=='_'){nick.push(c);}}
+            if is_key_pressed(KeyCode::Backspace){nick.pop();}
+            if is_key_pressed(KeyCode::Enter){
+                profile_status=match profile.set_nick(&nick){Ok(())=>"Профиль сохранён".into(),Err(e)=>e.to_string()};
+            }
+        }else{while get_char_pressed().is_some(){}}
         clear_background(BG);
         area(Rect::new(0.,0.,WIDTH,TOP),RAIL);
         area(Rect::new(0.,TOP,RAIL_W,FOOT-TOP),RAIL);
         area(Rect::new(0.,FOOT,WIDTH,HEIGHT-FOOT),RAIL);
-        draw_line(0.,TOP,WIDTH,TOP,1.,LINE);
-        draw_line(RAIL_W,TOP,RAIL_W,FOOT,1.,LINE);
-        draw_line(0.,FOOT,WIDTH,FOOT,1.,LINE);
-        core_mark(10.,8.,0.228,0.);
-        tracked(&f.title,"ATOMIC",53.,31.,16,FG,3.4);
-        text(&f.mono,"WINDOWS  /  x64",938.,30.,12,MUTED);
-
-        let check_global=button(&f.ui,"Проверить обновления",UPDATE_BUTTON,true)||is_key_pressed(KeyCode::F5);
-        if check_global {
-            page=Page::Updates;
-            #[cfg(windows)]
-            if let Some(menu)=&mut updater {menu.check();}
-            #[cfg(not(windows))]
-            start_check(&mut pending,&mut update,&mut log);
-        }
-        if button(&f.ui,"Открыть журнал",Rect::new(721.,683.,145.,29.),true){page=Page::Log;}
-        draw_rectangle(17.,696.,5.,5.,A);
-        text(&f.mono,"Atomic 0.4",31.,703.,12,FG);
-        let last=log.back().map(String::as_str).unwrap_or("");
-        let status:String=last.chars().take(77).collect();
-        text(&f.ui,&status,139.,703.,12,MUTED);
-
-        let where_=match page{Page::Home=>"БИБЛИОТЕКА / MINECRAFT",Page::Updates=>"ATOMIC / ОБНОВЛЕНИЯ",Page::Log=>"ATOMIC / ЖУРНАЛ",Page::Licenses=>"ATOMIC / ЛИЦЕНЗИИ"};
-        tracked(&f.mono,where_,X,83.,12,MUTED,0.8);
+        draw_line(0.,TOP,WIDTH,TOP,1.,LINE);draw_line(RAIL_W,TOP,RAIL_W,FOOT,1.,LINE);draw_line(0.,FOOT,WIDTH,FOOT,1.,LINE);
+        core_mark(12.,7.,0.27,0.);
+        tracked(&f.title,"ATOMIC",58.,33.,17,FG,5.);
+        text(&f.ui,"/  CORE",185.,32.,13,MUTED);
+        text(&f.mono,"ATOMIC  /  v0.5.0",14.,710.,12,MUTED);
+        text(&f.mono,"WINDOWS  x64",939.,710.,12,MUTED);
+        let available=pending.is_none()&&install.is_none();
+        let mut action=None;
         match page {
             Page::Home=>{
-                banner(&f);
-                text(&f.title,"Minecraft",X,500.,30,FG);
-                text(&f.ui,"Основной профиль",X,526.,14,MUTED);
-                let state=Rect::new(799.,475.,269.,51.);
-                area(state,RAIL);border(state);
-                tracked(&f.mono,"КЛИЕНТ НЕ ПОДКЛЮЧЁН",817.,506.,13,MUTED,0.6);
-                draw_line(X,550.,X+W,550.,1.,LINE);
-                for (i,(k,v)) in [("ВЕРСИЯ ИГРЫ","26.3"),("СБОРКА","Horizon"),("СРЕДА ВЫПОЛНЕНИЯ","Rust"),("ВЫДЕЛЕННАЯ ПАМЯТЬ","Не настроена")].into_iter().enumerate(){
-                    let x=X+i as f32*246.;
-                    if i>0 { draw_line(x-14.,571.,x-14.,633.,1.,LINE); }
-                    tracked(&f.mono,k,x,590.,12,MUTED,0.65);
-                    text(&f.title,v,x,621.,20,FG);
+                section_title(&f,"Главная");
+                text(&f.ui,"Управление игровым профилем",X,164.,17,MUTED);
+                area(Rect::new(X,184.,W,186.),Color::from_hex(0x231e2f));
+                for i in 0..8{let xx=(X+W)-280.+i as f32*32.;stripe(xx,184.,12.,186.,Color::from_hex(0x2a2338));}
+                core_mark(X+W-190.,195.,160./140.,0.);
+                text(&f.mono,"HORIZON 26.3",X+22.,222.,13,A);
+                text(&f.title,"MINECRAFT",X+22.,272.,37,FG);
+                text(&f.ui,&profile.nick,X+22.,301.,17,MUTED);
+                if cmd(&f,"Скачать игру",Rect::new(X+22.,315.,190.,42.),true,available){action=Some(Intent::Download);}
+                let mid=X+W/2.;
+                for (i,(key,value)) in [("Игровой профиль","Основной".to_owned()),("Режим запуска","Клиент не подключён".into()),
+                    ("Память (настройка)",format!("{} MB",profile.ram)),("Исполняемый файл",if installed.is_some(){"Пакет установлен".into()}else{"Не установлен".into()})].into_iter().enumerate() {
+                    let x=if i%2==0{X}else{mid+6.};let y=388.+(i/2)as f32*72.;
+                    area(Rect::new(x,y,W/2.-6.,60.),PANEL);draw_line(x,y,x+W/2.-6.,y,1.,LINE);
+                    text(&f.ui,key,x+12.,y+20.,13,MUTED);text(&f.ui,&value,x+12.,y+45.,17,FG);
                 }
+                text(&f.ui,&status,X,553.,15,MUTED);
+                if cmd(&f,"Открыть загрузки",Rect::new(X+W-200.,565.,200.,40.),false,true){page=Page::Downloads;}
             }
-            Page::Updates=>{
-                text(&f.title,"Обновления",X,131.,32,FG);
-                let r=Rect::new(X,157.,W,145.);area(r,PANEL);border(r);
-                text(&f.title,"Atomic",X+22.,195.,21,FG);
+            Page::Builds=>{
+                section_title(&f,"Мои сборки");
+                area(Rect::new(X,175.,W,115.),PANEL);
+                core_mark(X+12.,185.,85./140.,0.);
+                text(&f.ui,"Основной профиль",X+110.,218.,18,FG);
+                text(&f.ui,&status,X+110.,250.,15,MUTED);
+                if cmd(&f,"Скачать игру",Rect::new(X,310.,200.,42.),true,available){action=Some(Intent::Download);}
+            }
+            Page::Downloads=>{
+                section_title(&f,"Загрузки");
+                area(Rect::new(X,175.,W,154.),PANEL);
+                text(&f.title,"Minecraft 26.3",X+16.,211.,19,FG);
+                text(&f.ui,&status,X+16.,245.,15,MUTED);
+                if cmd(&f,"Скачать игру",Rect::new(X+16.,269.,170.,40.),true,available){action=Some(Intent::Download);}
+                if cmd(&f,"Проверить релизы",Rect::new(X+198.,269.,180.,40.),false,available){action=Some(Intent::Check);}
+                if let Some(path)=&installed{
+                    if cmd(&f,"Открыть папку",Rect::new(X+390.,269.,160.,40.),false,true)&&open_item(path).is_err(){status="Не удалось открыть папку.".into();}
+                }
+                area(Rect::new(X,356.,W,140.),PANEL);
+                text(&f.title,"Обновления Atomic",X+16.,392.,19,FG);
                 #[cfg(windows)]
-                {
-                    let state=updater.as_ref().map(|m|m.status.as_str()).unwrap_or("Запустите файл с исходным именем Atomic.exe.");
-                    text(&f.ui,state,X+22.,229.,15,MUTED);
-                    if let Some(menu)=&mut updater{
-                        if button(&f.ui,"Проверить Atomic",Rect::new(X+22.,248.,170.,32.),true){menu.check();}
-                    }
+                if let Some(m)=&mut updater{
+                    text(&f.ui,&m.status,X+16.,425.,15,MUTED);
+                    if cmd(&f,"Проверить Atomic",Rect::new(X+16.,440.,175.,40.),false,true){m.check();}
                 }
                 #[cfg(not(windows))]
-                text(&f.ui,"Самообновление доступно в версии Windows.",X+22.,229.,15,MUTED);
-                let r=Rect::new(X,330.,W,153.);area(r,PANEL);border(r);
-                text(&f.title,"Релизы игры",X+22.,368.,21,FG);
-                text(&f.ui,&update,X+22.,402.,15,MUTED);
-                if button(&f.ui,if pending.is_some(){"Проверяем…"}else{"Проверить релизы игры"},Rect::new(X+22.,424.,181.,32.),pending.is_none()){
-                    selected=None;start_check(&mut pending,&mut update,&mut log);
-                }
-                if let Some(r)=&selected {
-                    if button(&f.ui,"Открыть релиз",Rect::new(X+214.,424.,131.,32.),true) {
-                        let url=format!("https://github.com/RebelGun222/minecraft-for-rust/releases/tag/horizon-26.3-win-{}",r.build);
-                        if open_item(&url).is_err(){event(&mut log,"Не удалось открыть страницу релиза.".into());}
+                text(&f.ui,"Самообновление доступно в Windows-версии.",X+16.,425.,15,MUTED);
+            }
+            Page::Settings=>{
+                section_title(&f,"Настройки");
+                text(&f.ui,"Параметры запуска",X,190.,18,FG);
+                area(Rect::new(X,210.,W,130.),PANEL);
+                text(&f.ui,&format!("Оперативная память: {} MB",profile.ram),X+16.,246.,17,FG);
+                area(Rect::new(X+16.,260.,W-32.,4.),LINE);
+                area(Rect::new(X+16.,260.,(W-32.)*(profile.ram as f32/12288.),4.),A);
+                for (delta,x,label) in [(-512,X+16.,"− 512"),(512,X+120.,"+ 512")]{
+                    let n=(profile.ram as i32+delta).clamp(1024,12288)as u32;
+                    if cmd(&f,label,Rect::new(x,280.,94.,42.),false,n!=profile.ram){
+                        status=match profile.set_ram(n){Ok(())=>"Настройка сохранена.".into(),Err(e)=>e.to_string()};
                     }
                 }
+                text(&f.ui,"Сохраняется в профиле, но не меняет память нативного клиента.",X,380.,14,MUTED);
+                text(&f.ui,&status,X,415.,14,MUTED);
+                if cmd(&f,"Лицензии",Rect::new(X,440.,160.,38.),false,true){page=Page::Licenses;}
             }
-            Page::Log=>{
-                text(&f.title,"Журнал",X,131.,32,FG);
-                if button(&f.ui,"Лицензии",Rect::new(927.,106.,141.,31.),true){page=Page::Licenses;}
-                
-                let r=Rect::new(X,158.,W,468.);area(r,RAIL);border(r);
-                tracked(&f.mono,"СОБЫТИЯ ЭТОГО ЗАПУСКА",X+22.,192.,12,MUTED,0.6);
-                draw_line(X+20.,209.,X+W-20.,209.,1.,LINE);
-                for (i,entry) in log.iter().enumerate(){
-                    text(&f.mono,&format!("{:02}",i+1),X+22.,239.+i as f32*26.,13,A);
-                    text(&f.mono,entry,X+60.,239.+i as f32*26.,13,FG);
+            Page::Profile=>{
+                section_title(&f,"Профиль");
+                text(&f.ui,"Локальный игровой профиль",X,169.,17,MUTED);
+                area(Rect::new(X,190.,220.,310.),PANEL);
+                if let Some(t)=&skin{skin_preview(t,X+62.,220.);}else{core_mark(X+40.,234.,1.0,0.);}
+                text(&f.ui,"Предпросмотр скина",X+16.,483.,13,MUTED);
+                let xx=X+244.;
+                text(&f.ui,"Никнейм",xx,211.,17,FG);
+                let input=Rect::new(xx,225.,300.,34.);area(input,RAIL);border(input);
+                if is_mouse_button_pressed(MouseButton::Left){focused=hovering(input);}
+                if focused{draw_line(input.x,input.y+input.h,input.x+input.w,input.y+input.h,2.,A);}
+                text(&f.ui,&nick,xx+10.,248.,16,FG);
+                if cmd(&f,"Сохранить ник",Rect::new(xx,270.,200.,42.),true,true){
+                    profile_status=match profile.set_nick(&nick){Ok(())=>"Профиль сохранён".into(),Err(e)=>e.to_string()};
                 }
+                text(&f.ui,"Скин Minecraft",xx,350.,17,FG);
+                if cmd(&f,"Выбрать PNG",Rect::new(xx,365.,220.,42.),false,true){
+                    if let Some(path)=profile::pick_png(){
+                        profile_status=match profile.set_skin(&path){Ok(img)=>{skin=Some(tex(&img));"Скин сохранён".into()},Err(e)=>e.to_string()};
+                    }
+                }
+                if cmd(&f,"Удалить скин",Rect::new(xx,417.,220.,42.),false,skin.is_some()){
+                    profile_status=match profile.clear_skin(){Ok(())=>{skin=None;"Скин удалён".into()},Err(e)=>e.to_string()};
+                }
+                text(&f.ui,&profile_status,X,539.,14,MUTED);
+                text(&f.ui,"Локальные данные: ник и скин пока не передаются игре.",X,563.,14,MUTED);
             }
             Page::Licenses=>{
-                text(&f.title,"Лицензии",X,131.,32,FG);
-                if button(&f.ui,"Исходный код",Rect::new(903.,106.,165.,31.),true){
-                    if open_item("https://github.com/RebelGun222/minecraft-for-rust/tree/port/horizon-26.3/rebel-launcher").is_err(){
-                        event(&mut log,"Не удалось открыть исходный код.".into());
-                    }
-                }
-                let r=Rect::new(X,158.,W,468.);area(r,RAIL);border(r);
-                let dy=mouse_wheel().1;
-                if dy>0. {license_scroll=license_scroll.saturating_sub(3);}
-                if dy<0. {license_scroll=(license_scroll+3).min(license_lines.len().saturating_sub(25));}
-                for (i,line) in license_lines.iter().skip(license_scroll).take(25).enumerate(){
-                    text(&f.mono,line,X+22.,187.+16.*i as f32,12,FG);
-                }
-                text(&f.mono,"Прокрутка колёсиком",X,653.,12,MUTED);
+                section_title(&f,"Лицензии");
+                let dy=mouse_wheel().1;if dy>0.{license_scroll=license_scroll.saturating_sub(3);}if dy<0.{license_scroll=(license_scroll+3).min(licenses.len().saturating_sub(25));}
+                area(Rect::new(X,162.,W,452.),PANEL);
+                for (i,line) in licenses.iter().skip(license_scroll).take(25).enumerate(){text(&f.mono,line,X+14.,188.+i as f32*16.,12,FG);}
             }
         }
         nav(&f,&mut page);
+        if let Some(a)=action {launch_probe(&mut pending,a,&mut status);}
         next_frame().await;
         #[cfg(windows)]
-        if mark_first_frame{
-            self_update::mark_ready();
-            mark_first_frame=false;
-        }
+        if mark_first {self_update::mark_ready();mark_first=false;}
     }
 }
 

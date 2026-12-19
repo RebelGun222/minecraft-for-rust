@@ -34,6 +34,29 @@ jobs:
           $b = [IO.File]::ReadAllBytes((Resolve-Path 'rebel-launcher/target/release/Atomic.exe'))
           $pe = [BitConverter]::ToInt32($b,0x3c)
           if ([BitConverter]::ToUInt16($b,0) -ne 0x5a4d -or [BitConverter]::ToUInt32($b,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($b,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt16($b,$pe+24+68) -ne 2) { throw 'Atomic must be a Windows x64 GUI executable' }
+          @'
+          import struct
+          from pathlib import Path
+          b=Path("rebel-launcher/target/release/Atomic.exe").read_bytes()
+          u16=lambda p: struct.unpack_from("<H",b,p)[0]
+          u32=lambda p: struct.unpack_from("<I",b,p)[0]
+          pe=u32(60)
+          opt=pe+24
+          res=u32(opt+112+16)
+          sections=opt+u16(pe+20)
+          offset=None
+          for i in range(u16(pe+6)):
+              h=sections+40*i
+              size=max(u32(h+8),u32(h+16))
+              addr=u32(h+12)
+              if addr<=res<addr+size:
+                  offset=u32(h+20)+res-addr
+                  break
+          assert offset is not None, "PE resources missing"
+          ids=u16(offset+12)+u16(offset+14)
+          assert any(u32(offset+16+8*i)==14 for i in range(ids)), "RT_GROUP_ICON missing"
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Atomic executable icon check failed' }
           Get-FileHash rebel-launcher/target/release/Atomic.exe -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
