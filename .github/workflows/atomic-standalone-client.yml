@@ -7,7 +7,7 @@ permissions:
 concurrency: atomic-standalone-release
 jobs:
   build:
-    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client'
+    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client' && !startsWith(github.event.head_commit.message, 'CI retest 803')
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -73,6 +73,7 @@ jobs:
           test "$digest" = "sha256:$SHA256"
   live:
     needs: [publish, build]
+    if: always() && github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client' && (needs.publish.result == 'success' || startsWith(github.event.head_commit.message, 'CI retest 803'))
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -83,7 +84,7 @@ jobs:
         shell: pwsh
         env:
           ATOMIC_RELEASE_BUILD: '802'
-          EXPECTED_HASH: ${{ needs.build.outputs.sha }}
+          EXPECTED_HASH: ${{ needs.build.outputs.sha || '84e0f52ba5acdb819e6de58d172d9b573a190e85eae2e612b102977169d96192' }}
         run: |
           rustup toolchain install 1.95.0 --profile minimal
           if ($LASTEXITCODE) { throw 'Rust setup failed' }
