@@ -236,8 +236,8 @@ function Test-LocalPacks($Game,$Launcher) {
     Wait-UpdateLog "$root/start.log" 'Atomic resources: Missing 0/12' ($missing+1)
     if (!(Test-Path $directory -PathType Container)) {throw 'The game did not create its own packs folder'}
     Save-ClientScreenshot $mw 'Atomic-810-packs-missing-ru'
-    Send-MenuClick $mw 136 92
-    Wait-UpdateLog "$root/start.log" 'Atomic resources: folder open requested'
+    # Do not let an external Explorer window interfere with repeated Play,
+    # package replacement and exact pixel tests. Its real click is below.
     Send-Key $mw 27 0x01
     Send-Key $mw 27 0x01
     Close-Game $mw $Game -QuitButton
@@ -849,6 +849,27 @@ try {
         }
         Write-Host 'The exact same candidate entered the game menu through ordinary Play and both native legacy worlds through their direct CLI flags.'
 
+        # Explorer is intentionally separate from the repeated process and GPU
+        # tests. Verify the genuine command, then navigate and play in the same
+        # client after explicitly returning to it from the shell foreground.
+        $folderGame=Start-Client $launcher
+        $fw=$folderGame.MainWindowHandle
+        Open-Resources $fw
+        $opened=Get-MarkerCount 'Atomic resources: folder open requested'
+        Send-MenuClick $fw 136 92
+        Wait-UpdateLog "$root/start.log" 'Atomic resources: folder open requested' ($opened+1)
+        $shell=New-Object -ComObject WScript.Shell
+        $focused=$shell.AppActivate($folderGame.Id)
+        Write-Host "Returned focus after the shell folder request: $focused"
+        Start-Sleep -Milliseconds 750
+        $t=Get-MarkerCount 'Atomic client menu screen: Title'
+        Send-Key $fw 27 0x01
+        Send-Key $fw 27 0x01
+        Wait-UpdateLog "$root/start.log" 'Atomic client menu screen: Title' ($t+1)
+        Select-World $fw 1
+        if ((Get-FileHash $world).Hash -ne $oldWorld) {throw 'Returning after opening the pack folder touched the world'}
+        Close-Game $fw $folderGame
+        Write-Host 'The visible native folder button sent a successful Windows shell request and returned through Title to the unchanged world.'
         Post-Input $launcher.MainWindowHandle 0x10 0 0
         if (!$launcher.WaitForExit(8000)) { throw 'Launcher did not close before offline test' }
 
