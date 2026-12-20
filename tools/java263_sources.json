@@ -1,0 +1,142 @@
+{
+  "field_groups": {
+    "art": "Atomic local catalog and own overlay only; external block state property keys suggest review, not faces/models",
+    "block_parameters": "Hardness, explosion resistance and default light separate; Minestom and the generated Prismarine PR provide two comparable static projections of the same upstream release",
+    "geometry": "Minestom static state shape projections; no position/context measurements, no model files Non-default state emission can be absent both for zero and the base; ambiguous omissions are explicitly null.",
+    "items": "Minestom and Prismarine PR stack sizes and max durability; food and attack wear scalars and fuel references are single-source Minestom facts; other component names are index evidence only",
+    "loot_recipes": "mcmeta recipe identifiers and Minestom block loot index only; no raw rules or official datapack",
+    "registry_keys": "mcmeta 26.3-registries; blocks and items cross-checked against the other two builds",
+    "states": "Published Minestom explicit states, checked against mcmeta domains and defaults and Prismarine ordered domains and ID ranges",
+    "tools": "Minestom tool components and block-tag membership; runtime timing, level precedence and conditional outcomes not certified"
+  },
+  "inputs": {
+    "block_keys": {
+      "file": "registry-blocks.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "c1130734f73dbce44ff2b095c7792fae7c09df5e3e3c95f8870f5b3bbefdb58e",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/block/data.min.json"
+    },
+    "effect_keys": {
+      "file": "registry-effects.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "b5e42ae0adbda371092589c39e7f649f2775225a46174b9a03aaa599a73ed56e",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/mob_effect/data.min.json"
+    },
+    "enchantment_keys": {
+      "file": "registry-enchantments.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "db51002e6a0808036571c8299f354d5206766cc2ae7133ea1c4d465d509b5ba0",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/enchantment/data.min.json"
+    },
+    "fluid_keys": {
+      "file": "registry-fluids.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "a13100ee83c3c54002a11dade0389017fc2df36f0c45bbd534f01f33bac3b3c7",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/fluid/data.min.json"
+    },
+    "item_keys": {
+      "file": "registry-items.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "0e723e5f2ec470902d3383ab10b22980527f49483c4cc15488349fcefb450bfd",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/item/data.min.json"
+    },
+    "mc_version": {
+      "file": "summary-version.json",
+      "revision": "d96c75fec200c4580dd75e033a76341521165461",
+      "sha256": "88bec449ce0f0d2eae011c004bd0f6f0c2487111759bf7773f5231e7257a1f67",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/d96c75fec200c4580dd75e033a76341521165461/version.json"
+    },
+    "minestom_data": {
+      "coordinate": "net.minestom:data:26.3-rv1",
+      "file": "minestom-data.zip",
+      "members": {
+        "blocks": "net/minestom/data/block.json",
+        "items": "net/minestom/data/item.json",
+        "loot": "net/minestom/data/loot_tables/block_loot_tables.json",
+        "minestom_version": "net/minestom/data/constants.json",
+        "tags": "net/minestom/data/tags/block.json"
+      },
+      "pom": "https://repo.maven.apache.org/maven2/net/minestom/data/26.3-rv1/data-26.3-rv1.pom",
+      "pom_sha256": "6da7ce20929c5b6aab1cf60f270e3d597c39dd58dfcae1fe13df8cfe8a467e90",
+      "revision": "1d9d47235737f5eb406600776cbbe24c80063491",
+      "sha256": "4a4d527c4c9896925633db3c609a02611f6ebc24e481486f6019c548ce897f3d",
+      "url": "https://repo.maven.apache.org/maven2/net/minestom/data/26.3-rv1/data-26.3-rv1.jar"
+    },
+    "prism_blocks": {
+      "file": "prism-blocks.json",
+      "revision": "312f3cada17a7d9e2e1a1834fe26f17296163096",
+      "sha256": "9b7a08100999726b0aa874e0ee0b5ef3565a58945c852581ed01c6a53873f448",
+      "url": "https://raw.githubusercontent.com/suisarbre/minecraft-data/312f3cada17a7d9e2e1a1834fe26f17296163096/data/pc/26.3/blocks.json"
+    },
+    "prism_items": {
+      "file": "prism-items.json",
+      "revision": "312f3cada17a7d9e2e1a1834fe26f17296163096",
+      "sha256": "10ccf11edbe4d5a2c6f29d18d52877ba5945066e8aecfaa10c1d3da1d56a46ce",
+      "url": "https://raw.githubusercontent.com/suisarbre/minecraft-data/312f3cada17a7d9e2e1a1834fe26f17296163096/data/pc/26.3/items.json"
+    },
+    "prism_version": {
+      "file": "prism-version.json",
+      "revision": "312f3cada17a7d9e2e1a1834fe26f17296163096",
+      "sha256": "0d08bd2b5bce95b84405b8d39d259a365663789d22e968bdbdad9a2d4b2cc45f",
+      "url": "https://raw.githubusercontent.com/suisarbre/minecraft-data/312f3cada17a7d9e2e1a1834fe26f17296163096/data/pc/26.3/version.json"
+    },
+    "recipe_keys": {
+      "file": "registry-recipes.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "b534766f965cc15eda6feb81224da9cf6daa7b08494401c171e9840086e21b9e",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/recipe/data.min.json"
+    },
+    "registry_version": {
+      "file": "registry-version.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "88bec449ce0f0d2eae011c004bd0f6f0c2487111759bf7773f5231e7257a1f67",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/version.json"
+    },
+    "summary": {
+      "file": "summary-blocks.json",
+      "revision": "d96c75fec200c4580dd75e033a76341521165461",
+      "sha256": "7095ffef447fd37fd4442a3d3d4293008d7b079093486a036ad53dcbc28ffa2d",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/d96c75fec200c4580dd75e033a76341521165461/blocks/data.min.json"
+    },
+    "tag_keys": {
+      "file": "registry-block-tags.json",
+      "revision": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "sha256": "fc8342d8de5c77652b2f28b1317ad27c0743b0a2b807dc1f55d8d4d6f6d5d17c",
+      "url": "https://raw.githubusercontent.com/misode/mcmeta/2240df2376509bfaf12becbb36e156e29f8ecb4d/tag/block/data.min.json"
+    }
+  },
+  "policy": "fixed local reference; not bundled, re-licensed, generated in builds, or read at runtime",
+  "sources": {
+    "mcmeta": {
+      "readme": "https://github.com/misode/mcmeta#disclaimer",
+      "revision_registry": "2240df2376509bfaf12becbb36e156e29f8ecb4d",
+      "revision_summary": "d96c75fec200c4580dd75e033a76341521165461",
+      "rights": "Reformatted Mojang data generator reports. No data relicense asserted. IDs and state facts used as reference only."
+    },
+    "minestom": {
+      "block_generator": "https://github.com/Minestom/MinestomDataGenerator/blob/1d9d47235737f5eb406600776cbbe24c80063491/DataGenerator/src/main/java/net/minestom/generators/BlockGenerator.java#L136-L174",
+      "release": "https://github.com/Minestom/MinestomDataGenerator/releases/tag/26.3-rv1",
+      "revision": "1d9d47235737f5eb406600776cbbe24c80063491",
+      "rights": "Generator LICENSE is MIT; published POM says Apache 2.0 and links to MIT file. Neither used as a grant for extracted Mojang content. Only selected JSON records used offline, no Java run or code imported.",
+      "source_license": "https://github.com/Minestom/MinestomDataGenerator/blob/1d9d47235737f5eb406600776cbbe24c80063491/LICENSE"
+    },
+    "official_change_notes": {
+      "rights": "Public documentation; not a registry, redistribution grant, or gameplay measurement.",
+      "url": "https://www.minecraft.net/en-us/article/minecraft-java-edition-26-3"
+    },
+    "prismarine": {
+      "branch_checked": "e4cbec4b17815d6ce8d8ba991dd3b2d9d8f4a57d",
+      "master_checked": "0472b895985a7be903a86dfd8ce814c1edb8d8d2",
+      "pr": "https://github.com/PrismarineJS/minecraft-data/pull/1345",
+      "revision": "312f3cada17a7d9e2e1a1834fe26f17296163096",
+      "rights": "Upstream package describes MIT project code. Unmerged PR files described as generated from Java; not a redistribution grant or an upstream release.",
+      "version_issue": "https://github.com/PrismarineJS/minecraft-data/issues/1299"
+    }
+  },
+  "target": {
+    "data_version": 5023,
+    "edition": "java",
+    "protocol": 777,
+    "version": "26.3"
+  }
+}

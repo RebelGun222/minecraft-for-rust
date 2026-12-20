@@ -1,0 +1,19 @@
+{
+  "blocks": {
+    "minecraft:cobblestone": {"atomic_id":"atomic:cobblestone","faces":{"all":"stone"},"variants":"existing preview only"},
+    "minecraft:crafting_table": {"atomic_id":"atomic:crafting_table","faces":{"top":"wood-end","sides":"bark","bottom":"wood-end"},"variants":"existing preview only"},
+    "minecraft:dirt": {"atomic_id":"atomic:dirt","faces":{"all":"dirt"},"variants":""},
+    "minecraft:grass_block": {"atomic_id":"atomic:grass","faces":{"top":"grass-top","sides":"grass-side","bottom":"dirt"},"variants":"snowy variant unimplemented"},
+    "minecraft:oak_log": {"atomic_id":"atomic:wood","faces":{"ends":"wood-end","sides":"bark"},"variants":"axis=x/y/z; Atomic generic wood preview, not visual parity"},
+    "minecraft:oak_planks": {"atomic_id":"atomic:planks","faces":{"all":"wood-end"},"variants":"existing preview only"},
+    "minecraft:stone": {"atomic_id":"atomic:stone","faces":{"all":"stone"},"variants":""}
+  },
+  "items": {
+    "minecraft:cobblestone":"atomic:cobblestone",
+    "minecraft:crafting_table":"atomic:crafting_table",
+    "minecraft:oak_log":"atomic:wood",
+    "minecraft:oak_planks":"atomic:planks",
+    "minecraft:stick":"atomic:stick",
+    "minecraft:wooden_pickaxe":"atomic:wooden_pickaxe"
+  }
+}
