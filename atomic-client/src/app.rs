@@ -147,8 +147,7 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
             captured = false;
             set_cursor_grab(false);
             show_mouse(true);
-        }
-        if is_key_pressed(KeyCode::Enter) && !captured {
+        } else if is_key_pressed(KeyCode::Enter) && !captured {
             captured = true;
             just_grabbed = true;
             set_cursor_grab(true);
@@ -159,10 +158,23 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
             yaw = (yaw - delta.x * screen_width() * 0.0016).rem_euclid(std::f32::consts::TAU);
             pitch = (pitch + delta.y * screen_height() * 0.0016).clamp(-1.54, 1.54);
         }
+        let slots = hotbar_slots(vec2(screen_width(), screen_height()));
+        let (mx, my) = mouse_position();
+        let pointer = vec2(mx, my);
+        let left_pressed = is_mouse_button_pressed(MouseButton::Left);
+        if !just_grabbed {
+            selected = choose_material(
+                selected,
+                captured,
+                is_key_pressed,
+                mouse_wheel().1,
+                left_pressed.then_some(pointer),
+                &slots,
+            );
+        }
         let planar = vec3(yaw.sin(), 0., -yaw.cos());
         let forward = planar * pitch.cos() + Vec3::Y * pitch.sin();
         if captured {
-            selected = select_material(selected, is_key_pressed);
             let axis = |a, b| is_key_down(a) as i32 as f32 - is_key_down(b) as i32 as f32;
             let right = planar.cross(Vec3::Y);
             let dir = planar * axis(KeyCode::W, KeyCode::S)
@@ -187,8 +199,11 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
         }
 
         let target = hit(&world, pos.to_array(), forward.to_array(), 6.);
-        if captured && let Some((cell, previous)) = target {
-            let edited = if is_mouse_button_pressed(MouseButton::Left) {
+        if captured
+            && !just_grabbed
+            && let Some((cell, previous)) = target
+        {
+            let edited = if left_pressed {
                 world.set(cell, false)
             } else if is_mouse_button_pressed(MouseButton::Right)
                 && let Some(p) = previous
@@ -235,34 +250,52 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
             Color::from_rgba(13, 20, 28, 210),
         );
         let controls = if captured && player.flying {
-            "Fly: WASD Space/Shift | F walk | LMB/RMB | 1-4 blocks | F5 save"
+            "Fly: WASD Space/Shift | F walk | LMB/RMB | 1-4/wheel | F5 save"
         } else if captured {
-            "Walk: WASD Space jump | F fly | LMB/RMB | 1-4 blocks | F5 save"
+            "Walk: WASD Space jump | F fly | LMB/RMB | 1-4/wheel | F5 save"
         } else {
-            "Enter: play / capture mouse  |  Close window to exit"
+            "Click a block slot | Enter: play | Close window to exit"
         };
         draw_text(controls, 20., 34., 20., WHITE);
         draw_text(&status, 20., 58., 18., WHITE);
-        let bar_y = screen_height() - 70.;
-        let start = (screen_width() - 4. * 92.) / 2.;
-        for (i, kind) in BlockKind::ALL.into_iter().enumerate() {
-            let x = start + i as f32 * 92.;
-            draw_rectangle(x, bar_y, 88., 56., Color::from_rgba(13, 20, 28, 228));
-            if selected == kind {
-                draw_rectangle_lines(x, bar_y, 88., 56., 2., WHITE);
+        for (i, (kind, slot)) in BlockKind::ALL.into_iter().zip(slots).enumerate() {
+            if slot.w == 0. {
+                continue;
             }
+            draw_rectangle(
+                slot.x,
+                slot.y,
+                slot.w,
+                slot.h,
+                Color::from_rgba(13, 20, 28, 228),
+            );
+            if selected == kind || (!captured && contains_slot(slot, pointer)) {
+                let outline = if selected == kind { WHITE } else { LIGHTGRAY };
+                draw_rectangle_lines(slot.x, slot.y, slot.w, slot.h, 2., outline);
+            }
+            let size = (slot.w - 8.).clamp(0., 32.);
             draw_texture_ex(
                 &textures[kind.tile(0) as usize],
-                x + 7.,
-                bar_y + 7.,
+                slot.x + 4.,
+                slot.y + 7.,
                 WHITE,
                 DrawTextureParams {
-                    dest_size: Some(vec2(32., 32.)),
+                    dest_size: Some(Vec2::splat(size)),
                     ..Default::default()
                 },
             );
-            draw_text(&format!("{}", i + 1), x + 44., bar_y + 21., 19., WHITE);
-            draw_text(kind.label(), x + 7., bar_y + 52., 17., WHITE);
+            if slot.w >= 72. {
+                draw_text(
+                    &format!("{}", i + 1),
+                    slot.x + 44.,
+                    slot.y + 21.,
+                    19.,
+                    WHITE,
+                );
+                draw_text(kind.label(), slot.x + 7., slot.y + 52., 17., WHITE);
+            } else if slot.w >= 20. {
+                draw_text(&format!("{}", i + 1), slot.x + 5., slot.y + 52., 17., WHITE);
+            }
         }
         next_frame().await;
     }
@@ -307,5 +340,140 @@ fn hotbar_edit_save_and_reopen() {
         world.save(&path).unwrap();
         world = World::open(&path).unwrap();
         assert!(!world.solid(cell));
+    }
+}
+
+fn hotbar_slots(screen: Vec2) -> [Rect; BlockKind::ALL.len()] {
+    let count = BlockKind::ALL.len() as f32;
+    let pitch = ((screen.x - 16.) / count).clamp(0., 92.);
+    let start = (screen.x - count * pitch) / 2.;
+    std::array::from_fn(|i| {
+        Rect::new(
+            start + i as f32 * pitch,
+            screen.y - 70.,
+            (pitch - 4.).max(0.),
+            56.,
+        )
+    })
+}
+
+fn contains_slot(slot: Rect, point: Vec2) -> bool {
+    point.x >= slot.x && point.x < slot.x + slot.w && point.y >= slot.y && point.y < slot.y + slot.h
+}
+
+fn choose_material(
+    current: BlockKind,
+    captured: bool,
+    pressed: impl Fn(KeyCode) -> bool,
+    wheel_y: f32,
+    mouse_click: Option<Vec2>,
+    slots: &[Rect; BlockKind::ALL.len()],
+) -> BlockKind {
+    if !captured {
+        return mouse_click
+            .and_then(|pos| slots.iter().position(|&slot| contains_slot(slot, pos)))
+            .map_or(current, |i| BlockKind::ALL[i]);
+    }
+    let kinds = BlockKind::ALL;
+    let i = kinds.iter().position(|&kind| kind == current).unwrap();
+    // Normalize different operating-system scroll deltas to one slot per frame.
+    let wheel_selection = if !wheel_y.is_finite() || wheel_y == 0. {
+        current
+    } else if wheel_y > 0. {
+        kinds[(i + kinds.len() - 1) % kinds.len()]
+    } else {
+        kinds[(i + 1) % kinds.len()]
+    };
+    select_material(wheel_selection, pressed)
+}
+
+#[cfg(test)]
+mod hotbar_tests {
+    use super::*;
+    const SCREEN: Vec2 = vec2(1000., 680.);
+
+    #[test]
+    fn captured_wheel_wraps_horizontally_through_four_slots() {
+        let select = |current, delta| {
+            choose_material(current, true, |_| false, delta, None, &hotbar_slots(SCREEN))
+        };
+        assert_eq!(select(BlockKind::Grass, 1.), BlockKind::Wood);
+        assert_eq!(select(BlockKind::Wood, -1.), BlockKind::Grass);
+        assert_eq!(select(BlockKind::Dirt, -1.), BlockKind::Stone);
+        assert_eq!(select(BlockKind::Dirt, 0.), BlockKind::Dirt);
+        assert_eq!(select(BlockKind::Dirt, f32::NAN), BlockKind::Dirt);
+    }
+
+    #[test]
+    fn cursor_click_selects_only_within_a_visible_slot() {
+        let select = |x, y| {
+            choose_material(
+                BlockKind::Grass,
+                false,
+                |_| false,
+                0.,
+                Some(vec2(x, y)),
+                &hotbar_slots(SCREEN),
+            )
+        };
+        assert_eq!(select(451., 640.), BlockKind::Dirt);
+        assert_eq!(select(587., 640.), BlockKind::Stone);
+        assert_eq!(select(589., 640.), BlockKind::Grass);
+        assert_eq!(select(679., 662.), BlockKind::Wood);
+        assert_eq!(select(679., 666.), BlockKind::Grass);
+        assert_eq!(select(679., 609.), BlockKind::Grass);
+    }
+
+    #[test]
+    fn keys_override_wheel_and_cursor_mode_does_not_interpret_game_inputs() {
+        assert_eq!(
+            choose_material(
+                BlockKind::Grass,
+                true,
+                |k| k == KeyCode::Key3,
+                1.,
+                Some(vec2(680., 640.)),
+                &hotbar_slots(SCREEN)
+            ),
+            BlockKind::Stone
+        );
+        assert_eq!(
+            choose_material(
+                BlockKind::Grass,
+                true,
+                |_| false,
+                0.,
+                Some(vec2(680., 640.)),
+                &hotbar_slots(SCREEN)
+            ),
+            BlockKind::Grass
+        );
+        assert_eq!(
+            choose_material(
+                BlockKind::Grass,
+                false,
+                |k| k == KeyCode::Key3,
+                1.,
+                None,
+                &hotbar_slots(SCREEN)
+            ),
+            BlockKind::Grass
+        );
+    }
+
+    #[test]
+    fn narrow_window_has_four_clickable_slots() {
+        let screen = vec2(240., 360.);
+        assert_eq!(
+            choose_material(
+                BlockKind::Grass,
+                false,
+                |_| false,
+                0.,
+                Some(vec2(212., 315.)),
+                &hotbar_slots(screen)
+            ),
+            BlockKind::Wood
+        );
     }
 }

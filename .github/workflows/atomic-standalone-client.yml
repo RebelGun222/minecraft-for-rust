@@ -7,11 +7,11 @@ permissions:
 concurrency: atomic-standalone-release
 jobs:
   build:
-    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client' && !startsWith(github.event.head_commit.message, 'CI retest 803')
+    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client'
     runs-on: windows-2025
     timeout-minutes: 25
     env:
-      ATOMIC_RELEASE_BUILD: '803'
+      ATOMIC_RELEASE_BUILD: '804'
     outputs:
       sha: ${{ steps.check.outputs.sha }}
     steps:
@@ -27,29 +27,38 @@ jobs:
           if ($LASTEXITCODE) { throw 'Game tests failed' }
           cargo +1.95.0 build --locked --release --manifest-path rebel-launcher/Cargo.toml
           if ($LASTEXITCODE) { throw 'Launcher build failed' }
-      - name: Verify the exact candidate and exercise the updater
+      - name: Test exact candidate, textures, updater and playable controls
         id: check
         shell: pwsh
         run: |
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic.exe).Path
-          $b = [IO.File]::ReadAllBytes($env:ATOMIC_TEST_EXE)
-          $s = [Text.Encoding]::ASCII.GetString($b)
-          if (!$s.Contains('Atomic 0.8.3 #803') -or !$s.Contains('--atomic-game')) { throw 'Wrong build' }
+          $encoding = [Text.Encoding]::GetEncoding(28591)
+          $text = $encoding.GetString([IO.File]::ReadAllBytes($env:ATOMIC_TEST_EXE))
+          if (!$text.Contains('Atomic 0.8.4 #804') -or !$text.Contains('--atomic-game')) { throw 'Wrong build' }
+          $tiles = @(Get-ChildItem atomic-client/assets/tiles/*.png)
+          if ($tiles.Count -ne 6) { throw 'Unexpected texture count' }
+          foreach ($tile in $tiles) {
+            if (!$text.Contains($encoding.GetString([IO.File]::ReadAllBytes($tile.FullName)))) {
+              throw "Missing embedded texture ${tile}"
+            }
+          }
           $hash = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
           cargo +1.95.0 test --locked --manifest-path rebel-launcher/Cargo.toml
           if ($LASTEXITCODE) { throw 'Launcher tests failed' }
+          $env:EXPECTED_HASH = $hash
+          ./.github/live.ps1
           if ((Get-FileHash $env:ATOMIC_TEST_EXE).Hash -ne $hash) { throw 'Candidate changed' }
           "sha=$hash" >> $env:GITHUB_OUTPUT
           "SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
-          name: Atomic-803-windows-x64
+          name: Atomic-804-windows-x64
           path: rebel-launcher/target/release/Atomic.exe
           if-no-files-found: error
           retention-days: 30
   publish:
     needs: build
-    if: github.event.head_commit.message == 'Release Atomic 0.8.3 (standalone Windows build 803)'
+    if: github.event.head_commit.message == 'Release Atomic 0.8.4 (standalone Windows build 804)'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -57,7 +66,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Atomic-803-windows-x64
+          name: Atomic-804-windows-x64
       - name: Publish only the verified EXE on a new tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,28 +75,21 @@ jobs:
         run: |
           set -euo pipefail
           echo "$SHA256  Atomic.exe" | sha256sum -c -
-          tag=atomic-standalone-win-803
+          tag=atomic-standalone-win-804
           test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq length)" = 0
-          gh release create "$tag" Atomic.exe --target "$GITHUB_SHA" --latest=false --title 'Atomic 0.8.3 · Windows x64' --notes "Сохраните как Atomic.exe в отдельной папке с правом записи. Играть запускает встроенный Rust-клиент. SHA-256: $SHA256. Лицензии и исходники находятся в этом теге."
+          gh release create "$tag" Atomic.exe --target "$GITHUB_SHA" --latest=false --title 'Atomic 0.8.4 · Windows x64' --notes "Материалы выбираются колёсиком в игре или кликом по панели после Esc. Сохраните как Atomic.exe в отдельной папке с правом записи. Существующий Atomic проверит обновление при запуске. SHA-256: $SHA256."
           digest=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.name=="Atomic.exe") | .digest')
           test "$digest" = "sha256:$SHA256"
   live:
     needs: [publish, build]
-    if: always() && github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client' && (needs.publish.result == 'success' || startsWith(github.event.head_commit.message, 'CI retest 803'))
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Test public update from a lower build, restart and Play
+      - name: Update the original published 803 EXE, restart and Play
         shell: pwsh
         env:
-          ATOMIC_RELEASE_BUILD: '802'
-          EXPECTED_HASH: ${{ needs.build.outputs.sha || '84e0f52ba5acdb819e6de58d172d9b573a190e85eae2e612b102977169d96192' }}
-        run: |
-          rustup toolchain install 1.95.0 --profile minimal
-          if ($LASTEXITCODE) { throw 'Rust setup failed' }
-          cargo +1.95.0 build --locked --release --manifest-path rebel-launcher/Cargo.toml
-          if ($LASTEXITCODE) { throw 'Test starter build failed' }
-          ./.github/live.ps1
+          EXPECTED_HASH: ${{ needs.build.outputs.sha }}
+        run: ./.github/live.ps1 -VerifyUpdate
