@@ -21,6 +21,18 @@ pub enum Mode {
     MinePractice,
 }
 
+impl Mode {
+    /// Keep a single spelling for spawning, parsing and per-invocation diagnostics.
+    pub const fn argument(self) -> &'static str {
+        match self {
+            Self::Creative => GAME_FLAG,
+            Self::Survival => SURVIVAL_FLAG,
+            Self::Menu => MENU_FLAG,
+            Self::MinePractice => PRACTICE_FLAG,
+        }
+    }
+}
+
 pub fn game_mode<'a>(args: impl IntoIterator<Item = &'a OsStr>) -> Option<Mode> {
     let mut args = args.into_iter();
     let first = args.next()?;
@@ -46,12 +58,7 @@ pub fn game_command(exe: &Path) -> Command {
 
 pub fn game_command_mode(exe: &Path, mode: Mode) -> Command {
     let mut command = Command::new(exe);
-    command.arg(match mode {
-        Mode::Creative => GAME_FLAG,
-        Mode::Survival => SURVIVAL_FLAG,
-        Mode::Menu => MENU_FLAG,
-        Mode::MinePractice => PRACTICE_FLAG,
-    });
+    command.arg(mode.argument());
     command
 }
 

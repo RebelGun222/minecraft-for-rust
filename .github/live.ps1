@@ -192,6 +192,7 @@ try {
     }
     Start-Sleep 3
     $game = Start-Client $launcher
+    Wait-UpdateLog "$root/start.log" 'Atomic client entry: --atomic-menu'
     $priorStamp = (Get-Item $world).LastWriteTimeUtc
     Send-Key $game.MainWindowHandle 116 0x3f
     if ((Get-Item $world).LastWriteTimeUtc -ne $priorStamp) { throw 'Play opened or wrote a world before selection' }
@@ -499,6 +500,29 @@ try {
         Write-Host 'Ordinary Play → in-game menu/rules settings → Ore practice: verified all steps to wooden pick, three mined stones, stone pick, rejected iron drop with wood, iron with stone, coal with wood, F5 and reopening.'
         Post-Input $pw 0x10 0 0
         if (!$practice.WaitForExit(8000)) {throw 'Practice window did not close'}
+
+        # Keep the directly callable legacy entries genuinely working: they must open
+        # their own worlds, not merely leave static strings in the executable.
+        $directCases = @(
+            @{Flag='--atomic-game';Title='Atomic Client · prototype';Path=$world;Digest=$oldWorld},
+            @{Flag='--atomic-survival';Title='Atomic Client · survival trial';Path=$survivalPath;Digest=$survivalHash}
+        )
+        foreach ($case in $directCases) {
+            $directLog = Join-Path $root ("legacy"+$case.Flag+".log")
+            $direct = Start-Process $active -ArgumentList $case.Flag -WorkingDirectory $root -RedirectStandardError $directLog -PassThru
+            $native = Wait-AtomicWindow $case.Title
+            if ($native.Id -ne $direct.Id) { throw 'A legacy entry matched the wrong process' }
+            Wait-UpdateLog $directLog ('Atomic client entry: '+$case.Flag)
+            Start-Sleep 1
+            $actual = Save-And-Read $native.MainWindowHandle $case.Path
+            if ((Get-FileHash $case.Path).Hash -ne $case.Digest) { throw ('Legacy entry changed the wrong world: '+$case.Flag) }
+            if ($case.Flag -eq '--atomic-game') { Assert-HorizontalLog $actual '0,1,3' }
+            else { Assert-Count $actual 'atomic:cobblestone' 1 }
+            Post-Input $native.MainWindowHandle 0x10 0 0
+            if (!$direct.WaitForExit(8000)) { throw ('Legacy window did not close: '+$case.Flag) }
+        }
+        Write-Host 'The exact same candidate entered the game menu through ordinary Play and both native legacy worlds through their direct CLI flags.'
+
         Post-Input $launcher.MainWindowHandle 0x10 0 0
         if (!$launcher.WaitForExit(8000)) { throw 'Launcher did not close before offline test' }
 

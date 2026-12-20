@@ -199,6 +199,7 @@ mod client_menu;
 
 fn main() {
     if let Some(mode)=game_mode(std::env::args_os().skip(1).collect::<Vec<_>>().iter().map(OsStr::new)) {
+        eprintln!("Atomic client entry: {}", mode.argument());
         let cfg=match mode {
             Mode::Creative=>atomic_client::app::config(),
             Mode::Survival|Mode::MinePractice=>atomic_client::survival_app::config(),
