@@ -14,7 +14,7 @@ $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
 $starterPath = Join-Path $root Atomic.exe
 $store = Join-Path $root '.atomic-standalone-updates'
-$active = if ($VerifyUpdate) { Join-Path $store "804-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
+$active = if ($VerifyUpdate) { Join-Path $store "805-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
@@ -39,6 +39,7 @@ public class AtomicInput {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
 }
 '@
 function Post-Input([IntPtr]$Window, [uint32]$Message, [long]$WParam, [long]$LParam) {
@@ -87,11 +88,31 @@ function Assert-Material($doc, [string]$kind) {
     }
 }
 
+
+function Click-HotbarSlot([IntPtr]$Window, [int]$Slot) {
+    $rect = [AtomicInput+Rect]::new()
+    if (![AtomicInput]::GetClientRect($Window, [ref]$rect)) { throw 'Game window has no client area' }
+    $scale = [Math]::Max(1, [Math]::Floor([Math]::Min($rect.Right / 320, $rect.Bottom / 240)))
+    $scale = [Math]::Min($scale, [Math]::Min(($rect.Right - 4) / 182, $rect.Bottom / 23))
+    $x = [int]([Math]::Floor(($rect.Right - 182 * $scale) / 2) + (11 + $Slot * 20) * $scale)
+    $y = [int]([Math]::Floor($rect.Bottom - 23 * $scale) + 11 * $scale)
+    Send-Click $Window $x $y -Move
+}
+function Wait-UpdateLog([string]$Path, [string]$Marker, [int]$Count = 1) {
+    for ($i = 0; $i -lt 24; $i++) {
+        $raw = Get-Content -Raw $Path
+        if ($raw -and [regex]::Matches($raw, [regex]::Escape($Marker)).Count -ge $Count) { return }
+        Start-Sleep -Seconds 1
+    }
+    Get-Content $Path | Out-Host
+    throw "Missing updater marker $Marker x $Count"
+}
+
 try {
     if ($VerifyUpdate) {
-        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-803/Atomic.exe'
-        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '84e0f52ba5acdb819e6de58d172d9b573a190e85eae2e612b102977169d96192') {
-            throw 'The previously published 803 EXE failed verification'
+        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-804/Atomic.exe'
+        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '967ed5394876146b7a76029930617cedb28ead84fb8f090ee12b15b7f32794f2') {
+            throw 'The previously published 804 EXE failed verification'
         }
     } else {
         Copy-Item $env:ATOMIC_TEST_EXE $starterPath
@@ -113,9 +134,9 @@ try {
     }
 
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.4 #804'
+    $launcher = Wait-AtomicWindow 'Atomic 0.8.5 #805'
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
-    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 804) {
+    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 805) {
         throw 'Running update was not selected'
     }
     Start-Sleep 3
@@ -127,34 +148,92 @@ try {
         throw 'Starting the game modified the world or profile'
     }
     if ($VerifyUpdate) {
-        Write-Host 'The exact released 803 EXE downloaded 804, restarted and opened Play. World and profile bytes match.'
+        Write-Host 'The exact released 804 EXE downloaded 805, restarted and opened Play. World and profile bytes match.'
     } else {
         $window = $game.MainWindowHandle
-        $rect = [AtomicInput+Rect]::new()
-        if (![AtomicInput]::GetClientRect($window, [ref]$rect)) { throw 'Game window has no client area' }
-        $pitch = [Math]::Min(92, ($rect.Right - 16) / 4)
-        $woodX = [int]($rect.Right / 2 + 1.5 * $pitch)
-        $slotY = $rect.Bottom - 42
+
         Send-Key $window 13 0x1c
         Send-Key $window 27 0x01
-        Send-Click $window $woodX $slotY -Move
+        Click-HotbarSlot $window 3 # Wood
         Assert-StarterWorld (Save-And-Read $window)
         Send-Key $window 13 0x1c
         Send-Click $window 0 0 -Right
         Assert-Material (Save-And-Read $window) 'wood'
         Send-Click $window 0 0
         Assert-StarterWorld (Save-And-Read $window)
+
         Post-Input $window 0x20a (120 -shl 16) 0
         Start-Sleep -Milliseconds 500
         Send-Click $window 0 0 -Right
         Assert-Material (Save-And-Read $window) 'stone'
         Send-Click $window 0 0
         Assert-StarterWorld (Save-And-Read $window)
+
+        Send-Key $window 53 0x06 # 5: Empty
+        Send-Click $window 0 0 -Right
+        Assert-StarterWorld (Save-And-Read $window)
+        Send-Key $window 57 0x0a # 9: Empty
+        Send-Click $window 0 0 -Right
+        Assert-StarterWorld (Save-And-Read $window)
+        Post-Input $window 0x20a ((-120 -band 0xffffL) -shl 16) 0 # 9 -> 1
+        Start-Sleep -Milliseconds 500
+        Send-Click $window 0 0 -Right
+        $grass = Save-And-Read $window
+        if ($grass.blocks.Count -ne 3 -or $grass.version -ne 1) { throw 'Wheel did not wrap from empty slot 9 to grass' }
+        Send-Click $window 0 0
+        Assert-StarterWorld (Save-And-Read $window)
+
+        Send-Key $window 27 0x01
+        if (![AtomicInput]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 550, 420, 0x16)) { throw 'Could not resize the game' }
+        Start-Sleep -Milliseconds 500
+        $small = [AtomicInput+Rect]::new()
+        if (![AtomicInput]::GetClientRect($window, [ref]$small) -or $small.Right -ge 600) { throw 'Game did not resize' }
+        Click-HotbarSlot $window 2 # Stone at the new scale
+        Assert-StarterWorld (Save-And-Read $window)
+        Send-Key $window 13 0x1c
+        Send-Click $window 0 0 -Right
+        Assert-Material (Save-And-Read $window) 'stone'
+        Send-Click $window 0 0
+        Assert-StarterWorld (Save-And-Read $window)
+
         Send-Key $window 50 0x03
         Send-Click $window 0 0 -Right
         Assert-Material (Save-And-Read $window) 'dirt'
         if ((Get-FileHash $profile).Hash -ne $profileBefore) { throw 'Gameplay altered launcher profile' }
-        Write-Host 'Candidate Play, Enter/Esc, click, wheel, numeric key, block placement, break and F5 passed in the actual game window.'
+        Write-Host 'Play, Escape, slot click, number keys, wheel/wrap, empty slots, resize, both block actions and F5 passed in the game window.'
+
+        # Wait for the startup check, then click the visible Home button and observe
+        # a second success without opening Downloads or restarting.
+        Wait-UpdateLog "$root/start.log" 'Atomic update: up-to-date'
+        Send-Click $launcher.MainWindowHandle 530 585 -Move
+        Wait-UpdateLog "$root/start.log" 'Atomic update: manual check started'
+        Wait-UpdateLog "$root/start.log" 'Atomic update: up-to-date' 2
+        if ($launcher.HasExited -or $game.HasExited) { throw 'Checking an up-to-date build closed a window' }
+
+        # A separate candidate process inherits this unreachable loopback proxy only.
+        # Nothing changes on the runner or in the real updater configuration.
+        $offlineDir = Join-Path $root offline
+        New-Item -ItemType Directory $offlineDir | Out-Null
+        $active = Join-Path $offlineDir Atomic.exe
+        Copy-Item $starterPath $active
+        Copy-Item "$root/*.dll" $offlineDir
+        $proxy = $env:HTTPS_PROXY
+        $noproxy = $env:NO_PROXY
+        try {
+            $env:HTTPS_PROXY = 'http://127.0.0.1:1'
+            $env:NO_PROXY = ''
+            $starter = Start-Process $active -WorkingDirectory $offlineDir -PassThru -RedirectStandardError "$root/offline.log"
+        } finally {
+            $env:HTTPS_PROXY = $proxy
+            $env:NO_PROXY = $noproxy
+        }
+        $offline = Wait-AtomicWindow 'Atomic 0.8.5 #805'
+        Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
+        Send-Click $offline.MainWindowHandle 530 585 -Move
+        Wait-UpdateLog "$root/offline.log" 'Atomic update: manual check started'
+        Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable' 2
+        if ($offline.HasExited) { throw 'Offline update check closed launcher' }
+        Write-Host 'The Home update button completed a real repeat check when current and a real retry when offline.'
     }
 } finally {
     Get-Process Atomic -ErrorAction SilentlyContinue |

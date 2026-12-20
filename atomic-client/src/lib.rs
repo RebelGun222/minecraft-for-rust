@@ -15,6 +15,7 @@ pub fn allowed([x, y, z]: Cell) -> bool {
     (-16..16).contains(&x) && (-8..32).contains(&y) && (-16..16).contains(&z)
 }
 
+mod hotbar;
 mod materials;
 mod movement;
 pub use materials::{Material, Tile};

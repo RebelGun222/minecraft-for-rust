@@ -292,6 +292,14 @@ async fn run() {
                     open_folder(false, &mut status);
                 }
                 if cmd(&f,"Открыть загрузки",Rect::new(X+W-200.,565.,200.,40.),false,true){page=Page::Downloads;}
+                #[cfg(windows)]
+                if let Some(m)=&mut updater {
+                    if cmd(&f,"Проверить обновления",Rect::new(X+204.,565.,238.,40.),false,m.can_check()) {m.check();}
+                    let message=if !available && m.ready() {"Обновление готово. Закрой игру для перезапуска."}else{&m.status};
+                    text(&f.ui,message,X+204.,628.,15,MUTED);
+                } else {
+                    text(&f.ui,"Для обновлений сохрани файл под именем Atomic.exe.",X+204.,628.,15,MUTED);
+                }
             }
             Page::Builds=>{
                 section_title(&f,"Мои сборки");
@@ -315,7 +323,7 @@ async fn run() {
                 #[cfg(windows)]
                 if let Some(m)=&mut updater{
                     text(&f.ui,if !available && m.ready() {"Обновление готово. Закройте игру для перезапуска."}else{&m.status},X+16.,425.,15,MUTED);
-                    if cmd(&f,"Проверить Atomic",Rect::new(X+16.,440.,175.,40.),false,true){m.check();}
+                    text(&f.ui,"Ручная проверка находится на главной.",X+16.,459.,15,MUTED);
                 } else {text(&f.ui,"Для обновлений сохраните файл как Atomic.exe и запустите снова.",X+16.,425.,15,MUTED);}
                 #[cfg(not(windows))]
                 text(&f.ui,"Самообновление доступно в Windows-версии.",X+16.,425.,15,MUTED);

@@ -599,7 +599,7 @@ mod windows {
         os::windows::{fs::OpenOptionsExt, process::CommandExt},
         process::{Command, Stdio},
         sync::mpsc,
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     const NO_WINDOW: u32 = 0x0800_0000;
@@ -775,31 +775,45 @@ mod windows {
         install: Installation,
         pending: Option<mpsc::Receiver<Result<Option<Build>>>>,
         staged: Option<Build>,
+        manual: bool,
+        restart_after: Option<Instant>,
         pub status: String,
     }
     impl Menu {
-        pub fn new() -> Option<Self> {
-            let install = Installation::detect().ok()?;
-            let mut menu = Self {
+        fn idle(install: Installation) -> Self {
+            Self {
                 install,
                 pending: None,
                 staged: None,
+                manual: false,
+                restart_after: None,
                 status: String::new(),
-            };
-            menu.check();
+            }
+        }
+        pub fn new() -> Option<Self> {
+            let mut menu = Self::idle(Installation::detect().ok()?);
+            menu.start_check(false);
             Some(menu)
         }
+        pub fn can_check(&self) -> bool {
+            self.pending.is_none() && self.staged.is_none()
+        }
         pub fn check(&mut self) {
-            if self.pending.is_some() {
+            self.start_check(true);
+        }
+        fn start_check(&mut self, manual: bool) {
+            if !self.can_check() {
                 return;
             }
-            self.staged = None;
+            self.manual = manual;
+            let source = if manual { "manual" } else { "startup" };
+            eprintln!("Atomic update: {source} check started");
             let i = self.install.clone();
             let (send, recv) = mpsc::sync_channel(1);
             std::thread::spawn(move || {
                 let _ = send.send(latest(&i));
             });
-            self.status = "Проверяем обновления Atomic…".into();
+            self.status = "Проверяем обновления…".into();
             self.pending = Some(recv);
         }
         pub fn poll(&mut self) {
@@ -814,13 +828,20 @@ mod windows {
             self.pending = None;
             match result {
                 Ok(Some(build)) => {
-                    self.status = format!("Atomic №{} проверен. Перезапуск…", build.number);
+                    eprintln!("Atomic update: available {}", build.number);
+                    self.status = format!("Доступна сборка №{}. Atomic перезапустится.", build.number);
+                    // The automatic check works as before. A manual check shows the
+                    // found version briefly before the same verified restart path.
+                    self.restart_after = self.manual.then(|| Instant::now() + Duration::from_secs(2));
                     self.staged = Some(build);
                 }
-                Ok(None) => self.status = "Нет более новой версии Atomic.".into(),
+                Ok(None) => {
+                    eprintln!("Atomic update: up-to-date");
+                    self.status = "Установлена актуальная версия Atomic.".into();
+                }
                 Err(e) => {
-                    eprintln!("Updates: {e:#}");
-                    self.status = "Не удалось проверить или скачать обновление Atomic.".into();
+                    eprintln!("Atomic update: unavailable ({e:#})");
+                    self.status = "Не удалось проверить обновления. Попробуй ещё раз.".into();
                 }
             }
         }
@@ -828,18 +849,51 @@ mod windows {
             self.staged.is_some()
         }
         pub fn apply(&mut self) -> bool {
+            if self.restart_after.is_some_and(|time| Instant::now() < time) {
+                return false;
+            }
             let Some(build) = self.staged.take() else {
                 return false;
             };
+            self.restart_after = None;
             match self.install.change(Some(build)) {
                 Ok(()) => true,
                 Err(e) => {
                     eprintln!("Install update: {e:#}");
-                    self.status = "Не удалось перезапустить Atomic.".into();
+                    self.status = "Не удалось перезапустить Atomic. Попробуй ещё раз.".into();
                     false
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn manual_check_has_one_pending_request_and_reports_each_outcome() {
+        let tmp = tempfile::tempdir().unwrap();
+        let install = Installation {
+            root: tmp.path().to_path_buf(),
+            store: tmp.path().join(STORE),
+            current: tmp.path().join(GAME),
+        };
+        let mut menu = Menu::idle(install);
+        let fake = Build::new(compiled_build() + 1, &"1".repeat(64), 512).unwrap();
+        for (result, expected) in [(Err(anyhow::anyhow!("offline")), "Попробуй ещё раз"),
+            (Ok(None), "актуальная версия"), (Ok(Some(fake)), "Доступна сборка")] {
+            assert!(menu.can_check());
+            let (tx, rx) = mpsc::sync_channel(1);
+            menu.manual = true;
+            menu.pending = Some(rx);
+            assert!(!menu.can_check());
+            menu.check(); // Must retain this receiver, not start a second request.
+            tx.send(result).unwrap();
+            menu.poll();
+            assert!(menu.status.contains(expected));
+        }
+        assert!(menu.ready());
+        assert!(!menu.can_check());
+        assert!(!menu.apply()); // No restart before the manual result has been shown.
+        assert!(!tmp.path().join(STORE).exists());
     }
 
     // The launcher waits for the title window to present a frame. An EXE that
