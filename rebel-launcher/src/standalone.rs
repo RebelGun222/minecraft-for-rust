@@ -9,12 +9,16 @@ use std::{
 pub const GAME_FLAG: &str = "--atomic-game";
 
 pub const SURVIVAL_FLAG: &str = "--atomic-survival";
+pub const MENU_FLAG: &str = "--atomic-menu";
+pub const PRACTICE_FLAG: &str = "--atomic-mine-practice";
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
     Creative,
     Survival,
+    Menu,
+    MinePractice,
 }
 
 pub fn game_mode<'a>(args: impl IntoIterator<Item = &'a OsStr>) -> Option<Mode> {
@@ -26,6 +30,8 @@ pub fn game_mode<'a>(args: impl IntoIterator<Item = &'a OsStr>) -> Option<Mode> 
     match first.to_str()? {
         GAME_FLAG => Some(Mode::Creative),
         SURVIVAL_FLAG => Some(Mode::Survival),
+        MENU_FLAG => Some(Mode::Menu),
+        PRACTICE_FLAG => Some(Mode::MinePractice),
         _ => None,
     }
 }
@@ -35,7 +41,7 @@ pub fn game_requested<'a>(args: impl IntoIterator<Item = &'a OsStr>) -> bool {
 }
 
 pub fn game_command(exe: &Path) -> Command {
-    game_command_mode(exe, Mode::Creative)
+    game_command_mode(exe, Mode::Menu)
 }
 
 pub fn game_command_mode(exe: &Path, mode: Mode) -> Command {
@@ -43,10 +49,13 @@ pub fn game_command_mode(exe: &Path, mode: Mode) -> Command {
     command.arg(match mode {
         Mode::Creative => GAME_FLAG,
         Mode::Survival => SURVIVAL_FLAG,
+        Mode::Menu => MENU_FLAG,
+        Mode::MinePractice => PRACTICE_FLAG,
     });
     command
 }
 
+#[derive(Clone)]
 pub struct GamePaths {
     pub root: PathBuf,
     pub resources: PathBuf,
@@ -81,15 +90,21 @@ impl GamePaths {
     }
 
     pub fn for_mode(mut self, mode: Mode) -> Self {
-        if mode == Mode::Survival {
-            self.world.set_file_name("survival.json");
-        }
+        self.world.set_file_name(match mode {
+            Mode::Survival => "survival.json",
+            Mode::MinePractice => "mine-practice.json",
+            _ => "default.json",
+        });
         self
     }
 
     pub fn prepare(&self) -> io::Result<()> {
         fs::create_dir_all(&self.resources)?;
         fs::create_dir_all(self.root.join("worlds"))
+    }
+
+    pub fn local_rules(&self) -> PathBuf {
+        self.resources.join("rules-26.3.json")
     }
 
     pub fn texture(&self) -> io::Result<Option<PathBuf>> {

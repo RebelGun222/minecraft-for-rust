@@ -16,6 +16,12 @@ pub(crate) enum Item {
     WoodenPickaxe,
     #[serde(rename = "atomic:cobblestone")]
     Cobblestone,
+    #[serde(rename = "atomic:stone_pickaxe")]
+    StonePickaxe,
+    #[serde(rename = "atomic:coal")]
+    Coal,
+    #[serde(rename = "atomic:raw_iron")]
+    RawIron,
 }
 impl Item {
     pub fn label(self) -> &'static str {
@@ -26,8 +32,18 @@ impl Item {
             Self::Workbench => "Crafting table",
             Self::WoodenPickaxe => "Wooden pickaxe",
             Self::Cobblestone => "Cobblestone",
+            Self::StonePickaxe => "Stone pickaxe",
+            Self::Coal => "Coal",
+            Self::RawIron => "Raw iron",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PickTier {
+    Wood,
+    Stone,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
@@ -41,6 +57,9 @@ pub(crate) enum Station {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ItemDef {
     pub id: Item,
+    pub java_key: String,
+    pub pick_tier: Option<PickTier>,
+    pub mining_speed_reference: Option<f32>,
     pub stack_limit: u8,
     pub durability: u16,
     pub place: Option<Material>,
@@ -50,6 +69,12 @@ pub(crate) struct ItemDef {
 #[serde(deny_unknown_fields)]
 pub(crate) struct BlockDef {
     pub id: String,
+    pub java_key: String,
+    pub stone_pick_ticks: Option<u16>,
+    pub min_pick_tier: Option<PickTier>,
+    pub loot_table: Option<String>,
+    pub hardness_reference: Option<f32>,
+    pub blast_resistance_reference: Option<f32>,
     pub state: String,
     #[serde(default)]
     pub axes: Vec<Axis>,
@@ -66,6 +91,7 @@ pub(crate) struct BlockDef {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecipeDef {
     pub id: String,
+    pub rule: Option<String>,
     pub output: Item,
     pub amount: u8,
     pub station: Station,
@@ -94,22 +120,41 @@ impl Catalog {
         ensure(self.version == 1, || "unsupported catalog version".into())?;
         let mut blocks = HashSet::new();
         let mut items = HashSet::new();
+        let mut java_items = HashSet::new();
         let mut recipes = HashSet::new();
         for item in &self.items {
             ensure(items.insert(item.id), || {
                 format!("duplicate item {:?}", item.id)
             })?;
             ensure(
+                item.java_key.starts_with("minecraft:")
+                    && java_items.insert(&item.java_key)
+                    && item.pick_tier.is_some() == item.mining_speed_reference.is_some()
+                    && item.pick_tier.is_some() == (item.durability > 0)
+                    && item
+                        .mining_speed_reference
+                        .is_none_or(|v| v > 0. && v.is_finite()),
+                || format!("invalid item reference {:?}", item.id),
+            )?;
+            ensure(
                 (1..=64).contains(&item.stack_limit)
                     && (item.durability == 0 || item.stack_limit == 1),
                 || format!("invalid stack or durability {:?}", item.id),
             )?;
         }
-        ensure(items.len() == 6, || "incomplete item catalog".into())?;
+        ensure(items.len() == 9, || "incomplete item catalog".into())?;
         for r in &self.recipes {
             ensure(
                 r.id.starts_with("atomic:") && recipes.insert(r.id.as_str()),
                 || format!("invalid or duplicate recipe {}", r.id),
+            )?;
+            ensure(
+                r.rule.as_deref().is_none_or(|id| {
+                    id == "minecraft:stone_pickaxe"
+                        && r.output == Item::StonePickaxe
+                        && r.station == Station::Workbench
+                }),
+                || format!("bad rule reference {}", r.id),
             )?;
             let limit = self
                 .items
@@ -150,6 +195,22 @@ impl Catalog {
                 },
                 || format!("invalid axis vocabulary for {}", b.id),
             )?;
+            ensure(
+                b.java_key.starts_with("minecraft:")
+                    && b.min_pick_tier.is_none_or(|_| b.needs_pick)
+                    && b.stone_pick_ticks
+                        .is_none_or(|n| n > 0 && n <= b.pick_ticks)
+                    && b.loot_table.as_ref().is_none_or(|id| {
+                        id.starts_with("minecraft:blocks/")
+                            && b.drop.is_none()
+                            && b.needs_pick
+                            && b.hardness_reference
+                                .is_some_and(|v| v >= 0. && v.is_finite())
+                            && b.blast_resistance_reference
+                                .is_some_and(|v| v >= 0. && v.is_finite())
+                    }),
+                || format!("mining rule/reference {}", b.id),
+            )?;
             ensure(b.hand_ticks > 0 && b.pick_ticks > 0, || {
                 format!("invalid mining ticks for {}", b.id)
             })?;
@@ -186,6 +247,9 @@ impl Catalog {
             b.id == id && (b.state == state || b.axes.iter().any(|axis| axis.state_id() == state))
         })
     }
+    pub fn item_from_java(&self, id: &str) -> Option<Item> {
+        self.items.iter().find(|f| f.java_key == id).map(|f| f.id)
+    }
     pub fn item(&self, id: Item) -> &ItemDef {
         self.items
             .iter()
@@ -210,7 +274,7 @@ mod tests {
     fn published_catalog_recognizes_each_block_id_and_wood_axis_alias() {
         let c = Catalog::load();
         c.validate().unwrap();
-        assert_eq!(c.blocks.len(), 7);
+        assert_eq!(c.blocks.len(), 9);
         assert!(c.state("atomic:stone", "default").is_some());
         assert!(c.state("atomic:stone", "axis=y").is_none());
         let wood = c.state("atomic:wood", "default").unwrap();
@@ -220,7 +284,7 @@ mod tests {
         assert!(c.state("atomic:wood", "axis=w").is_none());
         assert_eq!(
             c.blocks.iter().map(|b| b.axes.len().max(1)).sum::<usize>(),
-            9
+            11
         );
         assert!(c.state("minecraft:stone", "default").is_none());
     }

@@ -52,9 +52,11 @@ pub fn allowed([x, y, z]: Cell) -> bool {
 }
 
 mod catalog;
+mod client_nav;
 mod hotbar;
 mod materials;
 mod movement;
+pub mod rules;
 mod survival;
 pub use materials::{Material, Tile};
 

@@ -1,0 +1,208 @@
+{
+  "enchantment_tags": {},
+  "item_tags": {
+    "minecraft:stone_tool_materials": [
+      "minecraft:cobblestone",
+      "minecraft:blackstone",
+      "minecraft:cobbled_deepslate"
+    ]
+  },
+  "items": [
+    "minecraft:blackstone",
+    "minecraft:coal",
+    "minecraft:coal_ore",
+    "minecraft:cobblestone",
+    "minecraft:cobbled_deepslate",
+    "minecraft:iron_ore",
+    "minecraft:raw_iron",
+    "minecraft:stick",
+    "minecraft:stone_pickaxe"
+  ],
+  "loot": {
+    "minecraft:blocks/coal_ore": {
+      "context": "block",
+      "functions": [],
+      "pools": [
+        {
+          "bonus_rolls": {
+            "op": "constant",
+            "value": 0
+          },
+          "conditions": [],
+          "entries": [
+            {
+              "children": [
+                {
+                  "conditions": [
+                    {
+                      "op": "match_tool",
+                      "test": {
+                        "enchantments": [
+                          {
+                            "levels": {
+                              "min": 1
+                            },
+                            "names": [
+                              "minecraft:silk_touch"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "functions": [],
+                  "item": "minecraft:coal_ore",
+                  "kind": "item",
+                  "quality": 0,
+                  "weight": 1
+                },
+                {
+                  "conditions": [],
+                  "functions": [
+                    {
+                      "conditions": [],
+                      "enchantment": "minecraft:fortune",
+                      "formula": "ore_drops",
+                      "op": "apply_bonus"
+                    },
+                    {
+                      "conditions": [],
+                      "op": "explosion_decay"
+                    }
+                  ],
+                  "item": "minecraft:coal",
+                  "kind": "item",
+                  "quality": 0,
+                  "weight": 1
+                }
+              ],
+              "conditions": [],
+              "functions": [],
+              "kind": "alternatives"
+            }
+          ],
+          "functions": [],
+          "rolls": {
+            "op": "constant",
+            "value": 1
+          }
+        }
+      ],
+      "random_sequence": null
+    },
+    "minecraft:blocks/iron_ore": {
+      "context": "block",
+      "functions": [],
+      "pools": [
+        {
+          "bonus_rolls": {
+            "op": "constant",
+            "value": 0
+          },
+          "conditions": [],
+          "entries": [
+            {
+              "children": [
+                {
+                  "conditions": [
+                    {
+                      "op": "match_tool",
+                      "test": {
+                        "enchantments": [
+                          {
+                            "levels": {
+                              "min": 1
+                            },
+                            "names": [
+                              "minecraft:silk_touch"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "functions": [],
+                  "item": "minecraft:iron_ore",
+                  "kind": "item",
+                  "quality": 0,
+                  "weight": 1
+                },
+                {
+                  "conditions": [],
+                  "functions": [
+                    {
+                      "conditions": [],
+                      "enchantment": "minecraft:fortune",
+                      "formula": "ore_drops",
+                      "op": "apply_bonus"
+                    },
+                    {
+                      "conditions": [],
+                      "op": "explosion_decay"
+                    }
+                  ],
+                  "item": "minecraft:raw_iron",
+                  "kind": "item",
+                  "quality": 0,
+                  "weight": 1
+                }
+              ],
+              "conditions": [],
+              "functions": [],
+              "kind": "alternatives"
+            }
+          ],
+          "functions": [],
+          "rolls": {
+            "op": "constant",
+            "value": 1
+          }
+        }
+      ],
+      "random_sequence": null
+    }
+  },
+  "provenance": "Atomic practice facts; Java 26.3 registry and independent interpretation. See docs/stage1-rules-808.md.",
+  "recipes": {
+    "minecraft:stone_pickaxe": {
+      "category": "equipment",
+      "kind": "shaped",
+      "mirror": true,
+      "remainders": {},
+      "result": {
+        "count": 1,
+        "item": "minecraft:stone_pickaxe"
+      },
+      "shape": [
+        [
+          [
+            "#minecraft:stone_tool_materials"
+          ],
+          [
+            "#minecraft:stone_tool_materials"
+          ],
+          [
+            "#minecraft:stone_tool_materials"
+          ]
+        ],
+        [
+          null,
+          [
+            "minecraft:stick"
+          ],
+          null
+        ],
+        [
+          null,
+          [
+            "minecraft:stick"
+          ],
+          null
+        ]
+      ],
+      "station": "workbench"
+    }
+  },
+  "schema": 1,
+  "target": "26.3"
+}

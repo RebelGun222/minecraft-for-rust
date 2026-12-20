@@ -542,7 +542,7 @@ mod tests {
         let active = Selection::read(&store).unwrap().active.unwrap();
         let cmd = rebel_launcher::standalone::game_command(&active.path(&store));
         assert_eq!(cmd.get_program(), build.path(&store));
-        assert_eq!(cmd.get_args().next().unwrap(), "--atomic-game");
+        assert_eq!(cmd.get_args().next().unwrap(), "--atomic-menu");
         fs::write(build.path(&store), b"bad").unwrap();
         assert!(validate_file(&build.path(&store), &build).is_err());
         next.reverted().save(&store).unwrap();

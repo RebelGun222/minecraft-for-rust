@@ -11,12 +11,16 @@ pub enum Material {
     #[serde(rename = "crafting_table")]
     CraftingTable,
     Cobblestone,
+    #[serde(rename = "coal_ore")]
+    CoalOre,
+    #[serde(rename = "iron_ore")]
+    IronOre,
 }
 
 impl Material {
     pub const ALL: [Self; 4] = [Self::Grass, Self::Dirt, Self::Stone, Self::Wood];
 
-    pub(crate) const CATALOG: [Self; 7] = [
+    pub(crate) const CATALOG: [Self; 9] = [
         Self::Grass,
         Self::Dirt,
         Self::Stone,
@@ -24,6 +28,8 @@ impl Material {
         Self::Planks,
         Self::CraftingTable,
         Self::Cobblestone,
+        Self::CoalOre,
+        Self::IronOre,
     ];
 
     pub(crate) fn catalog_id(self) -> &'static str {
@@ -35,6 +41,8 @@ impl Material {
             Self::Planks => "atomic:planks",
             Self::CraftingTable => "atomic:crafting_table",
             Self::Cobblestone => "atomic:cobblestone",
+            Self::CoalOre => "atomic:coal_ore",
+            Self::IronOre => "atomic:iron_ore",
         }
     }
 
@@ -47,6 +55,17 @@ impl Material {
             Self::Planks => "Planks",
             Self::CraftingTable => "Crafting table",
             Self::Cobblestone => "Cobblestone",
+            Self::CoalOre => "Coal ore",
+            Self::IronOre => "Iron ore",
+        }
+    }
+
+    /// Own placeholder tint over an unchanged Atomic tile; not a Java texture.
+    pub(crate) fn tint(self) -> [f32; 3] {
+        match self {
+            Self::CoalOre => [0.45, 0.49, 0.61],
+            Self::IronOre => [0.98, 0.73, 0.57],
+            _ => [1.; 3],
         }
     }
 
@@ -67,7 +86,7 @@ impl Material {
             (Self::Grass, 1) => Tile::GrassTop,
             (Self::Grass, -1) | (Self::Dirt, _) => Tile::Dirt,
             (Self::Grass, _) => Tile::GrassSide,
-            (Self::Stone | Self::Cobblestone, _) => Tile::Stone,
+            (Self::Stone | Self::Cobblestone | Self::CoalOre | Self::IronOre, _) => Tile::Stone,
             (Self::Wood | Self::CraftingTable, 0) => Tile::Bark,
             (Self::Wood | Self::CraftingTable | Self::Planks, _) => Tile::WoodEnd,
         }

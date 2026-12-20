@@ -1,3 +1,4 @@
+use crate::rules::RuleSet;
 use crate::{
     Material, Tile, app,
     catalog::{Item, RecipeDef, catalog},
@@ -8,7 +9,7 @@ use crate::{
     survival::{Mining, Stack, Station, Survival},
 };
 use macroquad::prelude::*;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub fn config() -> Conf {
     Conf {
@@ -37,34 +38,50 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &[Texture2D], ico
         hotbar::draw_icon(icon, textures, material, center, side);
     } else {
         let q = side * 0.43;
-        // Atomic-only symbols for the two non-block items.
         let wood = Color::from_rgba(161, 110, 65, 255);
-        draw_line(
-            center.x - q,
-            center.y + q,
-            center.x + q,
-            center.y - q,
-            side * 0.17,
-            wood,
-        );
-        if stack.item == Item::WoodenPickaxe {
-            let beam = Color::from_rgba(220, 178, 123, 255);
-            draw_line(
-                center.x - q / 2.,
-                center.y - q,
-                center.x + q,
-                center.y - q,
-                side * 0.23,
-                beam,
-            );
-            draw_line(
-                center.x + q,
-                center.y - q,
-                center.x + q,
-                center.y + q / 2.,
-                side * 0.21,
-                beam,
-            );
+        match stack.item {
+            Item::Coal | Item::RawIron => {
+                let fill = if stack.item == Item::Coal {
+                    Color::from_rgba(58, 65, 84, 255)
+                } else {
+                    Color::from_rgba(198, 133, 98, 255)
+                };
+                draw_poly(center.x, center.y, 5, q, 14., fill);
+                draw_poly_lines(center.x, center.y, 5, q, 14., 1., LIGHTGRAY);
+            }
+            _ => {
+                draw_line(
+                    center.x - q,
+                    center.y + q,
+                    center.x + q,
+                    center.y - q,
+                    side * 0.17,
+                    wood,
+                );
+                if matches!(stack.item, Item::WoodenPickaxe | Item::StonePickaxe) {
+                    let beam = if stack.item == Item::WoodenPickaxe {
+                        Color::from_rgba(220, 178, 123, 255)
+                    } else {
+                        Color::from_rgba(171, 186, 202, 255)
+                    };
+                    draw_line(
+                        center.x - q / 2.,
+                        center.y - q,
+                        center.x + q,
+                        center.y - q,
+                        side * 0.23,
+                        beam,
+                    );
+                    draw_line(
+                        center.x + q,
+                        center.y - q,
+                        center.x + q,
+                        center.y + q / 2.,
+                        side * 0.21,
+                        beam,
+                    );
+                }
+            }
         }
     }
     let duration = catalog().item(stack.item).durability;
@@ -105,7 +122,7 @@ fn craft_panel(
     state: &Survival,
 ) -> Option<usize> {
     let w = (screen_width() - 20.).clamp(140., 588.);
-    let h = 215.;
+    let h = if state.recipe_visible(4) { 250. } else { 215. };
     let x = (screen_width() - w) / 2.;
     let y = ((screen_height() - h) / 2.).max(0.);
     draw_rectangle(x, y, w, h, Color::from_rgba(22, 24, 31, 248));
@@ -115,17 +132,30 @@ fn craft_panel(
     };
     draw_text(title, x + 12., y + 26., 24., WHITE);
     draw_text(
-        "Click recipe or press 1-4 | E / Esc: close",
+        if state.recipe_visible(4) {
+            "Click recipe or press 1-5 | E / Esc: close"
+        } else {
+            "Click recipe or press 1-4 | E / Esc: close"
+        },
         x + 12.,
         y + 46.,
         16.,
         LIGHTGRAY,
     );
     let mut recipe = None;
-    for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4]
-        .into_iter()
-        .enumerate()
+    for (i, key) in [
+        KeyCode::Key1,
+        KeyCode::Key2,
+        KeyCode::Key3,
+        KeyCode::Key4,
+        KeyCode::Key5,
+    ]
+    .into_iter()
+    .enumerate()
     {
+        if !state.recipe_visible(i) {
+            continue;
+        }
         let r = &catalog().recipes[i];
         let available = (r.station == Station::Hands || station == Station::Workbench)
             && r.input
@@ -161,7 +191,22 @@ fn craft_panel(
 }
 
 pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
-    let (mut world, mut state) = match Survival::open(&path) {
+    play_in_menu(path, texture, false, false, None).await
+}
+
+pub async fn play_in_menu(
+    path: PathBuf,
+    texture: Option<PathBuf>,
+    return_to_client: bool,
+    practice: bool,
+    rules: Option<Arc<RuleSet>>,
+) {
+    let opening = if practice {
+        Survival::open_mode(&path, true, rules)
+    } else {
+        Survival::open(&path)
+    };
+    let (mut world, mut state) = match opening {
         Ok(game) => game,
         Err(e) => {
             app::error_screen(&e.to_string()).await;
@@ -195,6 +240,16 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
     let mut tick_carry = 0_f64;
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
+        if return_to_client && menu.is_none() && !captured && is_key_pressed(KeyCode::Escape) {
+            match crate::client_nav::ask_return().await {
+                crate::client_nav::ReturnChoice::Stay => {}
+                crate::client_nav::ReturnChoice::Leave => return,
+                crate::client_nav::ReturnChoice::Save => match state.save(&world, &path) {
+                    Ok(()) => return,
+                    Err(e) => message = format!("Save failed: {e}"),
+                },
+            }
+        }
         let mut switched = false;
         let dt = get_frame_time().clamp(0., 0.1);
         tick_carry += f64::from(dt) * 20.;
@@ -274,6 +329,10 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
         let (edited, progress) = match work {
             Mining::Progress(a, b) => (false, f32::from(a) / f32::from(b)),
             Mining::Broken => (true, 0.),
+            Mining::Failed(e) => {
+                message = e;
+                (false, 0.)
+            }
             Mining::Idle => (
                 captured
                     && !switched
@@ -313,16 +372,19 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
         }
         for d in &state.drops {
             let pos = Vec3::from_array(d.cell.map(|v| v as f32 + 0.5));
-            let tile = catalog()
-                .item(d.item)
-                .place
-                .unwrap_or(Material::Wood)
-                .tile(0);
+            let (material, color) = match d.item {
+                Item::Coal => (Material::Stone, Color::from_rgba(58, 65, 84, 255)),
+                Item::RawIron => (Material::Stone, Color::from_rgba(198, 133, 98, 255)),
+                _ => (
+                    catalog().item(d.item).place.unwrap_or(Material::Wood),
+                    WHITE,
+                ),
+            };
             draw_cube(
                 pos,
                 Vec3::splat(0.23),
-                Some(&textures[tile as usize]),
-                WHITE,
+                Some(&textures[material.tile(0) as usize]),
+                color,
             );
         }
         if let Some((cell, _)) = target
@@ -350,7 +412,11 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
             Color::from_rgba(18, 23, 31, 213),
         );
         let hint = if !captured && menu.is_none() {
-            "Enter: play | Esc: free cursor | E: craft"
+            if return_to_client {
+                "Enter: play | Esc: game menu | E: craft"
+            } else {
+                "Enter: play | Esc: free cursor | E: craft"
+            }
         } else {
             "Hold LMB: mine | RMB: place | E: craft | F5: save"
         };
@@ -369,6 +435,11 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
                     format!("{} [{state_id}]", kind.label())
                 }
             };
+            let label = if kind == Material::IronOre {
+                format!("{label} | stone pickaxe or better")
+            } else {
+                label
+            };
             draw_text(&label, 20., 53., 16., LIGHTGRAY);
         }
         let remaining = state.slots[selected]
@@ -381,7 +452,17 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
         };
         draw_text(note, 20., 74., 16., WHITE);
         if let Some(n) = remaining {
-            draw_text(&format!("Pickaxe: {n} uses"), 20., 107., 17., WHITE);
+            let tool = state.slots[selected].expect("active tool").item.label();
+            draw_text(&format!("{tool}: {n} uses"), 20., 107., 17., WHITE);
+        }
+        if practice {
+            draw_text(
+                "Ore practice: stone row, coal left / iron right. A / D to a fresh lane.",
+                20.,
+                132.,
+                16.,
+                WHITE,
+            );
         }
         let alpha = last_selection.map_or(0., |t| {
             ((1.65 - (get_time() - t)) / 0.25).clamp(0., 1.) as f32

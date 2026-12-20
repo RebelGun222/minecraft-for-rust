@@ -5,6 +5,7 @@ use std::{fs::{self,File},io::{Cursor,Read,Write},path::{Path,PathBuf}};
 
 pub struct Profile{
     pub nick:String,
+    #[cfg(test)]
     pub ram:u32,
     doc:Map<String,Value>,
     root:Option<PathBuf>,
@@ -34,8 +35,9 @@ impl Profile{
         let root=Self::storage();
         let doc=root.as_ref().and_then(|p|read_small(&p.join("settings.json"),64*1024).ok()).and_then(|v|serde_json::from_slice::<Map<String,Value>>(&v).ok()).unwrap_or_default();
         let nick=doc.get("Nickname").and_then(Value::as_str).filter(|n|valid_nick(n)).unwrap_or("Player").to_owned();
+        #[cfg(test)]
         let ram=doc.get("RAM").and_then(Value::as_u64).filter(|n|(1024..=12288).contains(n)&&n%512==0).unwrap_or(5632)as u32;
-        Self{root,doc,nick,ram}
+        Self{root,doc,nick,#[cfg(test)] ram}
     }
     fn dir(&self)->Result<&Path>{self.root.as_deref().context("Не найдена папка настроек Atomic")}
     fn write(&self,name:&str,data:&[u8])->Result<()>{
@@ -54,6 +56,7 @@ impl Profile{
         let mut doc=self.doc.clone();doc.insert("Nickname".into(),json!(nick));self.save_doc(&doc)?;
         self.doc=doc;self.nick=nick.to_owned();Ok(())
     }
+    #[cfg(test)]
     pub fn set_ram(&mut self,ram:u32)->Result<()>{
         ensure!((1024..=12288).contains(&ram)&&ram%512==0,"Некорректный размер памяти");
         let mut doc=self.doc.clone();doc.insert("RAM".into(),json!(ram));self.save_doc(&doc)?;

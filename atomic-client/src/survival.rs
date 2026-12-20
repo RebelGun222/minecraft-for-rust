@@ -1,10 +1,11 @@
+use crate::rules::{LootContext, RuleSet};
 use crate::{
     Cell, Failure, Material, World, WorldDoc, allowed,
-    catalog::{Item, catalog},
+    catalog::{Item, PickTier, catalog},
     preserve_before_v3, read_existing_save, write_save,
 };
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 pub(crate) use crate::catalog::Station;
 const SLOT_COUNT: usize = 9;
@@ -34,6 +35,7 @@ pub(crate) enum Mining {
     Idle,
     Progress(u16, u16),
     Broken,
+    Failed(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,8 @@ pub(crate) struct Survival {
     pub slots: [Option<Stack>; SLOT_COUNT],
     pub drops: Vec<Drop>,
     progress: Option<(TargetWork, u16)>,
+    practice: bool,
+    rules: Option<Arc<RuleSet>>,
 }
 
 impl Survival {
@@ -65,6 +69,8 @@ impl Survival {
             slots: [None; SLOT_COUNT],
             drops: vec![],
             progress: None,
+            practice: false,
+            rules: None,
         }
     }
 
@@ -77,6 +83,45 @@ impl Survival {
             assert!(world.place(cell, Material::Wood));
         }
         world
+    }
+
+    pub fn practice_world() -> World {
+        let mut world = Self::starter_world();
+        for x in -5..=5 {
+            for (z, kind) in [
+                (2, Material::Stone),
+                (
+                    1,
+                    if x <= 0 {
+                        Material::CoalOre
+                    } else {
+                        Material::IronOre
+                    },
+                ),
+            ] {
+                world.set([x, 0, z], false);
+                assert!(world.place([x, 0, z], kind));
+            }
+        }
+        world
+    }
+
+    #[cfg(test)]
+    fn open_practice(path: &Path) -> Result<(World, Self), Failure> {
+        Self::open_mode(path, true, None)
+    }
+
+    fn rules(&self) -> &RuleSet {
+        match &self.rules {
+            Some(r) => r.as_ref(),
+            None => RuleSet::embedded(),
+        }
+    }
+    pub fn recipe_visible(&self, index: usize) -> bool {
+        catalog()
+            .recipes
+            .get(index)
+            .is_some_and(|r| r.rule.is_none() || self.practice)
     }
 
     #[cfg(test)]
@@ -144,6 +189,49 @@ impl Survival {
         if r.station == Station::Workbench && station != Station::Workbench {
             return Err("Place a crafting table and aim at it");
         }
+        if let Some(id) = r.rule.as_deref() {
+            if !self.practice {
+                return Err("Available in Ore practice");
+            }
+            let mut inv = Vec::new();
+            for s in self.slots.iter().flatten() {
+                inv.push((catalog().item(s.item).java_key.clone(), u16::from(s.count)));
+            }
+            let (out, used) = self
+                .rules()
+                .plan(id, true, &inv)
+                .map_err(|_| "Imported recipe is not compatible")?
+                .ok_or("Not enough ingredients")?;
+            if catalog().item(r.output).java_key != out.item || out.count != u16::from(r.amount) {
+                return Err("Imported recipe output differs");
+            }
+            let remainders = self
+                .rules()
+                .remainders(id, &used)
+                .map_err(|_| "Imported recipe remainders are unknown")?;
+            let mut candidate = self.slots;
+            for i in used {
+                let item = catalog()
+                    .item_from_java(&i)
+                    .ok_or("Unknown local ingredient")?;
+                if Self::remove(&mut candidate, item, 1) != 0 {
+                    return Err("Not enough ingredients");
+                }
+            }
+            if Self::insert(&mut candidate, r.output, r.amount) != 0 {
+                return Err("No room for crafted item");
+            }
+            for rem in remainders {
+                if catalog()
+                    .item_from_java(&rem.item)
+                    .is_none_or(|i| Self::insert(&mut candidate, i, rem.count as u8) != 0)
+                {
+                    return Err("No room for recipe remainder");
+                }
+            }
+            self.slots = candidate;
+            return Ok(());
+        }
         let mut candidate = self.slots;
         for &(item, n) in &r.input {
             if Self::remove(&mut candidate, item, n) != 0 {
@@ -208,16 +296,58 @@ impl Survival {
         let def = catalog()
             .state(block.catalog_id(), world.state_id(cell))
             .expect("registered world material");
-        let pick = item == Some(Item::WoodenPickaxe);
-        let required = if pick { def.pick_ticks } else { def.hand_ticks };
+        let tier = item.and_then(|i| catalog().item(i).pick_tier);
+        let can_harvest = !def.needs_pick
+            || tier.is_some_and(|tier| tier >= def.min_pick_tier.unwrap_or(PickTier::Wood));
+        let required = match tier {
+            None => def.hand_ticks,
+            Some(PickTier::Wood) => def.pick_ticks,
+            Some(PickTier::Stone) => def.stone_pick_ticks.unwrap_or(def.pick_ticks),
+        };
         let previous = self
             .progress
             .filter(|(last, _)| *last == work)
             .map_or(0, |(_, n)| n);
         let now = previous.saturating_add(ticks).min(required);
         self.progress = Some((work, now));
-        let drop = def.drop.filter(|_| !def.needs_pick || pick);
-        if now < required || drop.is_some() && self.drops.len() >= MAX_DROPS {
+        if now < required {
+            return Mining::Progress(now, required);
+        }
+        let drop = if !can_harvest {
+            None
+        } else if let Some(table) = &def.loot_table {
+            if !self.practice {
+                return Mining::Failed("Ores can only be harvested in Ore practice".into());
+            }
+            let mut ctx = LootContext::block(&def.java_key);
+            ctx.tool = item.map(|i| catalog().item(i).java_key.clone());
+            let seed = cell
+                .iter()
+                .fold(0_u64, |s, v| s.rotate_left(21) ^ u64::from(*v as u32));
+            match self.rules().roll(table, &ctx, seed) {
+                Ok(ref q) if q.is_empty() => None,
+                Ok(ref q)
+                    if q.len() == 1
+                        && q[0].count == 1
+                        && q[0].potion.is_none()
+                        && q[0].remaining_fraction.is_none() =>
+                {
+                    match catalog().item_from_java(&q[0].item) {
+                        Some(i) => Some(i),
+                        None => {
+                            return Mining::Failed("Imported loot item is not available".into());
+                        }
+                    }
+                }
+                Ok(_) => {
+                    return Mining::Failed("Imported loot needs unsupported stack features".into());
+                }
+                Err(e) => return Mining::Failed(e),
+            }
+        } else {
+            def.drop
+        };
+        if drop.is_some() && self.drops.len() >= MAX_DROPS {
             return Mining::Progress(now, required);
         }
         self.progress = None;
@@ -227,7 +357,7 @@ impl Survival {
         if let Some(item) = drop {
             self.drops.push(Drop { cell, item, age: 0 });
         }
-        if pick && def.needs_pick {
+        if tier.is_some() && def.needs_pick {
             let s = self.slots[slot].as_mut().expect("selected tool");
             s.wear += 1;
             if s.wear >= catalog().item(s.item).durability {
@@ -262,7 +392,7 @@ impl Survival {
 
     pub fn save(&self, world: &World, path: &Path) -> Result<(), Failure> {
         let mut next = Save {
-            version: 1,
+            version: if self.practice { 2 } else { 1 },
             world: world.document(),
             slots: self.slots,
             drops: self.drops.clone(),
@@ -270,32 +400,64 @@ impl Survival {
         if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
             let previous: Save = serde_json::from_slice(&bytes)?;
             let version = previous.world.version;
-            Self::decode(previous)?;
+            Self::decode(previous, self.practice, None)?;
             preserve_before_v3(path, &bytes, version, &mut next.world)?;
         }
         write_save(path, &next)
     }
 
     pub fn open(path: &Path) -> Result<(World, Self), Failure> {
+        Self::open_mode(path, false, None)
+    }
+
+    pub fn open_mode(
+        path: &Path,
+        practice: bool,
+        rules: Option<Arc<RuleSet>>,
+    ) -> Result<(World, Self), Failure> {
         match read_existing_save(path, SAVE_LIMIT)? {
-            Some(data) => Self::decode(serde_json::from_slice(&data)?),
-            None => Ok((Self::starter_world(), Self::new())),
+            Some(data) => Self::decode(serde_json::from_slice(&data)?, practice, rules),
+            None => Ok((
+                if practice {
+                    Self::practice_world()
+                } else {
+                    Self::starter_world()
+                },
+                Self {
+                    practice,
+                    rules,
+                    ..Self::new()
+                },
+            )),
         }
     }
 
-    fn decode(d: Save) -> Result<(World, Self), Failure> {
-        if d.version != 1
+    fn decode(
+        d: Save,
+        practice: bool,
+        rules: Option<Arc<RuleSet>>,
+    ) -> Result<(World, Self), Failure> {
+        if d.version != if practice { 2 } else { 1 }
             || d.slots.iter().flatten().any(|s| {
                 let i = catalog().item(s.item);
-                s.count == 0
+                (!practice && matches!(s.item, Item::StonePickaxe | Item::Coal | Item::RawIron))
+                    || s.count == 0
                     || s.count > i.stack_limit
                     || (i.durability == 0 && s.wear != 0
                         || i.durability > 0 && s.wear >= i.durability)
             })
             || d.drops.len() > MAX_DROPS
-            || d.drops
-                .iter()
-                .any(|d| !allowed(d.cell) || d.age > PICKUP_DELAY)
+            || d.drops.iter().any(|d| {
+                !allowed(d.cell)
+                    || d.age > PICKUP_DELAY
+                    || (!practice
+                        && matches!(d.item, Item::Coal | Item::RawIron | Item::StonePickaxe))
+            })
+            || (!practice
+                && d.world
+                    .materials
+                    .iter()
+                    .any(|(_, m)| matches!(m, Material::CoalOre | Material::IronOre)))
         {
             return Err("Unsupported survival save version or inventory".into());
         }
@@ -305,6 +467,8 @@ impl Survival {
                 slots: d.slots,
                 drops: d.drops,
                 progress: None,
+                practice,
+                rules,
             },
         ))
     }
@@ -526,5 +690,122 @@ mod tests {
                 wear: 0
             })
         );
+    }
+}
+
+#[cfg(test)]
+mod practice_tests {
+    use super::*;
+
+    fn item(s: &str) -> Item {
+        serde_json::from_str(&format!("\"atomic:{s}\"")).expect("registered practice item")
+    }
+    fn block(s: &str) -> Material {
+        serde_json::from_str(&format!("\"{s}\"")).expect("registered practice material")
+    }
+    fn practice() -> (World, Survival) {
+        let root = tempfile::tempdir().unwrap();
+        Survival::open_practice(&root.path().join("mine-practice.json")).unwrap()
+    }
+    #[test]
+    fn new_practice_has_ore_and_legacy_world_has_no_ore_injection() {
+        let d = tempfile::tempdir().unwrap();
+        let legacy = d.path().join("survival.json");
+        let w = Survival::starter_world();
+        Survival::new().save(&w, &legacy).unwrap();
+        let before = std::fs::read(&legacy).unwrap();
+        let (_, legacy_state) = Survival::open(&legacy).unwrap();
+        assert_eq!(legacy_state.count(Item::Log), 0);
+        assert_eq!(w.material([0, 0, 1]), Some(Material::Grass));
+        let fresh = d.path().join("mine-practice.json");
+        let (w, s) = Survival::open_practice(&fresh).unwrap();
+        assert_eq!(w.material([0, 0, 1]), Some(block("coal_ore")));
+        assert_eq!(w.material([1, 0, 1]), Some(block("iron_ore")));
+        s.save(&w, &fresh).unwrap();
+        assert_eq!(std::fs::read(&legacy).unwrap(), before);
+        assert!(Survival::open(&fresh).is_err());
+        assert!(Survival::open_practice(&legacy).is_err());
+    }
+    #[test]
+    fn only_a_workbench_and_enough_cobble_and_sticks_craft_stone_pickaxe() {
+        let (_, mut p) = practice();
+        let pick = item("stone_pickaxe");
+        assert_eq!(p.add(Item::Cobblestone, 3), 0);
+        assert_eq!(p.add(Item::Stick, 2), 0);
+        let before = p.slots;
+        assert!(p.craft(4, Station::Hands).is_err());
+        assert_eq!(p.slots, before);
+        p.craft(4, Station::Workbench).unwrap();
+        assert_eq!(p.count(pick), 1);
+        assert_eq!(p.count(Item::Stick), 0);
+        assert_eq!(p.count(Item::Cobblestone), 0);
+        assert!(p.craft(4, Station::Workbench).is_err());
+        assert!(Survival::new().craft(4, Station::Workbench).is_err());
+    }
+    #[test]
+    fn wooden_can_harvest_coal_but_needs_at_least_stone_for_iron() {
+        let (mut w, mut p) = practice();
+        assert_eq!(p.add(Item::WoodenPickaxe, 1), 0);
+        let coal = [0, 0, 1];
+        let iron = [1, 0, 1];
+        let other_iron = [2, 0, 1];
+        let hand_coal = [-1, 0, 1];
+        assert_eq!(p.mine(&mut w, Some(coal), true, 0, 45), Mining::Broken);
+        assert_eq!(
+            p.mine(&mut w, Some(iron), true, 0, 23),
+            Mining::Progress(23, 150)
+        );
+        assert_eq!(p.mine(&mut w, Some(iron), false, 0, 1), Mining::Idle);
+        assert_eq!(
+            p.mine(&mut w, Some(iron), true, 0, 1),
+            Mining::Progress(1, 150)
+        );
+        assert_eq!(p.mine(&mut w, Some(iron), true, 0, 149), Mining::Broken);
+        assert_eq!(p.drops.len(), 1);
+        assert_eq!(p.drops[0].item, item("coal"));
+        assert_eq!(p.slots[0].unwrap().wear, 2);
+        assert_eq!(
+            p.mine(&mut w, Some(hand_coal), true, 8, 300),
+            Mining::Broken
+        );
+        assert_eq!(p.drops.len(), 1);
+        p.add(item("stone_pickaxe"), 1);
+        assert_eq!(
+            p.mine(&mut w, Some(other_iron), true, 1, 23),
+            Mining::Broken
+        );
+        assert_eq!(p.drops.len(), 2);
+        assert_eq!(p.drops[1].item, item("raw_iron"));
+        assert_eq!(p.slots[1].unwrap().wear, 1);
+    }
+    #[test]
+    fn last_stone_pick_use_yields_drop_and_full_pack_keeps_it_on_ground() {
+        let (mut w, mut p) = practice();
+        let pick = item("stone_pickaxe");
+        let coal = item("coal");
+        p.slots.fill(Some(Stack {
+            item: coal,
+            count: 64,
+            wear: 0,
+        }));
+        p.slots[0] = Some(Stack {
+            item: pick,
+            count: 1,
+            wear: 129,
+        });
+        assert_eq!(p.mine(&mut w, Some([0, 0, 1]), true, 0, 23), Mining::Broken);
+        assert_eq!(p.slots[0].unwrap().wear, 130);
+        assert_eq!(p.pickup([0.5, 1.0, 1.5], 10), 0);
+        assert_eq!(p.drops.len(), 1);
+        assert_eq!(p.mine(&mut w, Some([1, 0, 1]), true, 0, 23), Mining::Broken);
+        assert_eq!(p.slots[0], None);
+        assert_eq!(p.drops[1].item, item("raw_iron"));
+        let path = tempfile::tempdir().unwrap();
+        let path = path.path().join("mine-practice.json");
+        p.save(&w, &path).unwrap();
+        let (w, loaded) = Survival::open_practice(&path).unwrap();
+        assert!(!w.solid([1, 0, 1]));
+        assert_eq!(loaded.slots, p.slots);
+        assert_eq!(loaded.drops, p.drops);
     }
 }

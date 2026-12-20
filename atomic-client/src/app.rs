@@ -58,6 +58,7 @@ pub(crate) fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
     for [x, y, z] in world.cells() {
         let kind = world.material([x, y, z]).expect("mesh cell is occupied");
         let axis = world.wood_axis([x, y, z]).unwrap_or_default();
+        let [red, green, blue] = kind.tint();
         let along = axis.component();
         for (dir, corners, light) in faces {
             if world.solid([x + dir[0], y + dir[1], z + dir[2]]) {
@@ -80,7 +81,7 @@ pub(crate) fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
                 m.vertices.push(Vertex::new2(
                     position,
                     vec2(uv.0, uv.1),
-                    Color::new(light, light, light, 1.),
+                    Color::new(light * red, light * green, light * blue, 1.),
                 ));
             }
             m.indices
@@ -121,6 +122,10 @@ pub(crate) fn upload(pixels: &image::RgbaImage) -> Texture2D {
 }
 
 pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
+    play_in_menu(path, texture, false).await
+}
+
+pub async fn play_in_menu(path: PathBuf, texture: Option<PathBuf>, return_to_client: bool) {
     let mut world = match World::open(&path) {
         Ok(world) => world,
         Err(e) => {
@@ -153,6 +158,16 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
     let mut captured = false;
     let mut geometry = mesh(&world, &textures);
     loop {
+        if return_to_client && !captured && is_key_pressed(KeyCode::Escape) {
+            match crate::client_nav::ask_return().await {
+                crate::client_nav::ReturnChoice::Stay => {}
+                crate::client_nav::ReturnChoice::Leave => return,
+                crate::client_nav::ReturnChoice::Save => match world.save(&path) {
+                    Ok(()) => return,
+                    Err(e) => status = format!("Save failed: {e}"),
+                },
+            }
+        }
         let mut just_grabbed = false;
         if is_key_pressed(KeyCode::Escape) && captured {
             captured = false;
@@ -268,7 +283,11 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
         } else if captured {
             "Walk: WASD Space jump | F fly | LMB/RMB | 1-9/wheel | F5 save"
         } else {
-            "Click a block slot | Enter: play | Close window to exit"
+            if return_to_client {
+                "Click a slot | Enter: play | Esc: game menu"
+            } else {
+                "Click a block slot | Enter: play | Close window to exit"
+            }
         };
         draw_text(controls, 20., 34., 20., WHITE);
         draw_text(&status, 20., 58., 18., WHITE);

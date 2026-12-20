@@ -14,7 +14,8 @@
       "drop": null,
       "needs_pick": false,
       "fallback": false,
-      "recipe": null
+      "recipe": null,
+      "java_key": "minecraft:grass_block"
     },
     {
       "id": "atomic:dirt",
@@ -29,7 +30,8 @@
       "drop": null,
       "needs_pick": false,
       "fallback": false,
-      "recipe": null
+      "recipe": null,
+      "java_key": "minecraft:dirt"
     },
     {
       "id": "atomic:stone",
@@ -44,7 +46,9 @@
       "drop": "atomic:cobblestone",
       "needs_pick": true,
       "fallback": false,
-      "recipe": null
+      "recipe": null,
+      "java_key": "minecraft:stone",
+      "stone_pick_ticks": 12
     },
     {
       "id": "atomic:wood",
@@ -64,7 +68,8 @@
         "x",
         "y",
         "z"
-      ]
+      ],
+      "java_key": "minecraft:oak_log"
     },
     {
       "id": "atomic:planks",
@@ -79,7 +84,8 @@
       "drop": "atomic:planks",
       "needs_pick": false,
       "fallback": true,
-      "recipe": "atomic:planks"
+      "recipe": "atomic:planks",
+      "java_key": "minecraft:oak_planks"
     },
     {
       "id": "atomic:crafting_table",
@@ -94,7 +100,8 @@
       "drop": "atomic:crafting_table",
       "needs_pick": false,
       "fallback": true,
-      "recipe": "atomic:crafting_table"
+      "recipe": "atomic:crafting_table",
+      "java_key": "minecraft:crafting_table"
     },
     {
       "id": "atomic:cobblestone",
@@ -109,7 +116,51 @@
       "drop": "atomic:cobblestone",
       "needs_pick": true,
       "fallback": true,
-      "recipe": null
+      "recipe": null,
+      "java_key": "minecraft:cobblestone",
+      "stone_pick_ticks": 15
+    },
+    {
+      "id": "atomic:coal_ore",
+      "java_key": "minecraft:coal_ore",
+      "state": "default",
+      "textures": [
+        "stone",
+        "stone",
+        "stone"
+      ],
+      "fallback": true,
+      "recipe": null,
+      "hand_ticks": 300,
+      "pick_ticks": 45,
+      "stone_pick_ticks": 23,
+      "needs_pick": true,
+      "min_pick_tier": "wood",
+      "drop": null,
+      "loot_table": "minecraft:blocks/coal_ore",
+      "hardness_reference": 3.0,
+      "blast_resistance_reference": 3.0
+    },
+    {
+      "id": "atomic:iron_ore",
+      "java_key": "minecraft:iron_ore",
+      "state": "default",
+      "textures": [
+        "stone",
+        "stone",
+        "stone"
+      ],
+      "fallback": true,
+      "recipe": null,
+      "hand_ticks": 300,
+      "pick_ticks": 150,
+      "stone_pick_ticks": 23,
+      "needs_pick": true,
+      "min_pick_tier": "stone",
+      "drop": null,
+      "loot_table": "minecraft:blocks/iron_ore",
+      "hardness_reference": 3.0,
+      "blast_resistance_reference": 3.0
     }
   ],
   "items": [
@@ -117,37 +168,68 @@
       "id": "atomic:wood",
       "stack_limit": 64,
       "durability": 0,
-      "place": "wood"
+      "place": "wood",
+      "java_key": "minecraft:oak_log"
     },
     {
       "id": "atomic:planks",
       "stack_limit": 64,
       "durability": 0,
-      "place": "planks"
+      "place": "planks",
+      "java_key": "minecraft:oak_planks"
     },
     {
       "id": "atomic:stick",
       "stack_limit": 64,
       "durability": 0,
-      "place": null
+      "place": null,
+      "java_key": "minecraft:stick"
     },
     {
       "id": "atomic:crafting_table",
       "stack_limit": 64,
       "durability": 0,
-      "place": "crafting_table"
+      "place": "crafting_table",
+      "java_key": "minecraft:crafting_table"
     },
     {
       "id": "atomic:wooden_pickaxe",
       "stack_limit": 1,
       "durability": 59,
-      "place": null
+      "place": null,
+      "java_key": "minecraft:wooden_pickaxe",
+      "pick_tier": "wood",
+      "mining_speed_reference": 2.0
     },
     {
       "id": "atomic:cobblestone",
       "stack_limit": 64,
       "durability": 0,
-      "place": "cobblestone"
+      "place": "cobblestone",
+      "java_key": "minecraft:cobblestone"
+    },
+    {
+      "id": "atomic:stone_pickaxe",
+      "java_key": "minecraft:stone_pickaxe",
+      "stack_limit": 1,
+      "durability": 131,
+      "place": null,
+      "pick_tier": "stone",
+      "mining_speed_reference": 4.0
+    },
+    {
+      "id": "atomic:coal",
+      "java_key": "minecraft:coal",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
+    },
+    {
+      "id": "atomic:raw_iron",
+      "java_key": "minecraft:raw_iron",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
     }
   ],
   "recipes": [
@@ -195,6 +277,23 @@
       "input": [
         [
           "atomic:planks",
+          3
+        ],
+        [
+          "atomic:stick",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "atomic:stone_pickaxe",
+      "rule": "minecraft:stone_pickaxe",
+      "output": "atomic:stone_pickaxe",
+      "amount": 1,
+      "station": "workbench",
+      "input": [
+        [
+          "atomic:cobblestone",
           3
         ],
         [

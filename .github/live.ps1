@@ -14,7 +14,7 @@ $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
 $starterPath = Join-Path $root Atomic.exe
 $store = Join-Path $root '.atomic-standalone-updates'
-$active = if ($VerifyUpdate) { Join-Path $store "807-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
+$active = if ($VerifyUpdate) { Join-Path $store "808-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
@@ -120,6 +120,38 @@ function Get-ItemStack($Doc,[string]$Identifier) {
 }
 
 
+function Hold-Key([IntPtr]$Window,[int]$VK,[int]$Scan,[int]$Ms) {
+    $l = ($Scan -shl 16) -bor 1
+    Post-Input $Window 256 $VK $l
+    Start-Sleep -Milliseconds $Ms
+    Post-Input $Window 257 $VK ($l -bor 0xc0000000L)
+    Start-Sleep -Milliseconds 250
+}
+function Start-Client($Launcher) {
+    Send-Click $Launcher.MainWindowHandle 314 337 -Move # the visible Home Play button
+    $client = Wait-AtomicWindow 'Atomic Client · Main menu'
+    Start-Sleep -Milliseconds 1250
+    return $client
+}
+function Select-World([IntPtr]$Window,[int]$Mode) {
+    Send-Key $Window (48+$Mode) (1+$Mode)
+    Start-Sleep -Milliseconds 1250
+}
+function Choose-Item([IntPtr]$Window,$Doc,[string]$Id) {
+    for ($i=0; $i -lt 9; $i++) {
+        if ($Doc.slots[$i] -and $Doc.slots[$i].item -eq $Id) {
+            Send-Key $Window (49+$i) (2+$i)
+            return
+        }
+    }
+    throw "No inventory slot for $Id"
+}
+function Assert-Count($Doc,[string]$Id,[int]$Expected) {
+    $found = @($Doc.slots | Where-Object { $_ -and $_.item -eq $Id })
+    $count = if ($found.Count -eq 0) {0} else {($found | Measure-Object -Property count -Sum).Sum}
+    if ($count -ne $Expected) { throw "Expected $Expected ${Id}: found $count (slots $($Doc.slots | ConvertTo-Json -Compress))" }
+}
+
 function Assert-HorizontalLog($Doc,[string]$Cell) {
     $axes = @($Doc.wood_axes | Where-Object { ($_[0] -join ',') -eq $Cell -and $_[1] -eq 'z' })
     if ($Doc.version -ne 3 -or $axes.Count -ne 1) {
@@ -129,9 +161,9 @@ function Assert-HorizontalLog($Doc,[string]$Cell) {
 
 try {
     if ($VerifyUpdate) {
-        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-806/Atomic.exe'
-        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '41262fa5b008a4f0b96c5f50caf4874768fef51ab772cbe1921a1180e6b9e2dc') {
-            throw 'The previously published 806 EXE failed verification'
+        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-807/Atomic.exe'
+        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne 'c38aac1e36ec202efc363bd1f788496eaaa9016e734c34968fd98a9bcca02561') {
+            throw 'The previously published 807 EXE failed verification'
         }
     } else {
         Copy-Item $env:ATOMIC_TEST_EXE $starterPath
@@ -153,21 +185,24 @@ try {
     }
 
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.7 #807'
+    $launcher = Wait-AtomicWindow 'Atomic 0.8.8 #808'
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
-    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 807) {
+    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 808) {
         throw 'Running update was not selected'
     }
     Start-Sleep 3
-    Send-Key $launcher.MainWindowHandle 13 0x1c
-    $game = Wait-AtomicWindow 'Atomic Client · prototype'
-    Start-Sleep 2
+    $game = Start-Client $launcher
+    $priorStamp = (Get-Item $world).LastWriteTimeUtc
+    Send-Key $game.MainWindowHandle 116 0x3f
+    if ((Get-Item $world).LastWriteTimeUtc -ne $priorStamp) { throw 'Play opened or wrote a world before selection' }
+    Select-World $game.MainWindowHandle 1
+    Start-Sleep 1
     if ($game.HasExited -or $launcher.HasExited) { throw 'Early exit' }
     if ((Get-FileHash $world).Hash -ne $worldBefore -or (Get-FileHash $profile).Hash -ne $profileBefore) {
         throw 'Starting the game modified the world or profile'
     }
     if ($VerifyUpdate) {
-        Write-Host 'The exact released 806 EXE downloaded 807, restarted and opened Play. World and profile bytes match.'
+        Write-Host 'The exact released 807 EXE downloaded 808, restarted, opened Play to the client menu and selected the existing world. World and profile bytes match.'
     } else {
         $window = $game.MainWindowHandle
 
@@ -232,15 +267,19 @@ try {
 
 
         # Use the same on-screen Play button, after switching the scenario mode.
-        Send-Key $window 27 0x01
+        Send-Key $window 27 0x01 # free cursor
+        Send-Key $window 27 0x01 # show leave confirmation
+        Send-Key $window 27 0x01 # cancel leave
+        Assert-Material (Save-And-Read $window) 'dirt'
+        Write-Host 'Escape released the cursor, opened the in-game back dialog, and cancelling kept the current world.'
         Post-Input $window 0x10 0 0
         if (!$game.WaitForExit(8000)) { throw 'Creative game did not close before survival test' }
 
         # Separate scratch fixture for a side click from the standard Play path.
         Set-Content -Path $world -Value '{"version":2,"blocks":[[0,0,5],[0,1,2]],"materials":[[[0,1,2],"wood"]]}'
         $preCreativeHash = (Get-FileHash $world).Hash
-        Send-Key $launcher.MainWindowHandle 13 0x1c
-        $oriented = Wait-AtomicWindow 'Atomic Client · prototype'
+        $oriented = Start-Client $launcher
+        Select-World $oriented.MainWindowHandle 1
         Start-Sleep 2
         Send-Key $oriented.MainWindowHandle 13 0x1c
         Send-Key $oriented.MainWindowHandle 52 0x05
@@ -252,8 +291,8 @@ try {
         Post-Input $oriented.MainWindowHandle 0x10 0 0
         if (!$oriented.WaitForExit(8000)) { throw 'Oriented Creative game did not close' }
         Start-Sleep 1
-        Send-Key $launcher.MainWindowHandle 13 0x1c
-        $oriented = Wait-AtomicWindow 'Atomic Client · prototype'
+        $oriented = Start-Client $launcher
+        Select-World $oriented.MainWindowHandle 1
         Start-Sleep 1
         Assert-HorizontalLog (Save-And-Read $oriented.MainWindowHandle) '0,1,3'
         Post-Input $oriented.MainWindowHandle 0x10 0 0
@@ -261,9 +300,8 @@ try {
         Write-Host 'Creative mode placed a Z log from a face click, saved it, and reopened it. Pre-v3 file bytes match.'
         $oldWorld = (Get-FileHash $world).Hash
         Start-Sleep 1
-        Send-Click $launcher.MainWindowHandle 720 337 -Move
-        Send-Key $launcher.MainWindowHandle 13 0x1c
-        $survival = Wait-AtomicWindow 'Atomic Client · survival trial'
+        $survival = Start-Client $launcher
+        Select-World $survival.MainWindowHandle 2
         $survivalPath = Join-Path (Split-Path $world) 'survival.json'
         $sw = $survival.MainWindowHandle
         Start-Sleep 2
@@ -341,8 +379,8 @@ try {
         Post-Input $sw 0x10 0 0
         if (!$survival.WaitForExit(8000)) { throw 'Survival did not close before reopen' }
         Start-Sleep 1
-        Send-Key $launcher.MainWindowHandle 13 0x1c
-        $again = Wait-AtomicWindow 'Atomic Client · survival trial'
+        $again = Start-Client $launcher
+        Select-World $again.MainWindowHandle 2
         Start-Sleep 1
         $reopened = Save-And-Read $again.MainWindowHandle $survivalPath
         if ((Get-FileHash $survivalPath).Hash -ne $survivalHash -or
@@ -354,6 +392,113 @@ try {
         Post-Input $again.MainWindowHandle 0x10 0 0
         if (!$again.WaitForExit(8000)) { throw 'Reopened survival did not close' }
         Write-Host 'Play in survival: held mining, sideways log placement and unchanged drop, hand recipes, table placement, pickaxe craft, cobblestone drop, one wear and F5/reopen passed; creative file unchanged.'
+
+        # Open the ore scenario the same way a player does: normal Play, in-game settings, then a world.
+        $practice = Start-Client $launcher
+        $pw = $practice.MainWindowHandle
+        Send-Key $pw 79 0x18 # O, in-game settings
+        Send-Key $pw 76 0x26 # L, deliberately missing local pack
+        Wait-UpdateLog "$root/start.log" 'Atomic client rules: rejected, previous rules preserved'
+        $resourceDir = Join-Path (Split-Path (Split-Path $world)) 'resources'
+        $rulePath = Join-Path $resourceDir 'rules-26.3.json'
+        Copy-Item 'atomic-client/assets/rules-practice-26.3.json' $rulePath
+        Send-Key $pw 76 0x26
+        Wait-UpdateLog "$root/start.log" 'Atomic client rules: loaded 1 recipes, 2 tables'
+        Set-Content -Path $rulePath -Value '{"schema":999}'
+        $invalidHash = (Get-FileHash $rulePath).Hash
+        Send-Key $pw 76 0x26
+        Wait-UpdateLog "$root/start.log" 'Atomic client rules: rejected, previous rules preserved' 2
+        if ((Get-FileHash $rulePath).Hash -ne $invalidHash) { throw 'Rejected import rewrote local rules' }
+        Send-Key $pw 27 0x01 # Back to game menu, keep the already loaded local practice packet
+        Select-World $pw 3
+        $minePath = Join-Path (Split-Path $world) 'mine-practice.json'
+        $newMine = Save-And-Read $pw $minePath
+        $resourceKinds = @($newMine.world.materials | ForEach-Object { $_[1] })
+        if ($newMine.version -ne 2 -or $resourceKinds -notcontains 'coal_ore' -or $resourceKinds -notcontains 'iron_ore') {
+            throw 'The practice world should contain coal and iron without injecting either into old survival'
+        }
+        Send-Key $pw 13 0x1c
+        Hold-Mine $pw 11400
+        Start-Sleep 1
+        $practiceLogs = Save-And-Read $pw $minePath
+        Assert-Count $practiceLogs 'atomic:wood' 3
+        Send-Key $pw 69 0x12
+        for ($j=0; $j -lt 3; $j++) { Send-Key $pw 49 0x02 }
+        Send-Key $pw 50 0x03
+        Send-Key $pw 51 0x04
+        Send-Key $pw 69 0x12
+        $build = Save-And-Read $pw $minePath
+        Choose-Item $pw $build 'atomic:crafting_table'
+        Send-Click $pw 0 0 -Right
+        Send-Key $pw 69 0x12
+        Send-Key $pw 52 0x05
+        Send-Key $pw 53 0x06 # insufficient ingredients for stone pickaxe
+        $woodPick = Save-And-Read $pw $minePath
+        Assert-Count $woodPick 'atomic:wooden_pickaxe' 1
+        Assert-Count $woodPick 'atomic:stone_pickaxe' 0
+        Send-Key $pw 69 0x12
+        Send-Key $pw 57 0x0a
+        Hold-Mine $pw 4400
+        Start-Sleep 1
+        Choose-Item $pw (Save-And-Read $pw $minePath) 'atomic:wooden_pickaxe'
+        Hold-Mine $pw 1650
+        Hold-Key $pw 68 0x20 235 # D, next stone lane
+        Hold-Mine $pw 1650
+        Hold-Key $pw 68 0x20 235
+        Hold-Mine $pw 1650
+        Start-Sleep 1
+        $stones = Save-And-Read $pw $minePath
+        Assert-Count $stones 'atomic:cobblestone' 3
+        if ((Get-ItemStack $stones 'atomic:wooden_pickaxe').wear -ne 3) { throw 'Wood pick wear before ore mismatch' }
+        Choose-Item $pw $stones 'atomic:crafting_table'
+        Send-Click $pw 0 0 -Right
+        Send-Key $pw 69 0x12
+        Send-Key $pw 53 0x06 # actual recipe through the imported loader
+        $stonePick = Save-And-Read $pw $minePath
+        Assert-Count $stonePick 'atomic:cobblestone' 0
+        Assert-Count $stonePick 'atomic:stone_pickaxe' 1
+        Assert-Count $stonePick 'atomic:stick' 0
+        # Four sticks were crafted, two were consumed per pickaxe.
+        Send-Key $pw 69 0x12
+        Send-Key $pw 57 0x0a
+        Hold-Mine $pw 4400
+        Start-Sleep 1
+        Choose-Item $pw (Save-And-Read $pw $minePath) 'atomic:wooden_pickaxe'
+        Hold-Mine $pw 8300 # can break iron, no iron drop with wood
+        $failedIron = Save-And-Read $pw $minePath
+        Assert-Count $failedIron 'atomic:raw_iron' 0
+        if (@($failedIron.drops | Where-Object { $_.item -eq 'atomic:raw_iron' }).Count -ne 0 -or
+            (Get-ItemStack $failedIron 'atomic:wooden_pickaxe').wear -ne 4) { throw 'Wrong tool incorrectly yielded iron or did not wear' }
+        Hold-Key $pw 68 0x20 235 # D, another sample of iron with stone in front
+        Choose-Item $pw $failedIron 'atomic:stone_pickaxe'
+        Hold-Mine $pw 2600
+        Hold-Key $pw 87 0x11 230 # W, within range to pick up the ore drop
+        Start-Sleep 1
+        $iron = Save-And-Read $pw $minePath
+        Assert-Count $iron 'atomic:raw_iron' 1
+        if ((Get-ItemStack $iron 'atomic:stone_pickaxe').wear -ne 2) { throw 'Unexpected stone pick wear' }
+        Hold-Key $pw 65 0x1e 720 # A, coal side
+        Choose-Item $pw $iron 'atomic:wooden_pickaxe'
+        Hold-Mine $pw 3200
+        Start-Sleep 1
+        $coal = Save-And-Read $pw $minePath
+        Assert-Count $coal 'atomic:coal' 1
+        $mineHash=(Get-FileHash $minePath).Hash
+        Send-Key $pw 27 0x01 # release
+        Send-Key $pw 27 0x01 # return confirmation
+        Send-Key $pw 13 0x1c # Save and return to in-game menu
+        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned'
+        Select-World $pw 3
+        $againMine=Save-And-Read $pw $minePath
+        Assert-Count $againMine 'atomic:coal' 1
+        Assert-Count $againMine 'atomic:raw_iron' 1
+        if ((Get-FileHash $minePath).Hash -ne $mineHash -or (Get-FileHash $world).Hash -ne $oldWorld -or
+            (Get-FileHash $survivalPath).Hash -ne $survivalHash -or (Get-FileHash $profile).Hash -ne $profileBefore) {
+            throw 'Practice reopen or existing profile/world preservation failed'
+        }
+        Write-Host 'Ordinary Play → in-game menu/rules settings → Ore practice: verified all steps to wooden pick, three mined stones, stone pick, rejected iron drop with wood, iron with stone, coal with wood, F5 and reopening.'
+        Post-Input $pw 0x10 0 0
+        if (!$practice.WaitForExit(8000)) {throw 'Practice window did not close'}
         Post-Input $launcher.MainWindowHandle 0x10 0 0
         if (!$launcher.WaitForExit(8000)) { throw 'Launcher did not close before offline test' }
 
@@ -374,7 +519,7 @@ try {
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = $noproxy
         }
-        $offline = Wait-AtomicWindow 'Atomic 0.8.7 #807'
+        $offline = Wait-AtomicWindow 'Atomic 0.8.8 #808'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
         # The window title can exist before the first rendered frame.
         Start-Sleep -Seconds 3
