@@ -190,6 +190,16 @@ fn craft_panel(
     recipe
 }
 
+/// Creates the first real survival save in a freshly reserved Atomic directory.
+pub fn write_starter_world(path: &std::path::Path) -> Result<(), crate::Failure> {
+    if path.try_exists()? {
+        return Err(
+            std::io::Error::new(std::io::ErrorKind::AlreadyExists, "World already exists").into(),
+        );
+    }
+    Survival::new().save(&Survival::starter_world(), path)
+}
+
 pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
     play_in_menu(path, texture, false, false, None).await
 }
@@ -200,6 +210,25 @@ pub async fn play_in_menu(
     return_to_client: bool,
     practice: bool,
     rules: Option<Arc<RuleSet>>,
+) {
+    play_with_view(
+        path,
+        texture,
+        return_to_client,
+        practice,
+        rules,
+        crate::ClientView::default(),
+    )
+    .await
+}
+
+pub async fn play_with_view(
+    path: PathBuf,
+    texture: Option<PathBuf>,
+    return_to_client: bool,
+    practice: bool,
+    rules: Option<Arc<RuleSet>>,
+    view: crate::ClientView,
 ) {
     let opening = if practice {
         Survival::open_mode(&path, true, rules)
@@ -241,7 +270,7 @@ pub async fn play_in_menu(
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
         if return_to_client && menu.is_none() && !captured && is_key_pressed(KeyCode::Escape) {
-            match crate::client_nav::ask_return().await {
+            match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
                 crate::client_nav::ReturnChoice::Save => match state.save(&world, &path) {
@@ -361,12 +390,7 @@ pub async fn play_in_menu(
         }
 
         clear_background(Color::from_rgba(110, 150, 178, 255));
-        set_camera(&Camera3D {
-            position: eye,
-            target: eye + look,
-            up: Vec3::Y,
-            ..Default::default()
-        });
+        set_camera(&view.camera(eye, look));
         for m in &geometry {
             draw_mesh(m);
         }

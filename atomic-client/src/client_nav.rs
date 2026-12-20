@@ -1,13 +1,16 @@
 //! Minimal in-client navigation; launcher profile settings are not game controls.
 use macroquad::prelude::*;
 
-pub(crate) enum ReturnChoice {
+pub enum ReturnChoice {
     Stay,
     Save,
     Leave,
 }
 
-pub(crate) async fn ask_return() -> ReturnChoice {
+pub(crate) async fn ask_return(view: ClientView) -> ReturnChoice {
+    if let Some(menu) = view.pause_menu {
+        return menu(view).await;
+    }
     // The Escape that opened the dialog cannot cancel it in the same frame.
     next_frame().await;
     loop {
@@ -57,5 +60,63 @@ pub(crate) async fn ask_return() -> ReturnChoice {
             }
         }
         next_frame().await;
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ClientView {
+    pub fov_degrees: u16,
+    pub russian: bool,
+    pub menu_scale: u16,
+    pub pause_menu:
+        Option<fn(Self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReturnChoice>>>>,
+}
+impl Default for ClientView {
+    fn default() -> Self {
+        Self {
+            fov_degrees: 45,
+            russian: false,
+            menu_scale: 100,
+            pause_menu: None,
+        }
+    }
+}
+impl ClientView {
+    pub fn camera(self, eye: Vec3, look: Vec3) -> Camera3D {
+        Camera3D {
+            position: eye,
+            target: eye + look,
+            up: Vec3::Y,
+            fovy: f32::from(self.fov_degrees.clamp(30, 110)).to_radians(),
+            ..Default::default()
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_view_fov_changes_projection_and_keeps_the_look_target() {
+        let eye = Vec3::new(0., 2., 3.);
+        let look = -Vec3::Z;
+        let existing = ClientView::default().camera(eye, look);
+        let wide = ClientView {
+            fov_degrees: 100,
+            ..ClientView::default()
+        }
+        .camera(eye, look);
+        assert_eq!(existing.fovy, 45_f32.to_radians());
+        assert_eq!(wide.fovy, 100_f32.to_radians());
+        assert_eq!(existing.target, wide.target);
+        let visible = Vec3::new(2., 2., -3.);
+        let project = |camera: Camera3D| {
+            Mat4::perspective_rh_gl(camera.fovy, 16. / 9., camera.z_near, camera.z_far)
+                * Mat4::look_at_rh(camera.position, camera.target, camera.up)
+        };
+        assert!(
+            project(existing).project_point3(visible).x.abs()
+                > project(wide).project_point3(visible).x.abs()
+        );
     }
 }

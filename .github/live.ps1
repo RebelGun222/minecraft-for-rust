@@ -14,7 +14,7 @@ $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
 $starterPath = Join-Path $root Atomic.exe
 $store = Join-Path $root '.atomic-standalone-updates'
-$active = if ($VerifyUpdate) { Join-Path $store "808-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
+$active = if ($VerifyUpdate) { Join-Path $store "809-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
@@ -39,6 +39,7 @@ public class AtomicInput {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr target, uint flags);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
 }
 '@
@@ -133,9 +134,184 @@ function Start-Client($Launcher) {
     Start-Sleep -Milliseconds 1250
     return $client
 }
+function Get-MarkerCount([string]$Marker) {
+    return [regex]::Matches([string](Get-Content -Raw "$root/start.log"),[regex]::Escape($Marker)).Count
+}
+function Send-MenuClick([IntPtr]$Window,[double]$X,[double]$Y,[int]$Scale=100) {
+    $rect=[AtomicInput+Rect]::new()
+    if (![AtomicInput]::GetClientRect($Window,[ref]$rect)) {throw 'No menu client rectangle'}
+    $fit=[Math]::Max(.01,[Math]::Min(($rect.Right-12)/480,($rect.Bottom-12)/340))
+    $k=[Math]::Min(1.95,$fit*.865*$Scale/100)
+    $dx=[int][Math]::Round(($rect.Right-480*$k)/2+$k*$X)
+    $dy=[int][Math]::Round(($rect.Bottom-340*$k)/2+$k*$Y)
+    Send-Click $Window $dx $dy -Move
+}
+function Open-MenuPage([IntPtr]$Window,[double]$X,[double]$Y,[string]$Name,[int]$Scale=100) {
+    $m="Atomic client menu screen: $Name"
+    $n=Get-MarkerCount $m
+    Send-MenuClick $Window $X $Y $Scale
+    Wait-UpdateLog "$root/start.log" $m ($n+1)
+}
 function Select-World([IntPtr]$Window,[int]$Mode) {
-    Send-Key $Window (48+$Mode) (1+$Mode)
+    Open-MenuPage $Window 240 163 'Solo'
+    $marker='Atomic client world: '+(@('Creative','Survival','MinePractice')[$Mode-1])
+    $n=Get-MarkerCount $marker
+    switch ($Mode) {
+        1 {Send-MenuClick $Window 136 92}
+        2 {Send-MenuClick $Window 344 92}
+        3 {Send-MenuClick $Window 136 127}
+        default {throw 'Unsupported test world'}
+    }
+    Wait-UpdateLog "$root/start.log" $marker ($n+1)
     Start-Sleep -Milliseconds 1250
+}
+function Close-Game([IntPtr]$Window,$Game,[switch]$QuitButton,[int]$Scale=100) {
+    $ready='Atomic launcher: game process ended; Play ready'
+    $n=Get-MarkerCount $ready
+    if ($QuitButton) {Send-MenuClick $Window 293 280 $Scale}
+    else {Post-Input $Window 0x10 0 0}
+    if (!$Game.WaitForExit(8000)) {throw 'Client did not close'}
+    Wait-UpdateLog "$root/start.log" $ready ($n+1)
+}
+function Save-ClientScreenshot([IntPtr]$Window,[string]$Name) {
+    $bmp=$null; $gfx=$null
+    try {
+        Add-Type -AssemblyName System.Drawing
+        $r=[AtomicInput+Rect]::new()
+        if (![AtomicInput]::GetClientRect($Window,[ref]$r) -or $r.Right -lt 100 -or $r.Bottom -lt 100) {return}
+        $bmp=[Drawing.Bitmap]::new($r.Right,$r.Bottom)
+        $gfx=[Drawing.Graphics]::FromImage($bmp)
+        $dc=$gfx.GetHdc()
+        try {
+            # Capture only the game HWND, never the runner desktop or other apps.
+            $painted=[AtomicInput]::PrintWindow($Window,$dc,3) # CLIENTONLY | RENDERFULLCONTENT
+        } finally { $gfx.ReleaseHdc($dc) }
+        $palette=[System.Collections.Generic.HashSet[int]]::new()
+        for ($y=12;$y -lt $bmp.Height-10;$y+=19) {
+            for ($x=12;$x -lt $bmp.Width-10;$x+=23) {
+                $null=$palette.Add($bmp.GetPixel($x,$y).ToArgb())
+            }
+        }
+        if (!$painted -or $palette.Count -lt 14) {
+            Write-Host "Windows captured no useful pixels for $Name; GUI action tests still run."
+            return
+        }
+        $target=Join-Path $env:RUNNER_TEMP 'Atomic-809-menu-shots'
+        New-Item -ItemType Directory -Force $target|Out-Null
+        $bmp.Save((Join-Path $target "$Name.png"),[Drawing.Imaging.ImageFormat]::Png)
+        Write-Host "Captured Windows client $Name"
+    } catch {Write-Host "Optional native screenshot unavailable for ${Name}: $($_.Exception.Message)"}
+    finally {if ($gfx) {$gfx.Dispose()}; if ($bmp) {$bmp.Dispose()}}
+}
+function Test-NewMenu($Game,$Launcher) {
+    $mw=$Game.MainWindowHandle
+    $prefs=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/client-options.json'
+    if (Test-Path $prefs) {throw 'Opening title wrote game options without consent'}
+    if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,1280,720,0x16)) {throw 'Could not size native title'}
+    Start-Sleep -Milliseconds 500
+    Save-ClientScreenshot $mw 'Atomic-809-title-ru'
+    $initial=Get-MarkerCount 'Atomic client menu screen:'
+    Send-MenuClick $mw 240 237 # visibly disabled Realms
+    if ((Get-MarkerCount 'Atomic client menu screen:') -ne $initial) {throw 'Realms unexpectedly navigated'}
+    Open-MenuPage $mw 240 200 'Multiplayer'
+    Send-MenuClick $mw 344 92 # join server unavailable
+    Send-MenuClick $mw 240 314 # real Done
+    Open-MenuPage $mw 365 280 'Accessibility'
+    Send-Key $mw 27 0x01
+    Open-MenuPage $mw 115 280 'Language'
+    Send-MenuClick $mw 344 92 # English, reached from title shortcut
+    Wait-UpdateLog "$root/start.log" 'Atomic client menu prefs: En 45 100'
+    Send-Key $mw 27 0x01
+    Open-MenuPage $mw 187 280 'Settings'
+    if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,1920,1080,0x16)) {throw 'Could not size native settings'}
+    Start-Sleep -Milliseconds 500
+    Save-ClientScreenshot $mw 'Atomic-809-options-en'
+    Send-Key $mw 9 0x0f # Tab takes first enabled control, Video
+    Send-Key $mw 39 0x4d # Right moves to Sound
+    Send-Key $mw 13 0x1c # Enter opens Sound
+    Wait-UpdateLog "$root/start.log" 'Atomic client menu screen: Sounds'
+    Send-Key $mw 27 0x01
+    $sections=@(
+        @(136,127,'Controls'),@(344,127,'Language'),@(136,162,'Accessibility'),@(344,162,'Packs'),
+        @(136,197,'Appearance'),@(344,197,'Chat'),@(136,232,'Online'),@(344,232,'Telemetry'),
+        @(136,267,'LocalRules')
+    )
+    foreach ($section in $sections) {
+        Open-MenuPage $mw $section[0] $section[1] $section[2]
+        Send-MenuClick $mw 240 314
+    }
+    Open-MenuPage $mw 136 92 'Graphics'
+    Send-MenuClick $mw 136 92 # FOV
+    Send-MenuClick $mw 344 92 # menu scale
+    Wait-UpdateLog "$root/start.log" 'Atomic client menu prefs: En 50 115'
+    $p=Get-Content -Raw $prefs|ConvertFrom-Json
+    if ($p.language -ne 'en' -or $p.fov -ne 50 -or $p.menuScale -ne 115) {throw 'Options did not persist actual settings'}
+    $hash=(Get-FileHash $prefs).Hash
+    if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,550,420,0x16)) {throw 'Could not resize menu'}
+    Start-Sleep -Milliseconds 500
+    Save-ClientScreenshot $mw 'Atomic-809-video-small-en'
+    Send-MenuClick $mw 136 127 115 # disabled VSync
+    if ((Get-FileHash $prefs).Hash -ne $hash) {throw 'Disabled VSync updated preferences'}
+    Send-MenuClick $mw 240 314 115 # Done remains reachable in small window
+    Send-Key $mw 27 0x01
+    Open-MenuPage $mw 240 163 'Solo' 115
+    Open-MenuPage $mw 344 127 'Create' 115
+    Send-MenuClick $mw 136 92 115
+    foreach ($ch in 'Menu Sample'.ToCharArray()) { Post-Input $mw 0x102 ([int]$ch) 1 }
+    Start-Sleep -Milliseconds 500
+    Send-Key $mw 13 0x1c # accept name
+    Send-MenuClick $mw 344 92 115 # actual Survival mode
+    $namedRoot=Join-Path (Split-Path $world) 'created/world-0001'
+    Send-MenuClick $mw 136 232 115 # Create
+    Wait-UpdateLog "$root/start.log" 'Atomic client camera FOV: 50'
+    Wait-UpdateLog "$root/start.log" 'Atomic client world: Survival'
+    $meta=Get-Content -Raw (Join-Path $namedRoot 'meta.json')|ConvertFrom-Json
+    if ($meta.name -ne 'Menu Sample' -or $meta.mode -ne 'survival') {throw 'Name/mode was not applied to the separate created world'}
+    $namedPath=Join-Path $namedRoot 'world.json'
+    $stamp=(Save-And-Read $mw $namedPath)
+    if (!$stamp.world -or $stamp.slots.Count -ne 9) {throw 'Named survival world not playable'}
+    Send-Key $mw 27 0x01
+    Wait-UpdateLog "$root/start.log" 'Atomic client pause screen: Pause'
+    Send-MenuClick $mw 344 92 115 # World Options entry under Pause
+    Wait-UpdateLog "$root/start.log" 'Atomic client pause screen: WorldOptions'
+    Send-MenuClick $mw 136 197 115 # World Multiplayer
+    Wait-UpdateLog "$root/start.log" 'Atomic client pause screen: WorldMultiplayer'
+    Send-Key $mw 27 0x01
+    Wait-UpdateLog "$root/start.log" 'Atomic client pause screen: WorldOptions' 2
+    Send-MenuClick $mw 240 314 115
+    Wait-UpdateLog "$root/start.log" 'Atomic client pause screen: Pause' 2
+    Send-Key $mw 13 0x1c # Save and Quit to Title
+    Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned'
+    $namedHash=(Get-FileHash $namedPath).Hash
+    if ((Get-FileHash $world).Hash -ne $worldBefore -or (Get-FileHash $profile).Hash -ne $profileBefore) {throw 'Menu/creation changed the existing world or launcher profile'}
+    Close-Game $mw $Game -QuitButton -Scale 115
+    $reopened=Start-Client $Launcher
+    $rw=$reopened.MainWindowHandle
+    if ($reopened.Id -eq $Game.Id) {throw 'Quit / second Play did not restart the child'}
+    Wait-UpdateLog "$root/start.log" 'Atomic client menu prefs: En 50 115' 2
+    Open-MenuPage $rw 240 163 'Solo' 115
+    $n=Get-MarkerCount 'Atomic client world: Survival'
+    Send-MenuClick $rw 136 162 115 # first created world, not a template
+    Wait-UpdateLog "$root/start.log" 'Atomic client world: Survival' ($n+1)
+    $null=Save-And-Read $rw $namedPath
+    if ((Get-FileHash $namedPath).Hash -ne $namedHash) {throw 'Named world did not reopen unchanged'}
+    Send-Key $rw 27 0x01
+    Send-Key $rw 13 0x1c
+    Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned' 2
+    Open-MenuPage $rw 115 280 'Language' 115
+    Send-MenuClick $rw 136 92 115 # Russian
+    Send-Key $rw 27 0x01
+    Open-MenuPage $rw 187 280 'Settings' 115
+    Open-MenuPage $rw 136 92 'Graphics' 115
+    Send-MenuClick $rw 344 92 115 # scale 85
+    Send-MenuClick $rw 344 92 85 # scale 100, preserve baseline test geometry thereafter
+    for ($i=0;$i -lt 9;$i++) {Send-MenuClick $rw 136 92} # restored FOV 45
+    $defaults=Get-Content -Raw $prefs|ConvertFrom-Json
+    if ($defaults.language -ne 'ru' -or $defaults.fov -ne 45 -or $defaults.menuScale -ne 100) {throw 'Options did not restore expected defaults'}
+    Send-Key $rw 27 0x01
+    Send-Key $rw 27 0x01
+    Write-Host 'Native 809 GUI: real title/solo/create/settings clicks, RU/EN persisted, FOV/scale persisted, disabled controls no-op, tab/arrow/enter, nested Done/Esc, named survival creation and reopen, Quit + repeated Play.'
+    return $reopened
 }
 function Choose-Item([IntPtr]$Window,$Doc,[string]$Id) {
     for ($i=0; $i -lt 9; $i++) {
@@ -161,9 +337,9 @@ function Assert-HorizontalLog($Doc,[string]$Cell) {
 
 try {
     if ($VerifyUpdate) {
-        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-807/Atomic.exe'
-        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne 'c38aac1e36ec202efc363bd1f788496eaaa9016e734c34968fd98a9bcca02561') {
-            throw 'The previously published 807 EXE failed verification'
+        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-808/Atomic.exe'
+        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne 'a20310b6175a54a001a346e354b0b31407ddb1e57bd65700be652144c2dc4013') {
+            throw 'The previously published 808 EXE failed verification'
         }
     } else {
         Copy-Item $env:ATOMIC_TEST_EXE $starterPath
@@ -185,9 +361,9 @@ try {
     }
 
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.8 #808'
+    $launcher = Wait-AtomicWindow 'Atomic 0.8.9 #809'
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
-    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 808) {
+    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 809) {
         throw 'Running update was not selected'
     }
     Start-Sleep 3
@@ -196,6 +372,7 @@ try {
     $priorStamp = (Get-Item $world).LastWriteTimeUtc
     Send-Key $game.MainWindowHandle 116 0x3f
     if ((Get-Item $world).LastWriteTimeUtc -ne $priorStamp) { throw 'Play opened or wrote a world before selection' }
+    if (!$VerifyUpdate) { $game=Test-NewMenu $game $launcher }
     Select-World $game.MainWindowHandle 1
     Start-Sleep 1
     if ($game.HasExited -or $launcher.HasExited) { throw 'Early exit' }
@@ -203,7 +380,14 @@ try {
         throw 'Starting the game modified the world or profile'
     }
     if ($VerifyUpdate) {
-        Write-Host 'The exact released 807 EXE downloaded 808, restarted, opened Play to the client menu and selected the existing world. World and profile bytes match.'
+        Close-Game $game.MainWindowHandle $game
+        $afterUpdate=Start-Client $launcher
+        if ($afterUpdate.Id -eq $game.Id) {throw 'Play after closing the updated game did not open a new process'}
+        Select-World $afterUpdate.MainWindowHandle 1
+        if ((Get-FileHash $world).Hash -ne $worldBefore -or (Get-FileHash $profile).Hash -ne $profileBefore) {
+            throw 'Repeated Play after update modified the world or profile'
+        }
+        Write-Host 'The exact released 808 EXE downloaded 809, restarted, opened Play to Title and Singleplayer, and selected the existing world twice with separate client processes. World and profile bytes match.'
     } else {
         $window = $game.MainWindowHandle
 
@@ -390,11 +574,12 @@ try {
             (Get-FileHash $profile).Hash -ne $profileBefore) {
             throw 'Reopen failed or survival affected creative world/profile'
         }
+        $returnBase=Get-MarkerCount 'Atomic client menu: returned'
         # This reopened world has a free cursor. Navigate from it visibly back to the
         # client main menu rather than racing launcher re-enable on a fresh Play click.
         Send-Key $again.MainWindowHandle 27 0x01
         Send-Key $again.MainWindowHandle 13 0x1c # Save and return
-        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned'
+        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned' ($returnBase+1)
         if ($again.HasExited -or (Get-FileHash $survivalPath).Hash -ne $survivalHash) {
             throw 'Saving and returning from reopened survival lost its world or closed the client'
         }
@@ -403,7 +588,8 @@ try {
         # Open the ore scenario the same way a player does: in-game settings, then a world.
         $practice = $again
         $pw = $practice.MainWindowHandle
-        Send-Key $pw 79 0x18 # O, in-game settings
+        Open-MenuPage $pw 187 280 'Settings'
+        Open-MenuPage $pw 136 267 'LocalRules'
         Send-Key $pw 76 0x26 # L, deliberately missing local pack
         Wait-UpdateLog "$root/start.log" 'Atomic client rules: rejected, previous rules preserved'
         $resourceDir = Join-Path (Split-Path (Split-Path $world)) 'resources'
@@ -416,7 +602,8 @@ try {
         Send-Key $pw 76 0x26
         Wait-UpdateLog "$root/start.log" 'Atomic client rules: rejected, previous rules preserved' 2
         if ((Get-FileHash $rulePath).Hash -ne $invalidHash) { throw 'Rejected import rewrote local rules' }
-        Send-Key $pw 27 0x01 # Back to game menu, keep the already loaded local practice packet
+        Send-Key $pw 27 0x01 # Back to settings, keep the loaded package
+        Send-Key $pw 27 0x01 # Back to title
         Select-World $pw 3
         $minePath = Join-Path (Split-Path $world) 'mine-practice.json'
         $newMine = Save-And-Read $pw $minePath
@@ -494,7 +681,7 @@ try {
         Send-Key $pw 27 0x01 # release
         Send-Key $pw 27 0x01 # return confirmation
         Send-Key $pw 13 0x1c # Save and return to in-game menu
-        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned' 2
+        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned' ($returnBase+2)
         Select-World $pw 3
         $againMine=Save-And-Read $pw $minePath
         Assert-Count $againMine 'atomic:coal' 1
@@ -569,7 +756,7 @@ try {
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = $noproxy
         }
-        $offline = Wait-AtomicWindow 'Atomic 0.8.8 #808'
+        $offline = Wait-AtomicWindow 'Atomic 0.8.9 #809'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
         # The window title can exist before the first rendered frame.
         Start-Sleep -Seconds 3

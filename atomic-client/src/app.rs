@@ -126,6 +126,21 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
 }
 
 pub async fn play_in_menu(path: PathBuf, texture: Option<PathBuf>, return_to_client: bool) {
+    play_with_view(
+        path,
+        texture,
+        return_to_client,
+        crate::ClientView::default(),
+    )
+    .await
+}
+
+pub async fn play_with_view(
+    path: PathBuf,
+    texture: Option<PathBuf>,
+    return_to_client: bool,
+    view: crate::ClientView,
+) {
     let mut world = match World::open(&path) {
         Ok(world) => world,
         Err(e) => {
@@ -159,7 +174,7 @@ pub async fn play_in_menu(path: PathBuf, texture: Option<PathBuf>, return_to_cli
     let mut geometry = mesh(&world, &textures);
     loop {
         if return_to_client && !captured && is_key_pressed(KeyCode::Escape) {
-            match crate::client_nav::ask_return().await {
+            match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
                 crate::client_nav::ReturnChoice::Save => match world.save(&path) {
@@ -249,12 +264,7 @@ pub async fn play_in_menu(path: PathBuf, texture: Option<PathBuf>, return_to_cli
         }
 
         clear_background(Color::from_rgba(110, 150, 178, 255));
-        set_camera(&Camera3D {
-            position: pos,
-            up: Vec3::Y,
-            target: pos + forward,
-            ..Default::default()
-        });
+        set_camera(&view.camera(pos, forward));
         for m in &geometry {
             draw_mesh(m);
         }

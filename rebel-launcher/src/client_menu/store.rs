@@ -1,0 +1,220 @@
+use super::model::{FOV_STEPS, Lang, MENU_SCALES, Options};
+use atomic_client::{World, survival_app};
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+const MAX_JSON: u64 = 4096;
+const MAX_WORLDS: u32 = 4096;
+
+fn bad(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
+fn read_document(path: &Path) -> io::Result<Option<Value>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.file_type().is_file() || meta.len() > MAX_JSON => {
+            return Err(bad("Not a regular Atomic settings file"));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let mut data = Vec::new();
+    File::open(path)?
+        .take(MAX_JSON + 1)
+        .read_to_end(&mut data)?;
+    if data.len() as u64 > MAX_JSON {
+        return Err(bad("Atomic settings file is oversized"));
+    }
+    serde_json::from_slice(&data)
+        .map(Some)
+        .map_err(|e| bad(&e.to_string()))
+}
+
+fn check_shape(v: &Value, keys: &[&str]) -> io::Result<()> {
+    if v.as_object()
+        .is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
+        && v["version"].as_u64() == Some(1)
+    {
+        Ok(())
+    } else {
+        Err(bad("Unknown Atomic file version or keys"))
+    }
+}
+
+fn write_document(path: &Path, doc: &Value, no_overwrite: bool) -> io::Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| bad("No parent for the Atomic settings file"))?;
+    let mut t = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer_pretty(&mut t, doc)?;
+    t.write_all(b"\n")?;
+    t.as_file().sync_all()?;
+    if no_overwrite {
+        t.persist_noclobber(path)?;
+    } else {
+        t.persist(path)?;
+    }
+    Ok(())
+}
+
+pub fn read_options(path: &Path) -> io::Result<Options> {
+    let Some(v) = read_document(path)? else {
+        return Ok(Options::default());
+    };
+    check_shape(&v, &["version", "language", "fov", "menuScale"])?;
+    let lang = match v["language"].as_str() {
+        Some("ru") => Lang::Ru,
+        Some("en") => Lang::En,
+        _ => return Err(bad("Unknown game language")),
+    };
+    let checked = |key: &str, values: &[u16]| {
+        v[key]
+            .as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .filter(|n| values.contains(n))
+            .ok_or_else(|| bad("Invalid Atomic display option"))
+    };
+    Ok(Options {
+        lang,
+        fov: checked("fov", &FOV_STEPS)?,
+        scale: checked("menuScale", &MENU_SCALES)?,
+    })
+}
+pub fn write_options(path: &Path, value: Options) -> io::Result<()> {
+    // Refuse to replace an unreadable or newer settings file even after the
+    // app has opened on safe defaults. A world or launcher setting never shares this path.
+    read_options(path)?;
+    if !FOV_STEPS.contains(&value.fov) || !MENU_SCALES.contains(&value.scale) {
+        return Err(bad("Options are out of range"));
+    }
+    write_document(
+        path,
+        &json!({
+            "version":1,"language":value.lang.text("ru","en"),"fov":value.fov,"menuScale":value.scale
+        }),
+        false,
+    )
+}
+
+#[derive(Clone, Debug)]
+pub struct NamedWorld {
+    pub path: PathBuf,
+    pub name: String,
+    pub survival: bool,
+}
+pub fn valid_name(name: &str) -> bool {
+    let n = name.trim();
+    (1..=34).contains(&n.chars().count())
+        && n != "."
+        && n != ".."
+        && n.chars().all(|ch| {
+            !ch.is_control()
+                && !"/\\:<>|*?\"".contains(ch)
+                && !matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+}
+fn created(worlds: &Path, create: bool) -> io::Result<Option<PathBuf>> {
+    let dir = worlds.join("created");
+    let regular = |p: &Path| fs::symlink_metadata(p).map(|meta| meta.file_type().is_dir());
+    match regular(&dir) {
+        Ok(true) => Ok(Some(dir)),
+        Ok(false) => Err(bad("Created-world root is not an ordinary directory")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && create => {
+            match fs::create_dir(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && regular(&dir)? => {}
+                Err(e) => return Err(e),
+            }
+            Ok(Some(dir))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+pub fn create_world(worlds: &Path, name: &str, survival: bool) -> io::Result<NamedWorld> {
+    if !valid_name(name) {
+        return Err(bad("Invalid world name"));
+    }
+    let name = name.trim().to_owned();
+    let dir = created(worlds, true)?.ok_or_else(|| bad("Could not create world folder"))?;
+    for id in 1..=MAX_WORLDS {
+        let p = dir.join(format!("world-{id:04}"));
+        match fs::create_dir(&p) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        let path = p.join("world.json");
+        // The metadata is the publication marker. An interrupted or failed write
+        // leaves an untouched, non-selectable directory, never a partial list entry.
+        if survival {
+            survival_app::write_starter_world(&path)
+        } else {
+            World::starter().save(&path)
+        }
+        .map_err(|e| io::Error::other(e.to_string()))?;
+        write_document(
+            &p.join("meta.json"),
+            &json!({"version":1,"name":name,"mode":if survival {"survival"}else{"creative"}}),
+            true,
+        )?;
+        return Ok(NamedWorld {
+            path,
+            name,
+            survival,
+        });
+    }
+    Err(io::Error::other("No free Atomic world ID"))
+}
+pub fn list_worlds(worlds: &Path) -> io::Result<Vec<NamedWorld>> {
+    let Some(dir) = created(worlds, false)? else {
+        return Ok(vec![]);
+    };
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let file_name = entry.file_name();
+        let id = file_name
+            .to_str()
+            .and_then(|n| n.strip_prefix("world-"))
+            .filter(|n| n.len() == 4 && n.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|n| n.parse::<u32>().ok());
+        if !id.is_some_and(|id| (1..=MAX_WORLDS).contains(&id)) {
+            continue;
+        }
+        let p = entry.path();
+        let file = p.join("world.json");
+        if !fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_file()) {
+            continue;
+        }
+        let Ok(Some(v)) = read_document(&p.join("meta.json")) else {
+            continue;
+        };
+        if check_shape(&v, &["version", "name", "mode"]).is_err() {
+            continue;
+        }
+        let Some(name) = v["name"].as_str().filter(|n| valid_name(n)) else {
+            continue;
+        };
+        let survival = match v["mode"].as_str() {
+            Some("survival") => true,
+            Some("creative") => false,
+            _ => continue,
+        };
+        found.push(NamedWorld {
+            path: file,
+            name: name.to_owned(),
+            survival,
+        });
+    }
+    found.sort_by(|a, b| b.path.cmp(&a.path));
+    Ok(found)
+}
