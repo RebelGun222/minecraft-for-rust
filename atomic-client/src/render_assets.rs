@@ -1,0 +1,212 @@
+//! Runtime visual keys are intentionally independent of world/material and
+//! inventory IDs. Source selection changes pixels, never mechanics/save data.
+use crate::{
+    Axis, Cell, Material, Tile, app,
+    catalog::Item,
+    resource_packs::{Key, LocalPack, read_exact_owned},
+};
+use image::RgbaImage;
+use macroquad::prelude::*;
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
+
+const SURFACES: [Key; 13] = [
+    Key::GrassTop,
+    Key::GrassSide,
+    Key::Dirt,
+    Key::Stone,
+    Key::OakLog,
+    Key::OakLogTop,
+    Key::OakPlanks,
+    Key::Cobblestone,
+    Key::WorkbenchTop,
+    Key::WorkbenchFront,
+    Key::WorkbenchSide,
+    Key::CoalOre,
+    Key::IronOre,
+];
+const ICONS: [Key; 5] = [
+    Key::Stick,
+    Key::Coal,
+    Key::RawIron,
+    Key::WoodenPickaxe,
+    Key::StonePickaxe,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Source {
+    Own,
+    LocalPack,
+    Placeholder,
+}
+#[derive(Clone, Default)]
+pub struct ArtInput {
+    pub root: Option<PathBuf>,
+    pub pack: Arc<LocalPack>,
+}
+pub struct Pixels {
+    pub rgba: RgbaImage,
+    pub source: Source,
+}
+
+pub fn face_key(material: Material, normal: Cell, axis: Axis) -> Key {
+    use Key::*;
+    match material {
+        Material::Grass => match normal[1] {
+            1 => GrassTop,
+            -1 => Dirt,
+            _ => GrassSide,
+        },
+        Material::Dirt => Dirt,
+        Material::Stone => Stone,
+        Material::Wood => {
+            if normal[axis.component()] != 0 {
+                OakLogTop
+            } else {
+                OakLog
+            }
+        }
+        Material::Planks => OakPlanks,
+        Material::Cobblestone => Cobblestone,
+        Material::CraftingTable => match normal[1] {
+            1 => WorkbenchTop,
+            -1 => OakPlanks,
+            // Atomic has no serialized workbench rotation. Retain a fixed
+            // front/side mapping, and do not claim a Java model import.
+            _ if normal[2] != 0 => WorkbenchFront,
+            _ => WorkbenchSide,
+        },
+        Material::CoalOre => CoalOre,
+        Material::IronOre => IronOre,
+    }
+}
+
+fn previously_embedded(key: Key) -> Option<Tile> {
+    match key {
+        Key::GrassTop => Some(Tile::GrassTop),
+        Key::GrassSide => Some(Tile::GrassSide),
+        Key::Dirt => Some(Tile::Dirt),
+        Key::Stone => Some(Tile::Stone),
+        Key::OakLog => Some(Tile::Bark),
+        Key::OakLogTop => Some(Tile::WoodEnd),
+        _ => None,
+    }
+}
+fn fallback(key: Key) -> Tile {
+    match key {
+        Key::WorkbenchFront | Key::WorkbenchSide => Tile::Bark,
+        Key::WorkbenchTop | Key::OakPlanks => Tile::WoodEnd,
+        _ => Tile::Stone,
+    }
+}
+fn own(art: &ArtInput, key: Key) -> Option<Pixels> {
+    let rgba = read_exact_owned(art.root.as_deref()?, key)?;
+    Some(Pixels {
+        rgba,
+        source: Source::Own,
+    })
+}
+fn external(art: &ArtInput, key: Key) -> Option<Pixels> {
+    let rgba = art.pack.image(key)?.clone();
+    Some(Pixels {
+        rgba,
+        source: Source::LocalPack,
+    })
+}
+pub fn block_pixels(art: &ArtInput, legacy: Option<&RgbaImage>, key: Key) -> Pixels {
+    if let Some(exact) = own(art, key) {
+        return exact;
+    }
+    if key == Key::GrassTop
+        && let Some(rgba) = legacy
+    {
+        return Pixels {
+            rgba: rgba.clone(),
+            source: Source::Own,
+        };
+    }
+    let built_in = previously_embedded(key);
+    if built_in.is_none()
+        && let Some(pixels) = external(art, key)
+    {
+        return pixels;
+    }
+    let (tile, source) =
+        built_in.map_or((fallback(key), Source::Placeholder), |t| (t, Source::Own));
+    Pixels {
+        rgba: image::load_from_memory_with_format(tile.png(), image::ImageFormat::Png)
+            .expect("verified embedded Atomic texture")
+            .into_rgba8(),
+        source,
+    }
+}
+pub fn icon_pixels(art: &ArtInput, key: Key) -> Option<Pixels> {
+    if !ICONS.contains(&key) {
+        return None;
+    }
+    own(art, key).or_else(|| external(art, key))
+}
+pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
+    if source == Source::Placeholder {
+        material.tint()
+    } else {
+        [1.; 3]
+    }
+}
+
+pub(crate) struct GpuArt {
+    blocks: Vec<(Texture2D, Source)>,
+    icons: HashMap<Key, Texture2D>,
+}
+impl GpuArt {
+    pub fn new(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
+        let upload = |key: Key, pixels: Pixels| {
+            let (w, h) = pixels.rgba.dimensions();
+            if pixels.source != Source::Own || previously_embedded(key).is_none() {
+                eprintln!(
+                    "Atomic game texture: {} / {w}x{h} / {:?}",
+                    key.relative_path(),
+                    pixels.source
+                );
+            }
+            // One GL texture per visual key, so both a 16px Atomic face and
+            // a 32px pack face keep their bytes, nearest filter and edge clamp.
+            (app::upload(&pixels.rgba), pixels.source)
+        };
+        let blocks = SURFACES
+            .into_iter()
+            .map(|key| upload(key, block_pixels(art, legacy, key)))
+            .collect();
+        let icons = ICONS
+            .into_iter()
+            .filter_map(|k| icon_pixels(art, k).map(|p| (k, upload(k, p).0)))
+            .collect();
+        Self { blocks, icons }
+    }
+    pub fn surfaces(&self) -> impl Iterator<Item = &Texture2D> {
+        self.blocks.iter().map(|pair| &pair.0)
+    }
+    pub fn face(
+        &self,
+        material: Material,
+        normal: Cell,
+        axis: Axis,
+    ) -> (usize, &Texture2D, Source) {
+        let key = face_key(material, normal, axis);
+        let index = SURFACES
+            .iter()
+            .position(|k| *k == key)
+            .expect("all visual block faces listed");
+        let (t, source) = &self.blocks[index];
+        (index, t, *source)
+    }
+    pub fn item(&self, item: Item) -> Option<&Texture2D> {
+        self.icons.get(&match item {
+            Item::Stick => Key::Stick,
+            Item::Coal => Key::Coal,
+            Item::RawIron => Key::RawIron,
+            Item::WoodenPickaxe => Key::WoodenPickaxe,
+            Item::StonePickaxe => Key::StonePickaxe,
+            _ => return None,
+        })
+    }
+}

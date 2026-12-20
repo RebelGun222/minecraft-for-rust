@@ -1,11 +1,15 @@
 mod model;
+mod pack_panel;
 mod store;
 mod theme;
 
 use super::Fonts;
-use atomic_client::{ClientView, ReturnChoice, app, rules::RuleSet, survival_app};
+use atomic_client::{
+    ClientView, ReturnChoice, app, render_assets::ArtInput, rules::RuleSet, survival_app,
+};
 use macroquad::prelude::*;
 use model::{Action, Lang, Layout, Nav, Options, Page, Row};
+use pack_panel::PackPanel;
 use rebel_launcher::standalone::{GamePaths, Mode};
 use std::sync::Arc;
 use store::NamedWorld;
@@ -18,14 +22,19 @@ pub(super) fn config() -> Conf {
 }
 
 pub(super) async fn enter(mode: Mode, back: bool, local: Option<Arc<RuleSet>>) {
-    match GamePaths::discover() {
+    match GamePaths::discover().and_then(|p| {
+        p.prepare()?;
+        Ok(p)
+    }) {
         Ok(paths) => {
+            let art = PackPanel::load(paths.resource_packs()).art(paths.resources.clone());
             enter_at(
                 paths.for_mode(mode),
                 mode,
                 back,
                 local,
                 ClientView::default(),
+                art,
             )
             .await
         }
@@ -39,6 +48,7 @@ async fn enter_at(
     back: bool,
     local: Option<Arc<RuleSet>>,
     view: ClientView,
+    art: ArtInput,
 ) {
     let ready = (|| {
         paths.prepare()?;
@@ -50,13 +60,13 @@ async fn enter_at(
         Ok((paths, _lock, texture)) => {
             eprintln!("Atomic client world: {mode:?}");
             match mode {
-                Mode::Creative => app::play_with_view(paths.world, texture, back, view).await,
+                Mode::Creative => app::play_with_art(paths.world, texture, back, view, art).await,
                 Mode::Survival => {
-                    survival_app::play_with_view(paths.world, texture, back, false, None, view)
+                    survival_app::play_with_art(paths.world, texture, back, false, None, view, art)
                         .await
                 }
                 Mode::MinePractice => {
-                    survival_app::play_with_view(paths.world, texture, back, true, local, view)
+                    survival_app::play_with_art(paths.world, texture, back, true, local, view, art)
                         .await
                 }
                 Mode::Menu => unreachable!("select concrete world before locking"),
@@ -222,6 +232,7 @@ pub(super) async fn run() {
         }
     };
     let fonts = Fonts::load();
+    let mut packs = PackPanel::load(paths.resource_packs());
     let prefs_path = paths.root.join("client-options.json");
     let (mut prefs, mut note) = match store::read_options(&prefs_path) {
         Ok(p) => (p, String::new()),
@@ -321,6 +332,9 @@ pub(super) async fn run() {
         };
         let (visual, mut action) = input.frame(&rows, &layout, !editing_now);
         theme::render(&fonts, &layout, page, l, &rows, visual, hint);
+        if page == Page::Packs {
+            theme::pack_lines(&fonts, &layout, &packs.lines(l));
+        }
         if !consumed_escape && is_key_pressed(KeyCode::Escape) {
             action = Some(if page == Page::Title {
                 Action::Exit
@@ -360,6 +374,9 @@ pub(super) async fn run() {
                 note.clear();
                 input = Input::default();
                 editing = None;
+                if p == Page::Packs {
+                    packs.refresh();
+                }
                 if p == Page::Solo {
                     rescan(&paths, &mut named, &mut list, &mut note, l);
                 }
@@ -419,6 +436,23 @@ pub(super) async fn run() {
                         }
                     }
                 }
+            }
+            Some(Action::OpenPackFolder) => {
+                note = match packs.reveal() {
+                    Ok(()) => {
+                        eprintln!("Atomic resources: folder open requested");
+                        l.text("Запрошено открытие папки", "Requested opening the folder")
+                            .into()
+                    }
+                    Err(e) => {
+                        eprintln!("Atomic resources: folder open failed ({e})");
+                        l.text(
+                            "Не удалось открыть папку. Путь указан выше.",
+                            "Could not open the folder. See the path above.",
+                        )
+                        .into()
+                    }
+                };
             }
             Some(Action::LoadRules) => {
                 note = match RuleSet::load_path(&paths.local_rules()).and_then(|r| {
@@ -503,7 +537,9 @@ pub(super) async fn run() {
             }
             eprintln!("Atomic client camera FOV: {}", view.fov_degrees);
             next_frame().await;
-            enter_at(p, mode, true, local.clone(), view).await;
+            packs.refresh();
+            let art = packs.art(p.resources.clone());
+            enter_at(p, mode, true, local.clone(), view, art).await;
             set_cursor_grab(false);
             show_mouse(true);
             eprintln!("Atomic client menu: returned");

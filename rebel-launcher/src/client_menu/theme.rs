@@ -366,3 +366,32 @@ pub fn render(
         );
     }
 }
+
+pub fn pack_lines(fonts: &Fonts, layout: &Layout, lines: &[String; 4]) {
+    let k = layout.scale;
+    for (i, (y, size, col)) in [
+        (153., 17., Theme::FG),
+        (185., 11.4, Theme::MUTED),
+        (211., 11.4, Theme::FG),
+        (248., 10.4, Theme::MUTED),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let font = if i == 0 {
+            &fonts.title
+        } else if i == 2 {
+            &fonts.mono
+        } else {
+            &fonts.ui
+        };
+        center(
+            font,
+            &lines[i],
+            layout.point(240., y),
+            size * k,
+            410. * k,
+            col,
+        );
+    }
+}

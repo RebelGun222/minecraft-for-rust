@@ -14,7 +14,7 @@ $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
 $starterPath = Join-Path $root Atomic.exe
 $store = Join-Path $root '.atomic-standalone-updates'
-$active = if ($VerifyUpdate) { Join-Path $store "809-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
+$active = if ($VerifyUpdate) { Join-Path $store "810-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
@@ -173,12 +173,15 @@ function Close-Game([IntPtr]$Window,$Game,[switch]$QuitButton,[int]$Scale=100) {
     if (!$Game.WaitForExit(8000)) {throw 'Client did not close'}
     Wait-UpdateLog "$root/start.log" $ready ($n+1)
 }
-function Save-ClientScreenshot([IntPtr]$Window,[string]$Name) {
+function Save-ClientScreenshot([IntPtr]$Window,[string]$Name,[switch]$RequireSyntheticOre) {
     $bmp=$null; $gfx=$null
     try {
         Add-Type -AssemblyName System.Drawing
         $r=[AtomicInput+Rect]::new()
-        if (![AtomicInput]::GetClientRect($Window,[ref]$r) -or $r.Right -lt 100 -or $r.Bottom -lt 100) {return}
+        if (![AtomicInput]::GetClientRect($Window,[ref]$r) -or $r.Right -lt 100 -or $r.Bottom -lt 100) {
+            if ($RequireSyntheticOre) {throw 'Could not read the render witness window dimensions'}
+            return
+        }
         $bmp=[Drawing.Bitmap]::new($r.Right,$r.Bottom)
         $gfx=[Drawing.Graphics]::FromImage($bmp)
         $dc=$gfx.GetHdc()
@@ -193,15 +196,110 @@ function Save-ClientScreenshot([IntPtr]$Window,[string]$Name) {
             }
         }
         if (!$painted -or $palette.Count -lt 14) {
+            if ($RequireSyntheticOre) {throw 'Could not read a real frame for synthetic ore'}
             Write-Host "Windows captured no useful pixels for $Name; GUI action tests still run."
             return
         }
-        $target=Join-Path $env:RUNNER_TEMP 'Atomic-809-menu-shots'
+        if ($RequireSyntheticOre) {
+            # No real texture pack participates: the fixture places a unique
+            # magenta block in the scene. The original stone tint is not magenta.
+            $count=0
+            for ($y=65;$y -lt $bmp.Height-60;$y+=4) {
+                for ($x=35;$x -lt $bmp.Width-35;$x+=4) {
+                    $c=$bmp.GetPixel($x,$y)
+                    if ($c.R -gt 146 -and $c.G -lt 65 -and $c.B -gt 128) { $count++ }
+                }
+            }
+            if ($count -lt 15) {throw "Local pack pixels were not visible in the actual game frame: $count witnesses"}
+            Write-Host "Synthetic 32px ore texture visible in the game frame: $count magenta samples."
+        }
+        $target=Join-Path $env:RUNNER_TEMP 'Atomic-810-menu-shots'
         New-Item -ItemType Directory -Force $target|Out-Null
         $bmp.Save((Join-Path $target "$Name.png"),[Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Captured Windows client $Name"
-    } catch {Write-Host "Optional native screenshot unavailable for ${Name}: $($_.Exception.Message)"}
+    } catch {
+        if ($RequireSyntheticOre) {throw}
+        Write-Host "Optional native screenshot unavailable for ${Name}: $($_.Exception.Message)"
+    }
     finally {if ($gfx) {$gfx.Dispose()}; if ($bmp) {$bmp.Dispose()}}
+}
+function Open-Resources([IntPtr]$Window) {
+    Open-MenuPage $Window 187 280 'Settings'
+    Open-MenuPage $Window 344 162 'Packs'
+}
+function Test-LocalPacks($Game,$Launcher) {
+    $directory=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/resourcepacks'
+    $canonical=Join-Path $directory 'Faithful 32x - 26.3.zip'
+    $mw=$Game.MainWindowHandle
+    $missing=Get-MarkerCount 'Atomic resources: Missing 0/12'
+    Open-Resources $mw
+    Wait-UpdateLog "$root/start.log" 'Atomic resources: Missing 0/12' ($missing+1)
+    if (!(Test-Path $directory -PathType Container)) {throw 'The game did not create its own packs folder'}
+    Save-ClientScreenshot $mw 'Atomic-810-packs-missing-ru'
+    Send-MenuClick $mw 136 92
+    Wait-UpdateLog "$root/start.log" 'Atomic resources: folder open requested'
+    Send-Key $mw 27 0x01
+    Send-Key $mw 27 0x01
+    Close-Game $mw $Game -QuitButton
+    Set-Content -LiteralPath $canonical -Value 'not a ZIP, synthetic diagnostic only'
+    $badHash=(Get-FileHash $canonical).Hash
+    $n=Get-MarkerCount 'Atomic resources: Invalid 0/12'
+    $bad=Start-Client $Launcher
+    $bw=$bad.MainWindowHandle
+    Wait-UpdateLog "$root/start.log" 'Atomic resources: Invalid 0/12' ($n+1)
+    Select-World $bw 1
+    Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 16x16 / Placeholder'
+    if ((Get-FileHash $canonical).Hash -ne $badHash -or (Get-FileHash $world).Hash -ne $worldBefore) {
+        throw 'Invalid package blocked play or changed existing files'
+    }
+    Close-Game $bw $bad
+
+    python tools/synthetic_pack_810.py $directory partial | Out-Host
+    if ($LASTEXITCODE) {throw 'Could not generate independent resource fixture'}
+    $partialHash=(Get-FileHash $canonical).Hash
+    $fixture=Join-Path (Split-Path $world) 'created/world-0002'
+    New-Item -ItemType Directory $fixture | Out-Null
+    Set-Content -LiteralPath (Join-Path $fixture 'meta.json') -Value '{"version":1,"name":"Resource QA","mode":"creative"}'
+    $fixtureSave=Join-Path $fixture 'world.json'
+    # Ore in view (at z=2) and standard soil under the player (at z=5).
+    Set-Content -LiteralPath $fixtureSave -Value '{"version":2,"blocks":[[0,0,5],[0,0,2],[-1,0,2],[1,0,2],[-2,0,2]],"materials":[[[0,0,2],"coal_ore"],[[-1,0,2],"iron_ore"],[[1,0,2],"crafting_table"],[[-2,0,2],"cobblestone"]]}'
+    $partial=Start-Client $Launcher
+    $pw=$partial.MainWindowHandle
+    Wait-UpdateLog "$root/start.log" 'Atomic resources: Partial 10/12 rejected=1'
+    Open-Resources $pw
+    Save-ClientScreenshot $pw 'Atomic-810-packs-partial-ru'
+    Send-Key $pw 27 0x01
+    Send-Key $pw 27 0x01
+    Open-MenuPage $pw 240 163 'Solo'
+    $n=Get-MarkerCount 'Atomic client world: Creative'
+    Send-MenuClick $pw 136 162 # the independent named Resource QA world
+    Wait-UpdateLog "$root/start.log" 'Atomic client world: Creative' ($n+1)
+    foreach ($key in @('block/coal_ore','block/iron_ore','block/crafting_table_top','block/crafting_table_front','block/crafting_table_side','item/wooden_pickaxe')) {
+        Wait-UpdateLog "$root/start.log" "Atomic game texture: $key.png / 32x32 / LocalPack"
+    }
+    Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/cobblestone.png / 16x16 / Placeholder'
+    Start-Sleep -Milliseconds 750
+    Save-ClientScreenshot $pw 'Atomic-810-synthetic-ore-render' -RequireSyntheticOre
+    $save=Save-And-Read $pw $fixtureSave
+    if ($save.blocks.Count -ne 5 -or $save.materials.Count -ne 4 -or (Get-FileHash $canonical).Hash -ne $partialHash) {
+        throw 'Texture rendering altered the covered blocks or source package'
+    }
+    Close-Game $pw $partial
+
+    python tools/synthetic_pack_810.py $directory full | Out-Host
+    if ($LASTEXITCODE) {throw 'Could not generate full recovery fixture'}
+    $ready=Start-Client $Launcher
+    $rw=$ready.MainWindowHandle
+    Wait-UpdateLog "$root/start.log" 'Atomic resources: Active 12/12 rejected=0'
+    Open-Resources $rw
+    Save-ClientScreenshot $rw 'Atomic-810-packs-active-ru'
+    Send-Key $rw 27 0x01
+    Send-Key $rw 27 0x01
+    if ((Get-FileHash $world).Hash -ne $worldBefore -or (Get-FileHash $profile).Hash -ne $profileBefore) {
+        throw 'Pack tests touched the existing world or launcher profile'
+    }
+    Write-Host 'Local pack GUI: no package, corrupt package with playable fallback, automatic partial application, canonical priority, exact drawable pixels, file unchanged, successful reload and preserved existing profile/world.'
+    return $ready
 }
 function Test-NewMenu($Game,$Launcher) {
     $mw=$Game.MainWindowHandle
@@ -209,7 +307,7 @@ function Test-NewMenu($Game,$Launcher) {
     if (Test-Path $prefs) {throw 'Opening title wrote game options without consent'}
     if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,1280,720,0x16)) {throw 'Could not size native title'}
     Start-Sleep -Milliseconds 500
-    Save-ClientScreenshot $mw 'Atomic-809-title-ru'
+    Save-ClientScreenshot $mw 'Atomic-810-title-ru'
     $initial=Get-MarkerCount 'Atomic client menu screen:'
     Send-MenuClick $mw 240 237 # visibly disabled Realms
     if ((Get-MarkerCount 'Atomic client menu screen:') -ne $initial) {throw 'Realms unexpectedly navigated'}
@@ -225,7 +323,7 @@ function Test-NewMenu($Game,$Launcher) {
     Open-MenuPage $mw 187 280 'Settings'
     if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,1920,1080,0x16)) {throw 'Could not size native settings'}
     Start-Sleep -Milliseconds 500
-    Save-ClientScreenshot $mw 'Atomic-809-options-en'
+    Save-ClientScreenshot $mw 'Atomic-810-options-en'
     Send-Key $mw 9 0x0f # Tab takes first enabled control, Video
     Send-Key $mw 39 0x14d # Extended Right arrow, not numpad 6
     Send-Key $mw 13 0x1c # Enter opens Sound
@@ -249,7 +347,7 @@ function Test-NewMenu($Game,$Launcher) {
     $hash=(Get-FileHash $prefs).Hash
     if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,550,420,0x16)) {throw 'Could not resize menu'}
     Start-Sleep -Milliseconds 500
-    Save-ClientScreenshot $mw 'Atomic-809-video-small-en'
+    Save-ClientScreenshot $mw 'Atomic-810-video-small-en'
     Send-MenuClick $mw 136 127 115 # disabled VSync
     if ((Get-FileHash $prefs).Hash -ne $hash) {throw 'Disabled VSync updated preferences'}
     Send-MenuClick $mw 240 314 115 # Done remains reachable in small window
@@ -310,7 +408,7 @@ function Test-NewMenu($Game,$Launcher) {
     if ($defaults.language -ne 'ru' -or $defaults.fov -ne 45 -or $defaults.menuScale -ne 100) {throw 'Options did not restore expected defaults'}
     Send-Key $rw 27 0x01
     Send-Key $rw 27 0x01
-    Write-Host 'Native 809 GUI: real title/solo/create/settings clicks, RU/EN persisted, FOV/scale persisted, disabled controls no-op, tab/arrow/enter, nested Done/Esc, named survival creation and reopen, Quit + repeated Play.'
+    Write-Host 'Native 810 GUI: real title/solo/create/settings clicks, RU/EN persisted, FOV/scale persisted, disabled controls no-op, tab/arrow/enter, nested Done/Esc, named survival creation and reopen, Quit + repeated Play.'
     return $reopened
 }
 function Choose-Item([IntPtr]$Window,$Doc,[string]$Id) {
@@ -337,9 +435,9 @@ function Assert-HorizontalLog($Doc,[string]$Cell) {
 
 try {
     if ($VerifyUpdate) {
-        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-808/Atomic.exe'
-        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne 'a20310b6175a54a001a346e354b0b31407ddb1e57bd65700be652144c2dc4013') {
-            throw 'The previously published 808 EXE failed verification'
+        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-809/Atomic.exe'
+        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '47a964031605ccf273aa64d789a250d795bda04024f450de269e1030091e3e4e') {
+            throw 'The previously published 809 EXE failed verification'
         }
     } else {
         Copy-Item $env:ATOMIC_TEST_EXE $starterPath
@@ -360,10 +458,17 @@ try {
         Copy-Item "$root/*.dll" $driverDir
     }
 
+    if ($VerifyUpdate) {
+        $retainedPackDir=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/resourcepacks'
+        python tools/synthetic_pack_810.py $retainedPackDir full | Out-Host
+        if ($LASTEXITCODE) {throw 'Could not seed the live update fixture'}
+        $retainedPack=Join-Path $retainedPackDir 'Faithful 32x - 26.3.zip'
+        $retainedHash=(Get-FileHash $retainedPack).Hash
+    }
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.9 #809'
+    $launcher = Wait-AtomicWindow 'Atomic 0.8.10 #810'
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
-    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 809) {
+    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 810) {
         throw 'Running update was not selected'
     }
     Start-Sleep 3
@@ -372,7 +477,12 @@ try {
     $priorStamp = (Get-Item $world).LastWriteTimeUtc
     Send-Key $game.MainWindowHandle 116 0x3f
     if ((Get-Item $world).LastWriteTimeUtc -ne $priorStamp) { throw 'Play opened or wrote a world before selection' }
-    if (!$VerifyUpdate) { $game=Test-NewMenu $game $launcher }
+    if (!$VerifyUpdate) {
+        $game=Test-NewMenu $game $launcher
+        $game=Test-LocalPacks $game $launcher
+    } else {
+        Wait-UpdateLog "$root/start.log" 'Atomic resources: Active 12/12 rejected=0'
+    }
     Select-World $game.MainWindowHandle 1
     Start-Sleep 1
     if ($game.HasExited -or $launcher.HasExited) { throw 'Early exit' }
@@ -387,7 +497,10 @@ try {
         if ((Get-FileHash $world).Hash -ne $worldBefore -or (Get-FileHash $profile).Hash -ne $profileBefore) {
             throw 'Repeated Play after update modified the world or profile'
         }
-        Write-Host 'The exact released 808 EXE downloaded 809, restarted, opened Play to Title and Singleplayer, and selected the existing world twice with separate client processes. World and profile bytes match.'
+        if ((Get-FileHash $retainedPack).Hash -ne $retainedHash) {throw 'Live update rewrote the synthetic user pack'}
+        Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 32x32 / LocalPack'
+        Write-Host 'The exact released 809 EXE downloaded 810, restarted, and played the existing world twice. Existing world, profile and local synthetic pack bytes match; the new game opened the pack automatically.'
+
     } else {
         $window = $game.MainWindowHandle
 
@@ -756,7 +869,7 @@ try {
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = $noproxy
         }
-        $offline = Wait-AtomicWindow 'Atomic 0.8.9 #809'
+        $offline = Wait-AtomicWindow 'Atomic 0.8.10 #810'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
         # The window title can exist before the first rendered frame.
         Start-Sleep -Seconds 3

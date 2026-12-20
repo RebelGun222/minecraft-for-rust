@@ -45,6 +45,7 @@ pub enum Action {
     Create,
     LoadRules,
     ResetRules,
+    OpenPackFolder,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Lang {
@@ -504,9 +505,12 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             ("Длительность подсказок", "Tooltip Delay", None),
         ],
         Packs => &[
-            ("Доступные наборы", "Available Packs", None),
-            ("Активные наборы", "Selected Packs", None),
-            ("Открыть папку наборов", "Open Pack Folder", None),
+            (
+                "Открыть папку наборов",
+                "Open Pack Folder",
+                Some(OpenPackFolder),
+            ),
+            ("Модели, GUI и анимация", "Models, GUI & Animations", None),
         ],
         Appearance => &[
             ("Плащ", "Cape", None),

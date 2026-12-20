@@ -1,0 +1,377 @@
+//! Read a single explicitly supported resource pack as data. Never extracts
+//! archive paths, looks for a Minecraft installation, or uses the network.
+use image::{ImageFormat, RgbaImage, io::Reader};
+use std::{
+    collections::HashMap,
+    fs::{self, File, Metadata},
+    io::{self, Cursor, Read},
+    path::{Path, PathBuf},
+};
+use zip::{CompressionMethod, ZipArchive};
+
+pub const ARCHIVE_NAME: &str = "Faithful 32x - 26.3.zip";
+const ARCHIVE_STEM: &str = "Faithful 32x - 26.3";
+const MAX_DIRECTORY_ENTRIES: usize = 4096;
+const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_CENTRAL_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ENTRIES: usize = 16_384;
+const MAX_PNG_BYTES: u64 = 256 * 1024;
+const MAX_METADATA: u64 = 16 * 1024;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum Key {
+    GrassTop,
+    GrassSide,
+    Dirt,
+    Stone,
+    OakLog,
+    OakLogTop,
+    OakPlanks,
+    Cobblestone,
+    WorkbenchTop,
+    WorkbenchFront,
+    WorkbenchSide,
+    CoalOre,
+    IronOre,
+    Stick,
+    Coal,
+    RawIron,
+    WoodenPickaxe,
+    StonePickaxe,
+}
+impl Key {
+    pub const SUPPORTED_FROM_PACK: [Self; 12] = [
+        Self::OakPlanks,
+        Self::Cobblestone,
+        Self::WorkbenchTop,
+        Self::WorkbenchFront,
+        Self::WorkbenchSide,
+        Self::CoalOre,
+        Self::IronOre,
+        Self::Stick,
+        Self::Coal,
+        Self::RawIron,
+        Self::WoodenPickaxe,
+        Self::StonePickaxe,
+    ];
+    pub const fn relative_path(self) -> &'static str {
+        match self {
+            Self::GrassTop => "block/grass_block_top.png",
+            Self::GrassSide => "block/grass_block_side.png",
+            Self::Dirt => "block/dirt.png",
+            Self::Stone => "block/stone.png",
+            Self::OakLog => "block/oak_log.png",
+            Self::OakLogTop => "block/oak_log_top.png",
+            Self::OakPlanks => "block/oak_planks.png",
+            Self::Cobblestone => "block/cobblestone.png",
+            Self::WorkbenchTop => "block/crafting_table_top.png",
+            Self::WorkbenchFront => "block/crafting_table_front.png",
+            Self::WorkbenchSide => "block/crafting_table_side.png",
+            Self::CoalOre => "block/coal_ore.png",
+            Self::IronOre => "block/iron_ore.png",
+            Self::Stick => "item/stick.png",
+            Self::Coal => "item/coal.png",
+            Self::RawIron => "item/raw_iron.png",
+            Self::WoodenPickaxe => "item/wooden_pickaxe.png",
+            Self::StonePickaxe => "item/stone_pickaxe.png",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PackStatus {
+    Missing,
+    Invalid,
+    Partial,
+    Active,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Problem {
+    Directory,
+    Archive,
+    Duplicate,
+    Metadata,
+}
+#[derive(Clone)]
+pub struct LocalPack {
+    pub status: PackStatus,
+    pub name: Option<String>,
+    pub rejected: usize,
+    pub problem: Option<Problem>,
+    images: HashMap<Key, RgbaImage>,
+}
+impl Default for LocalPack {
+    fn default() -> Self {
+        Self {
+            status: PackStatus::Missing,
+            name: None,
+            rejected: 0,
+            problem: None,
+            images: HashMap::new(),
+        }
+    }
+}
+impl LocalPack {
+    pub fn scan(dir: &Path) -> Self {
+        let invalid = |name, problem| Self {
+            status: PackStatus::Invalid,
+            name,
+            problem: Some(problem),
+            ..Self::default()
+        };
+        let path = match choose(dir) {
+            Ok(Some(p)) => p,
+            Ok(None) => return Self::default(),
+            Err(_) => return invalid(None, Problem::Directory),
+        };
+        let name = path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
+        match open(&path) {
+            Ok((images, rejected)) => Self {
+                status: if images.len() == Key::SUPPORTED_FROM_PACK.len() {
+                    PackStatus::Active
+                } else {
+                    PackStatus::Partial
+                },
+                name,
+                images,
+                rejected,
+                problem: None,
+            },
+            Err(issue) => invalid(name, issue),
+        }
+    }
+    pub fn image(&self, key: Key) -> Option<&RgbaImage> {
+        self.images.get(&key)
+    }
+    pub fn loaded(&self) -> usize {
+        self.images.len()
+    }
+}
+
+fn is_reparse(meta: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+pub fn ordinary_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir() && !is_reparse(&m))
+}
+
+fn alternative_rank(name: &str) -> Option<(u8, u32)> {
+    if name.eq_ignore_ascii_case(ARCHIVE_NAME) {
+        return Some((0, 0));
+    }
+    let folded = name.to_ascii_lowercase();
+    let stem = ARCHIVE_STEM.to_ascii_lowercase();
+    let digits = folded
+        .strip_prefix(&stem)?
+        .strip_prefix(" (")?
+        .strip_suffix(").zip")?;
+    if digits.is_empty() || digits.len() > 4 || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    digits
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0)
+        .map(|n| (1, n))
+}
+
+fn choose(dir: &Path) -> io::Result<Option<PathBuf>> {
+    match fs::symlink_metadata(dir) {
+        Ok(m) if !m.file_type().is_dir() || is_reparse(&m) => {
+            return Err(io::Error::other("Not an ordinary resource pack directory"));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let canonical = dir.join(ARCHIVE_NAME);
+    match fs::symlink_metadata(&canonical) {
+        Ok(_) => return Ok(Some(canonical)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let mut ranked = None::<((u8, u32), String, PathBuf)>;
+    for (i, entry) in fs::read_dir(dir)?.enumerate() {
+        if i >= MAX_DIRECTORY_ENTRIES {
+            return Err(io::Error::other("Too many resource pack directory records"));
+        }
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else {
+            continue;
+        };
+        let Some(rank) = alternative_rank(name) else {
+            continue;
+        };
+        if ranked
+            .as_ref()
+            .is_none_or(|(r, n, _)| (rank, name) < (*r, n.as_str()))
+        {
+            ranked = Some((rank, name.to_owned(), entry.path()));
+        }
+    }
+    Ok(ranked.map(|(_, _, p)| p))
+}
+
+fn ordinary_file(path: &Path, max: u64) -> io::Result<File> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_file() || is_reparse(&metadata) || metadata.len() > max {
+        return Err(io::Error::other("Not a regular bounded file"));
+    }
+    let file = File::open(path)?;
+    if !file.metadata()?.is_file() || file.metadata()?.len() > max {
+        return Err(io::Error::other("Changed or oversized file"));
+    }
+    Ok(file)
+}
+
+fn read_bounded(source: impl Read, cap: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    source.take(cap + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > cap {
+        Err(io::Error::other("Read limit exceeded"))
+    } else {
+        Ok(bytes)
+    }
+}
+
+// Standard, single-disk ZIP only. Preflight entry count and central table
+// bytes before the ZIP library constructs an index. ZIP64/SFX aren't needed
+// for this bounded texture pack; reject them rather than allowing ambiguity.
+fn preflight(bytes: &[u8]) -> Option<(usize, usize)> {
+    let tail_base = bytes.len().saturating_sub(22 + 65_535);
+    let tail = bytes.get(tail_base..)?;
+    let (pos, end) = tail.windows(22).enumerate().rev().find(|(pos, h)| {
+        h[..4] == *b"PK\x05\x06"
+            && *pos + 22 + usize::from(u16::from_le_bytes([h[20], h[21]])) == tail.len()
+    })?;
+    let u16_at = |i: usize| usize::from(u16::from_le_bytes(end[i..i + 2].try_into().unwrap()));
+    let u32_at =
+        |i: usize| usize::try_from(u32::from_le_bytes(end[i..i + 4].try_into().unwrap())).ok();
+    let (count, central_size, begin) = (u16_at(10), u32_at(12)?, u32_at(16)?);
+    let expected_end = tail_base + pos;
+    if u16_at(4) != 0
+        || u16_at(6) != 0
+        || u16_at(8) != count
+        || count == 0
+        || count > MAX_ENTRIES
+        || !(count * 46..=MAX_CENTRAL_BYTES).contains(&central_size)
+        || begin.checked_add(central_size)? != expected_end
+    {
+        return None;
+    }
+    Some((count, begin))
+}
+
+fn read_member(
+    zip: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    cap: u64,
+) -> io::Result<Option<Vec<u8>>> {
+    let Some(index) = zip.index_for_name(name) else {
+        return Ok(None);
+    };
+    let (expanded, compressed) = {
+        let raw = zip.by_index_raw(index)?;
+        if !raw.is_file()
+            || raw.encrypted()
+            || !matches!(
+                raw.compression(),
+                CompressionMethod::Stored | CompressionMethod::Deflated
+            )
+        {
+            return Err(io::Error::other("Unsupported resource entry"));
+        }
+        (raw.size(), raw.compressed_size())
+    };
+    if expanded > cap || compressed > cap {
+        return Err(io::Error::other("Resource entry exceeds its read budget"));
+    }
+    let data = read_bounded(zip.by_index(index)?, cap)?;
+    if data.len() as u64 != expanded {
+        return Err(io::Error::other("Truncated or mismatched resource entry"));
+    }
+    Ok(Some(data))
+}
+
+fn open(path: &Path) -> Result<(HashMap<Key, RgbaImage>, usize), Problem> {
+    let file = ordinary_file(path, MAX_ARCHIVE_BYTES).map_err(|_| Problem::Archive)?;
+    // Parse the same bytes we preflight even if the user's ZIP is being
+    // replaced at the same time. The raw archive buffer is released after scan.
+    let bytes = read_bounded(file, MAX_ARCHIVE_BYTES).map_err(|_| Problem::Archive)?;
+    let (count, central) = preflight(&bytes).ok_or(Problem::Archive)?;
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|_| Problem::Archive)?;
+    if zip.has_duplicate_names() {
+        return Err(Problem::Duplicate);
+    }
+    if zip.len() != count || zip.central_directory_start() != central as u64 || zip.offset() != 0 {
+        return Err(Problem::Archive);
+    }
+    let descriptor = read_member(&mut zip, "pack.mcmeta", MAX_METADATA)
+        .map_err(|_| Problem::Metadata)?
+        .ok_or(Problem::Metadata)?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&descriptor).map_err(|_| Problem::Metadata)?;
+    if !value["pack"].is_object() {
+        return Err(Problem::Metadata);
+    }
+    let mut images = HashMap::with_capacity(Key::SUPPORTED_FROM_PACK.len());
+    let mut rejected = 0;
+    for key in Key::SUPPORTED_FROM_PACK {
+        let name = format!("assets/minecraft/textures/{}", key.relative_path());
+        match read_member(&mut zip, &name, MAX_PNG_BYTES) {
+            Ok(None) => {}
+            Ok(Some(bytes)) => match decode_png(&bytes) {
+                Some(loaded) => {
+                    images.insert(key, loaded);
+                }
+                None => rejected += 1,
+            },
+            Err(_) => rejected += 1,
+        }
+    }
+    Ok((images, rejected))
+}
+
+fn decode_png(data: &[u8]) -> Option<RgbaImage> {
+    let header = data.get(..24)?;
+    if header[..8] != *b"\x89PNG\r\n\x1a\n" || header[12..16] != *b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes(header[16..20].try_into().ok()?);
+    let h = u32::from_be_bytes(header[20..24].try_into().ok()?);
+    if w != h || ![16, 32, 64, 128].contains(&w) {
+        return None;
+    }
+    let mut reader = Reader::with_format(Cursor::new(data), ImageFormat::Png);
+    let mut limits = image::io::Limits::default();
+    limits.max_image_width = Some(128);
+    limits.max_image_height = Some(128);
+    limits.max_alloc = Some(4 * 1024 * 1024);
+    reader.limits(limits);
+    let png = reader.decode().ok()?.into_rgba8();
+    (png.dimensions() == (w, h)).then_some(png)
+}
+
+pub(crate) fn read_exact_owned(root: &Path, key: Key) -> Option<RgbaImage> {
+    let textures = root.join("textures");
+    let path = textures.join(key.relative_path());
+    if !ordinary_directory(root)
+        || !ordinary_directory(&textures)
+        || !ordinary_directory(path.parent()?)
+    {
+        return None;
+    }
+    let bytes = read_bounded(ordinary_file(&path, MAX_PNG_BYTES).ok()?, MAX_PNG_BYTES).ok()?;
+    decode_png(&bytes)
+}

@@ -110,6 +110,10 @@ impl GamePaths {
         fs::create_dir_all(self.root.join("worlds"))
     }
 
+    pub fn resource_packs(&self) -> PathBuf {
+        self.root.join("resourcepacks")
+    }
+
     pub fn local_rules(&self) -> PathBuf {
         self.resources.join("rules-26.3.json")
     }

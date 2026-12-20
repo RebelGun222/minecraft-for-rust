@@ -1,11 +1,12 @@
 use crate::rules::RuleSet;
 use crate::{
-    Material, Tile, app,
+    Axis, Material, app,
     catalog::{Item, RecipeDef, catalog},
     hit,
     hotbar::{self, BarLayout},
     movement::Player,
     read_texture,
+    render_assets::{ArtInput, GpuArt},
     survival::{Mining, Stack, Station, Survival},
 };
 use macroquad::prelude::*;
@@ -33,8 +34,19 @@ fn recipe_label(recipe: &RecipeDef) -> String {
     format!("{costs}  ->  {} {}", recipe.amount, recipe.output.label())
 }
 
-fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &[Texture2D], icon: &mut Mesh) {
-    if let Some(material) = catalog().item(stack.item).place {
+fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &mut Mesh) {
+    if let Some(tex) = textures.item(stack.item) {
+        draw_texture_ex(
+            tex,
+            center.x - side / 2.,
+            center.y - side / 2.,
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(Vec2::splat(side)),
+                ..Default::default()
+            },
+        );
+    } else if let Some(material) = catalog().item(stack.item).place {
         hotbar::draw_icon(icon, textures, material, center, side);
     } else {
         let q = side * 0.43;
@@ -230,6 +242,27 @@ pub async fn play_with_view(
     rules: Option<Arc<RuleSet>>,
     view: crate::ClientView,
 ) {
+    play_with_art(
+        path,
+        texture,
+        return_to_client,
+        practice,
+        rules,
+        view,
+        ArtInput::default(),
+    )
+    .await
+}
+
+pub async fn play_with_art(
+    path: PathBuf,
+    texture: Option<PathBuf>,
+    return_to_client: bool,
+    practice: bool,
+    rules: Option<Arc<RuleSet>>,
+    view: crate::ClientView,
+    art: ArtInput,
+) {
     let opening = if practice {
         Survival::open_mode(&path, true, rules)
     } else {
@@ -242,22 +275,15 @@ pub async fn play_with_view(
             return;
         }
     };
-    let mut textures: Vec<_> = Tile::ALL
-        .iter()
-        .map(|tile| {
-            let rgba = image::load_from_memory_with_format(tile.png(), image::ImageFormat::Png)
-                .expect("verified embedded Atomic texture")
-                .into_rgba8();
-            app::upload(&rgba)
-        })
-        .collect();
     let mut message = String::new();
-    if let Some(texture) = texture {
-        match read_texture(&texture) {
-            Ok(pixels) => textures[Tile::GrassTop as usize] = app::upload(&pixels),
-            Err(_) => message = "External texture unavailable; using Atomic grass".into(),
+    let legacy = texture.and_then(|path| match read_texture(&path) {
+        Ok(pixels) => Some(pixels),
+        Err(_) => {
+            message = "External texture unavailable; using Atomic grass".into();
+            None
         }
-    }
+    });
+    let textures = GpuArt::new(&art, legacy.as_ref());
     let mut icon = hotbar::icon_mesh();
     let mut geometry = app::mesh(&world, &textures);
     let mut player = Player::spawn(&world);
@@ -407,7 +433,7 @@ pub async fn play_with_view(
             draw_cube(
                 pos,
                 Vec3::splat(0.23),
-                Some(&textures[material.tile(0) as usize]),
+                Some(textures.face(material, [0, 0, 1], Axis::Y).1),
                 color,
             );
         }

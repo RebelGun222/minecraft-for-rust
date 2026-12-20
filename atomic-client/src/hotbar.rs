@@ -1,4 +1,7 @@
-use crate::Material;
+use crate::{
+    Axis, Material,
+    render_assets::{GpuArt, face_tint},
+};
 #[cfg(test)]
 use crate::{Cell, World};
 use macroquad::prelude::*;
@@ -84,7 +87,7 @@ impl BarLayout {
         selected: usize,
         cursor: Option<Vec2>,
         tooltip_alpha: f32,
-        textures: &[Texture2D],
+        textures: &GpuArt,
         icon: &mut Mesh,
     ) {
         self.draw_contents(
@@ -220,7 +223,7 @@ pub(crate) fn icon_mesh() -> Mesh {
 
 pub(crate) fn draw_icon(
     mesh: &mut Mesh,
-    textures: &[Texture2D],
+    textures: &GpuArt,
     kind: Material,
     center: Vec2,
     side: f32,
@@ -236,12 +239,14 @@ pub(crate) fn draw_icon(
     ];
     let uv = [vec2(0., 0.), vec2(1., 0.), vec2(1., 1.), vec2(0., 1.)];
     for (corners, normal, light) in [
-        ([5, 6, 3, 4], 0, 0.86),
-        ([6, 1, 2, 3], 0, 0.67),
-        ([0, 1, 6, 5], 1, 1.),
+        ([5, 6, 3, 4], [-1, 0, 0], 0.86),
+        ([6, 1, 2, 3], [0, 0, 1], 0.67),
+        ([0, 1, 6, 5], [0, 1, 0], 1.),
     ] {
-        mesh.texture = Some(textures[kind.tile(normal) as usize].clone());
-        let color = Color::new(light, light, light, 1.);
+        let (_, tex, source) = textures.face(kind, normal, Axis::Y);
+        mesh.texture = Some(tex.clone());
+        let [r, g, b] = face_tint(kind, source);
+        let color = Color::new(r * light, g * light, b * light, 1.);
         for ((vertex, i), uv) in mesh.vertices.iter_mut().zip(corners).zip(uv) {
             *vertex = Vertex::new2((center + rim[i] * side).extend(0.), uv, color);
         }

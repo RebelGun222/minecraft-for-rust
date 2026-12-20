@@ -1,7 +1,8 @@
 use crate::{
-    Tile, World, hit,
+    World, hit,
     hotbar::{self, BarLayout},
     read_texture,
+    render_assets::{ArtInput, GpuArt, face_tint},
 };
 use macroquad::prelude::*;
 use std::path::PathBuf;
@@ -15,14 +16,14 @@ pub fn config() -> Conf {
     }
 }
 
-pub(crate) fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
+pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
     let mut result = Vec::new();
     let new_mesh = |tex: &Texture2D| Mesh {
         vertices: Vec::new(),
         indices: Vec::new(),
         texture: Some(tex.clone()),
     };
-    let mut buckets: Vec<_> = textures.iter().map(&new_mesh).collect();
+    let mut buckets: Vec<_> = textures.surfaces().map(&new_mesh).collect();
     let faces = [
         (
             [1, 0, 0],
@@ -58,18 +59,18 @@ pub(crate) fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
     for [x, y, z] in world.cells() {
         let kind = world.material([x, y, z]).expect("mesh cell is occupied");
         let axis = world.wood_axis([x, y, z]).unwrap_or_default();
-        let [red, green, blue] = kind.tint();
         let along = axis.component();
         for (dir, corners, light) in faces {
             if world.solid([x + dir[0], y + dir[1], z + dir[2]]) {
                 continue;
             }
-            let index = kind.face_tile(dir, axis) as usize;
+            let (index, texture, source) = textures.face(kind, dir, axis);
+            let [red, green, blue] = face_tint(kind, source);
             let turn_bark =
                 axis != crate::Axis::Y && dir[along] == 0 && corners[0][along] != corners[1][along];
             let m = &mut buckets[index];
             if m.vertices.len() >= 800 {
-                result.push(std::mem::replace(m, new_mesh(&textures[index])));
+                result.push(std::mem::replace(m, new_mesh(texture)));
             }
             let base = m.vertices.len() as u16;
             for (p, uv) in corners
@@ -141,6 +142,16 @@ pub async fn play_with_view(
     return_to_client: bool,
     view: crate::ClientView,
 ) {
+    play_with_art(path, texture, return_to_client, view, ArtInput::default()).await
+}
+
+pub async fn play_with_art(
+    path: PathBuf,
+    texture: Option<PathBuf>,
+    return_to_client: bool,
+    view: crate::ClientView,
+    art: ArtInput,
+) {
     let mut world = match World::open(&path) {
         Ok(world) => world,
         Err(e) => {
@@ -148,22 +159,15 @@ pub async fn play_with_view(
             return;
         }
     };
-    let mut textures: Vec<_> = Tile::ALL
-        .iter()
-        .map(|tile| {
-            let pixels = image::load_from_memory_with_format(tile.png(), image::ImageFormat::Png)
-                .expect("verified embedded Atomic texture")
-                .into_rgba8();
-            upload(&pixels)
-        })
-        .collect();
     let mut status = String::new();
-    if let Some(texture) = texture {
-        match read_texture(&texture) {
-            Ok(pixels) => textures[Tile::GrassTop as usize] = upload(&pixels),
-            Err(_) => status = "ground.png could not be loaded; using bundled texture".into(),
+    let legacy = texture.and_then(|path| match read_texture(&path) {
+        Ok(pixels) => Some(pixels),
+        Err(_) => {
+            status = "ground.png could not be loaded; using bundled texture".into();
+            None
         }
-    }
+    });
+    let textures = GpuArt::new(&art, legacy.as_ref());
     let mut selected = 0;
     let mut last_selection = None;
     let mut icon = hotbar::icon_mesh();

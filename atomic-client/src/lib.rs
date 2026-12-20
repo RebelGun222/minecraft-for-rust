@@ -57,6 +57,8 @@ pub use client_nav::{ClientView, ReturnChoice};
 mod hotbar;
 mod materials;
 mod movement;
+pub mod render_assets;
+pub mod resource_packs;
 pub mod rules;
 mod survival;
 pub use materials::{Material, Tile};

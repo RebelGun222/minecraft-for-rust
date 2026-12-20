@@ -213,3 +213,30 @@ fn rapid_text_input_applies_native_queue_in_event_order() {
     store::append_name_batch(&mut ru, "Моя база".chars().rev());
     assert_eq!(ru, "Моя база");
 }
+
+#[path = "../src/client_menu/pack_panel.rs"]
+mod pack_panel;
+
+#[test]
+fn resource_pack_menu_exposes_the_real_auto_scan_directory_and_a_live_open_action() {
+    use rebel_launcher::standalone::GamePaths;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = GamePaths::from_data_dir(tmp.path()).unwrap();
+    paths.prepare().unwrap();
+    let dir = paths.root.join("resourcepacks");
+    let menu = pack_panel::PackPanel::load(dir.clone());
+    assert!(dir.is_dir());
+    assert_eq!(menu.pack.loaded(), 0);
+    let ru = menu.lines(Lang::Ru);
+    let en = menu.lines(Lang::En);
+    assert!(ru[0].contains("Не найден"));
+    assert!(en[0].to_ascii_lowercase().contains("not found"));
+    assert_eq!(ru[2], dir.to_string_lossy());
+    assert_eq!(ru[2], en[2]);
+    let page = options_page(Page::Packs, &Options::default());
+    assert!(
+        page.iter()
+            .any(|r| r.enabled && r.label.en == "Open Pack Folder")
+    );
+    assert!(page.iter().any(|r| r.action == Some(Action::Back)));
+}
