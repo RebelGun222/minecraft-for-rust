@@ -1,0 +1,38 @@
+name: Atomic standalone client preview
+on:
+  push:
+    branches: ['atomic/standalone-client']
+    paths:
+      - 'atomic-client/**'
+      - '.github/workflows/atomic-standalone-client.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test and build standalone Rust client
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path atomic-client/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Client tests failed' }
+          cargo build --release --locked --manifest-path atomic-client/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Client build failed' }
+          $exe = Resolve-Path 'atomic-client/target/release/atomic-client.exe'
+          $b = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($b, 0x3c)
+          if ([BitConverter]::ToUInt16($b,0) -ne 0x5a4d -or [BitConverter]::ToUInt32($b,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($b,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt16($b,$pe+24+68) -ne 2) { throw 'Not a Windows x64 GUI executable' }
+          Get-FileHash $exe -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-standalone-client-Windows-x64
+          path: atomic-client/target/release/atomic-client.exe
+          if-no-files-found: error
+          retention-days: 14
