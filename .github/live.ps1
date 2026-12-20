@@ -266,7 +266,7 @@ function Test-NewMenu($Game,$Launcher) {
     Wait-UpdateLog "$root/start.log" 'Atomic client camera FOV: 50'
     Wait-UpdateLog "$root/start.log" 'Atomic client world: Survival'
     $meta=Get-Content -Raw (Join-Path $namedRoot 'meta.json')|ConvertFrom-Json
-    if ($meta.name -ne 'Menu Sample' -or $meta.mode -ne 'survival') {throw 'Name/mode was not applied to the separate created world'}
+    if ($meta.name -ne 'Menu Sample' -or $meta.mode -ne 'survival') {throw ("Name/mode was not applied to the separate created world: found name '{0}', mode '{1}'" -f $meta.name,$meta.mode)}
     $namedPath=Join-Path $namedRoot 'world.json'
     $stamp=(Save-And-Read $mw $namedPath)
     if (!$stamp.world -or $stamp.slots.Count -ne 9) {throw 'Named survival world not playable'}

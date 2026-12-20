@@ -200,3 +200,16 @@ fn supported_pages_keep_buttons_inside_the_logical_canvas_and_off_the_footer() {
         }
     }
 }
+
+#[test]
+fn rapid_text_input_applies_native_queue_in_event_order() {
+    // Macroquad pushes the native WM_CHAR event at the queue tail, then returns
+    // pop() (last event first). Multiple events can arrive before one frame.
+    let mut name = String::new();
+    store::append_name_batch(&mut name, "Menu ".chars().rev());
+    store::append_name_batch(&mut name, "Sample\r".chars().rev());
+    assert_eq!(name, "Menu Sample");
+    let mut ru = String::new();
+    store::append_name_batch(&mut ru, "Моя база".chars().rev());
+    assert_eq!(ru, "Моя база");
+}

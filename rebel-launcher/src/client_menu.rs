@@ -252,25 +252,20 @@ pub(super) async fn run() {
         let page = nav.page();
         let l = prefs.lang;
         let editing_now = editing.is_some();
-        let mut consumed_escape = false;
-        if editing_now {
-            if is_key_pressed(KeyCode::Escape) {
-                name = editing.take().unwrap();
-                consumed_escape = true;
-            } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Tab) {
+        let consumed_escape = editing_now && is_key_pressed(KeyCode::Escape);
+        if consumed_escape {
+            name = editing.take().unwrap();
+        }
+        let chars = std::iter::from_fn(get_char_pressed);
+        if editing.is_some() {
+            store::append_name_batch(&mut name, chars);
+            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Tab) {
                 editing = None;
             } else if is_key_pressed(KeyCode::Backspace) {
                 name.pop();
             }
-        }
-        while let Some(c) = get_char_pressed() {
-            if editing.is_some() && name.chars().count() < 34 && !c.is_control() {
-                let mut candidate = name.clone();
-                candidate.push(c);
-                if store::valid_name(&candidate) || c == ' ' && !name.is_empty() {
-                    name = candidate;
-                }
-            }
+        } else {
+            chars.for_each(drop);
         }
         let layout = Layout::new(screen_width(), screen_height(), prefs.scale);
         let rows = match page {

@@ -218,3 +218,17 @@ pub fn list_worlds(worlds: &Path) -> io::Result<Vec<NamedWorld>> {
     found.sort_by(|a, b| b.path.cmp(&a.path));
     Ok(found)
 }
+
+pub fn append_name_batch(name: &mut String, popped: impl Iterator<Item = char>) {
+    let frame: Vec<_> = popped.collect();
+    for c in frame.into_iter().rev() {
+        if name.chars().count() >= 34 || c.is_control() {
+            continue;
+        }
+        let mut candidate = name.clone();
+        candidate.push(c);
+        if valid_name(&candidate) || c == ' ' && !name.is_empty() {
+            *name = candidate;
+        }
+    }
+}
