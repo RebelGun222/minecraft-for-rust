@@ -227,7 +227,7 @@ function Test-NewMenu($Game,$Launcher) {
     Start-Sleep -Milliseconds 500
     Save-ClientScreenshot $mw 'Atomic-809-options-en'
     Send-Key $mw 9 0x0f # Tab takes first enabled control, Video
-    Send-Key $mw 39 0x4d # Right moves to Sound
+    Send-Key $mw 39 0x14d # Extended Right arrow, not numpad 6
     Send-Key $mw 13 0x1c # Enter opens Sound
     Wait-UpdateLog "$root/start.log" 'Atomic client menu screen: Sounds'
     Send-Key $mw 27 0x01
