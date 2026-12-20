@@ -1,7 +1,7 @@
 use image::{ImageFormat, RgbaImage, io::Reader};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, BufReader, Write},
     path::Path,
@@ -15,20 +15,31 @@ pub fn allowed([x, y, z]: Cell) -> bool {
     (-16..16).contains(&x) && (-8..32).contains(&y) && (-16..16).contains(&z)
 }
 
+mod materials;
+mod movement;
+pub use materials::{Material, Tile};
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct World {
+struct WorldDoc {
     version: u8,
     blocks: BTreeSet<Cell>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    materials: Vec<(Cell, Material)>,
+}
+
+pub struct World {
+    blocks: BTreeSet<Cell>,
+    materials: BTreeMap<Cell, Material>,
 }
 
 impl World {
     pub fn starter() -> Self {
         Self {
-            version: 1,
             blocks: (-16..16)
                 .flat_map(|x| (-16..16).map(move |z| [x, 0, z]))
                 .collect(),
+            materials: BTreeMap::new(),
         }
     }
 
@@ -41,11 +52,23 @@ impl World {
         if file.metadata()?.len() > 2 * 1024 * 1024 {
             return Err("Invalid save size".into());
         }
-        let world: Self = serde_json::from_reader(BufReader::new(file))?;
-        if world.version != 1 || world.blocks.iter().any(|&cell| !allowed(cell)) {
+        let doc: WorldDoc = serde_json::from_reader(BufReader::new(file))?;
+        if !matches!(doc.version, 1 | 2)
+            || (doc.version == 1 && !doc.materials.is_empty())
+            || doc.blocks.iter().any(|&cell| !allowed(cell))
+        {
             return Err("Unsupported save version or coordinates".into());
         }
-        Ok(world)
+        let mut materials = BTreeMap::new();
+        for (cell, kind) in doc.materials {
+            if !doc.blocks.contains(&cell) || materials.insert(cell, kind).is_some() {
+                return Err("Invalid material in world save".into());
+            }
+        }
+        Ok(Self {
+            blocks: doc.blocks,
+            materials,
+        })
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
@@ -55,7 +78,16 @@ impl World {
             .unwrap_or(Path::new("."));
         fs::create_dir_all(folder)?;
         let mut file = tempfile::NamedTempFile::new_in(folder)?;
-        serde_json::to_writer(&mut file, self)?;
+        let doc = WorldDoc {
+            version: if self.materials.is_empty() { 1 } else { 2 },
+            blocks: self.blocks.clone(),
+            materials: self
+                .materials
+                .iter()
+                .map(|(&cell, &kind)| (cell, kind))
+                .collect(),
+        };
+        serde_json::to_writer(&mut file, &doc)?;
         file.flush()?;
         file.as_file().sync_all()?;
         file.persist(path)?;
@@ -67,12 +99,30 @@ impl World {
     }
 
     pub fn set(&mut self, cell: Cell, solid: bool) -> bool {
-        allowed(cell)
-            && if solid {
-                self.blocks.insert(cell)
-            } else {
-                self.blocks.remove(&cell)
-            }
+        if solid {
+            return self.place(cell, Material::Grass);
+        }
+        self.materials.remove(&cell);
+        self.blocks.remove(&cell)
+    }
+
+    pub fn material(&self, cell: Cell) -> Option<Material> {
+        self.solid(cell).then(|| {
+            self.materials
+                .get(&cell)
+                .copied()
+                .unwrap_or(Material::Grass)
+        })
+    }
+
+    pub fn place(&mut self, cell: Cell, kind: Material) -> bool {
+        if !allowed(cell) || !self.blocks.insert(cell) {
+            return false;
+        }
+        if kind != Material::Grass {
+            self.materials.insert(cell, kind);
+        }
+        true
     }
 
     pub fn cells(&self) -> impl Iterator<Item = Cell> + '_ {
@@ -131,3 +181,5 @@ pub fn read_texture(path: &Path) -> Result<RgbaImage, Failure> {
     decoder.limits(limits);
     Ok(decoder.decode()?.into_rgba8())
 }
+
+pub mod app;

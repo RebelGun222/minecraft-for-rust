@@ -2,13 +2,10 @@
 
 #[cfg(any(windows, test))]
 mod self_update;
-#[cfg(any(windows,test))]
-mod game_install;
 mod profile;
-mod minecraft_layout;
 use macroquad::prelude::*;
-use rebel_launcher::{parse_feed, Release, RELEASE_FEED};
-use std::{io::Read, path::PathBuf, sync::mpsc, time::Duration};
+use rebel_launcher::standalone::{game_command, game_requested, GamePaths};
+use std::{ffi::OsStr, process::Child};
 
 const BG: Color = Color::from_hex(0x141318);
 const RAIL: Color = Color::from_hex(0x18161e);
@@ -104,7 +101,7 @@ fn icon_pixels<const N: usize>(size:usize)->[u8;N] {
 }
 fn config() -> Conf {
     Conf {
-        window_title: "Atomic".into(),
+        window_title: concat!("Atomic ",env!("CARGO_PKG_VERSION")," #",env!("ATOMIC_RELEASE_BUILD")).into(),
         window_width: WIDTH as i32,
         window_height: HEIGHT as i32,
         window_resizable: false,
@@ -139,7 +136,7 @@ fn nav(f:&Fonts,page:&mut Page){
     }
 }
 fn section_title(f:&Fonts,title:&str){
-    text(&f.ui,"БИБЛИОТЕКА  /  MINECRAFT",X,85.,13,MUTED);
+    text(&f.ui,"БИБЛИОТЕКА  /  ATOMIC",X,85.,13,MUTED);
     text(&f.title,title,X,136.,34,FG);
 }
 fn stripe(x:f32,y:f32,w:f32,h:f32,c:Color){
@@ -169,43 +166,58 @@ fn open_item(target:impl AsRef<std::ffi::OsStr>)->std::io::Result<()> {
     let mut command=std::process::Command::new("xdg-open");
     command.arg(target).spawn().map(|_|())
 }
-fn release_check()->Result<Option<Release>,String>{
-    let agent=ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
-    let response=agent.get(RELEASE_FEED).set("User-Agent","Atomic-Launcher/0.7")
-        .set("Accept","application/vnd.github+json").call().map_err(|e| match e {
-            ureq::Error::Status(403 | 429, _) => "GitHub отклонил запрос. Попробуйте позже.".to_owned(),
-            ureq::Error::Status(code, _) => format!("GitHub вернул HTTP {code}."),
-            ureq::Error::Transport(_) => "Нет связи с GitHub. Проверьте сеть.".to_owned(),
-        })?;
-    let mut raw=Vec::new();
-    response.into_reader().take(512*1024+1).read_to_end(&mut raw).map_err(|e|e.to_string())?;
-    parse_feed(&raw,0).map_err(|e|format!("Некорректный ответ GitHub: {e:?}"))
+fn start_game(child: &mut Option<Child>, status: &mut String) {
+    if child.is_some() {
+        return;
+    }
+    let started = (|| {
+        GamePaths::discover()?.prepare()?;
+        game_command(&std::env::current_exe()?).spawn()
+    })();
+    match started {
+        Ok(process) => {
+            *child = Some(process);
+            *status = "Открывается окно Atomic Client…".into();
+        }
+        Err(e) => *status = format!("Не удалось запустить игру: {e}"),
+    }
 }
-type Check = mpsc::Receiver<Result<Option<(Release,Option<PathBuf>)>,String>>;
-type Install = mpsc::Receiver<Result<PathBuf,String>>;
-#[derive(Clone,Copy)]
-enum Intent{Check,Download}
 
-fn launch_probe(pending:&mut Option<(Intent,Check)>, intent:Intent, status:&mut String){
-    if pending.is_some(){return;}
-    let (tx,rx)=mpsc::channel();*pending=Some((intent,rx));*status="Проверяем релизы GitHub…".into();
-    std::thread::spawn(move||{
-        let found=release_check().map(|release|release.map(|r|{
-            #[cfg(windows)]
-            let installed=game_install::locate_existing(&r);
-            #[cfg(not(windows))]
-            let installed=None;
-            (r,installed)
-        }));
-        let _=tx.send(found);
-    });
+fn open_folder(resources: bool, status: &mut String) {
+    let result = (|| {
+        let paths = GamePaths::discover()?;
+        paths.prepare()?;
+        open_item(if resources { paths.resources } else { paths.root })
+    })();
+    *status = match result {
+        Ok(()) => "Папка открыта".into(),
+        Err(e) => format!("Не удалось открыть папку: {e}"),
+    };
 }
-fn main(){
+
+fn main() {
+    if game_requested(std::env::args_os().skip(1).collect::<Vec<_>>().iter().map(OsStr::new)) {
+        macroquad::Window::from_config(atomic_client::app::config(), async {
+            let ready = (|| {
+                let paths = GamePaths::discover()?;
+                paths.prepare()?;
+                let lock = paths.lock_world()?;
+                let texture = paths.texture()?;
+                Ok::<_, std::io::Error>((paths, lock, texture))
+            })();
+            match ready {
+                Ok((paths, _lock, texture)) => atomic_client::app::play(paths.world, texture).await,
+                Err(e) => atomic_client::app::error_screen(&format!("Local game: {e}")).await,
+            }
+        });
+        return;
+    }
     #[cfg(windows)]
-    if self_update::boot(){return}
-    macroquad::Window::from_config(config(),run());
+    if self_update::boot() { return; }
+    macroquad::Window::from_config(config(), run());
 }
-async fn run(){
+
+async fn run() {
     let f=Fonts::load();
     let mut page=Page::Home;
     let mut profile=profile::Profile::load();
@@ -213,63 +225,25 @@ async fn run(){
     let mut focused=false;
     let mut skin=profile.preview().as_ref().map(tex);
     let mut profile_status=String::from("Настройки локального профиля");
-    let mut status=String::from("Игровой клиент не подключён");
-    let mut pending:Option<(Intent,Check)>=None;
-    let mut install:Option<Install>=None;
-    let mut installed:Option<PathBuf>=None;
-    let mut game_is_preview=false;
-    let mut layout=minecraft_layout::probe_default();
-    launch_probe(&mut pending,Intent::Check,&mut status);
+    let mut status=String::from("Можно играть без скачивания");
+    let mut game: Option<Child> = None;
     #[cfg(windows)]
     let mut updater=self_update::Menu::new();
     #[cfg(windows)]
     let mut mark_first=true;
     let mut license_scroll=0usize;
-    let licenses:Vec<_>=INTER_OFL.lines().chain(std::iter::once("")).chain(MONO_OFL.lines()).collect();
+    let licenses:Vec<_>=INTER_OFL.lines().chain(std::iter::once("")).chain(MONO_OFL.lines()).chain(include_str!("../../THIRD-PARTY.txt").lines()).chain(include_str!("../../LICENSE").lines()).collect();
     loop {
         #[cfg(windows)]
-        if let Some(m)=&mut updater {m.poll();if m.apply(){return;}}
-        if let Some((intent,rx))=&pending{
-            let intent=*intent;
-            match rx.try_recv(){
-                Ok(result)=>{
-                    pending=None;
-                    match result {
-                        Ok(None)=>{game_is_preview=false;status="Совместимый релиз игры пока не опубликован.".into();},
-                        Err(e)=>status=e,
-                        Ok(Some((release,existing)))=>{
-                          game_is_preview=release.preview;
-                          if let Some(path)=existing{
-                            installed=Some(path);
-                            status=format!("Установлена сборка 26.3 №{}.",release.build);
-                            continue;
-                          }
-                          match intent {
-                            Intent::Check=>status=format!("Доступна {} сборка 26.3 №{}.",if release.preview{"тестовая"}else{"стабильная"},release.build),
-                            Intent::Download=>{
-                                #[cfg(windows)]
-                                {
-                                    status=format!("Скачиваем и проверяем сборку №{}…",release.build);
-                                    let (tx,rx)=mpsc::channel();install=Some(rx);
-                                    std::thread::spawn(move||{let _=tx.send(game_install::download(release).map_err(|e|e.to_string()));});
-                                }
-                                #[cfg(not(windows))]
-                                {status="Загрузка игры доступна в Windows-версии Atomic.".into();}
-                            }
-                          }
-                        }
-                    }
+        if let Some(m)=&mut updater {m.poll();if game.is_none() && m.apply(){return;}}
+        if let Some(child) = &mut game {
+            match child.try_wait() {
+                Ok(Some(exit)) => {
+                    game = None;
+                    status = if exit.success() { "Игра закрыта".into() } else { format!("Клиент завершился с ошибкой: {exit}") };
                 }
-                Err(mpsc::TryRecvError::Empty)=>{}
-                Err(mpsc::TryRecvError::Disconnected)=>{pending=None;status="Проверка релиза прервана.".into();}
-            }
-        }
-        if let Some(rx)=&install{
-            match rx.try_recv(){
-                Ok(Ok(path))=>{install=None;installed=Some(path);status="Пакет проверен и установлен. Запуск пока не подключён.".into();}
-                Ok(Err(e))=>{install=None;status=e;}
-                Err(mpsc::TryRecvError::Disconnected)=>{install=None;status="Загрузка прервана.".into();}
-                Err(mpsc::TryRecvError::Empty)=>{}
+                Ok(None) => {}
+                Err(e) => status = format!("Не удалось проверить состояние игры: {e}"),
             }
         }
         if page==Page::Profile&&focused {
@@ -287,11 +261,10 @@ async fn run(){
         core_mark(12.,7.,0.27,0.);
         tracked(&f.title,"ATOMIC",58.,33.,17,FG,5.);
         text(&f.ui,"/  CORE",185.,32.,13,MUTED);
-        text(&f.mono,"ATOMIC  /  v0.7.0",14.,710.,12,MUTED);
+        text(&f.mono,concat!("ATOMIC  /  v", env!("CARGO_PKG_VERSION"),"  #",env!("ATOMIC_RELEASE_BUILD")),14.,710.,12,MUTED);
         text(&f.mono,"WINDOWS  x64",939.,710.,12,MUTED);
-        let available=pending.is_none()&&install.is_none();
-        let download_label=if game_is_preview{"Скачать тестовый ZIP"}else{"Скачать игру"};
-        let mut action=None;
+        let available = game.is_none();
+        let launch_label = if available { "Играть" } else { "Игра открыта" };
         match page {
             Page::Home=>{
                 section_title(&f,"Главная");
@@ -299,25 +272,24 @@ async fn run(){
                 area(Rect::new(X,184.,W,186.),Color::from_hex(0x231e2f));
                 for i in 0..8{let xx=(X+W)-280.+i as f32*32.;stripe(xx,184.,12.,186.,Color::from_hex(0x2a2338));}
                 core_mark(X+W-190.,195.,160./140.,0.);
-                text(&f.mono,"HORIZON 26.3",X+22.,222.,13,A);
-                text(&f.title,"MINECRAFT",X+22.,272.,37,FG);
+                text(&f.mono,"СОБСТВЕННЫЙ RUST-КЛИЕНТ",X+22.,222.,13,A);
+                text(&f.title,"ATOMIC CLIENT",X+22.,272.,37,FG);
                 text(&f.ui,&profile.nick,X+22.,301.,17,MUTED);
                 let play=Rect::new(X+22.,315.,145.,42.);
-                area(play,PANEL);border(play);text(&f.ui,"Играть",play.x+14.,play.y+27.,15,MUTED);
-                if cmd(&f,download_label,Rect::new(X+178.,315.,190.,42.),installed.is_none(),available&&installed.is_none()){action=Some(Intent::Download);}
-                let why=if installed.is_none(){"Сначала скачай клиент 26.3"}else if !layout.found(){"Нужна установленная копия Minecraft 26.3"}else{"Не подключён официальный вход Microsoft"};
-                text(&f.ui,why,X+384.,342.,14,MUTED);
+                if cmd(&f,launch_label,play,true,available) || (available && is_key_pressed(KeyCode::Enter)) {
+                    start_game(&mut game, &mut status);
+                }
+                text(&f.ui,"Одиночный мир · без скачивания",X+178.,342.,14,MUTED);
                 let mid=X+W/2.;
-                for (i,(key,value)) in [("Игровой профиль","Основной".to_owned()),("Режим запуска","Клиент не подключён".into()),
-                    ("Память (настройка)",format!("{} MB",profile.ram)),("Исполняемый файл",if installed.is_some(){"Пакет установлен".into()}else{"Не установлен".into()})].into_iter().enumerate() {
+                for (i,(key,value)) in [("Игровой профиль","Основной".to_owned()),("Режим запуска","Одиночная игра".into()),
+                    ("Память (настройка)",format!("{} MB",profile.ram)),("Исполняемый файл","Встроен в Atomic.exe".into())].into_iter().enumerate() {
                     let x=if i%2==0{X}else{mid+6.};let y=388.+(i/2)as f32*72.;
                     area(Rect::new(x,y,W/2.-6.,60.),PANEL);draw_line(x,y,x+W/2.-6.,y,1.,LINE);
                     text(&f.ui,key,x+12.,y+20.,13,MUTED);text(&f.ui,&value,x+12.,y+45.,17,FG);
                 }
                 text(&f.ui,&status,X,553.,15,MUTED);
-                if cmd(&f,"Проверить готовность",Rect::new(X,565.,190.,40.),false,true){
-                    layout=minecraft_layout::probe_default();
-                    action=Some(Intent::Check);
+                if cmd(&f,"Открыть папку игры",Rect::new(X,565.,190.,40.),false,true) {
+                    open_folder(false, &mut status);
                 }
                 if cmd(&f,"Открыть загрузки",Rect::new(X+W-200.,565.,200.,40.),false,true){page=Page::Downloads;}
             }
@@ -327,25 +299,24 @@ async fn run(){
                 core_mark(X+12.,185.,85./140.,0.);
                 text(&f.ui,"Основной профиль",X+110.,218.,18,FG);
                 text(&f.ui,&status,X+110.,250.,15,MUTED);
-                if cmd(&f,download_label,Rect::new(X,310.,200.,42.),true,available&&installed.is_none()){action=Some(Intent::Download);}
+                if cmd(&f,launch_label,Rect::new(X,310.,200.,42.),true,available){start_game(&mut game,&mut status);}
             }
             Page::Downloads=>{
                 section_title(&f,"Загрузки");
                 area(Rect::new(X,175.,W,154.),PANEL);
-                text(&f.title,"Minecraft 26.3",X+16.,211.,19,FG);
-                text(&f.ui,&status,X+16.,245.,15,MUTED);
-                if cmd(&f,download_label,Rect::new(X+16.,269.,170.,40.),true,available&&installed.is_none()){action=Some(Intent::Download);}
-                if cmd(&f,"Проверить релизы",Rect::new(X+198.,269.,180.,40.),false,available){action=Some(Intent::Check);}
-                if let Some(path)=&installed{
-                    if cmd(&f,"Открыть папку",Rect::new(X+390.,269.,160.,40.),false,true)&&open_item(path).is_err(){status="Не удалось открыть папку.".into();}
+                text(&f.title,"Atomic Client",X+16.,211.,19,FG);
+                text(&f.ui,"Клиент уже встроен. Для первого запуска сеть не нужна.",X+16.,245.,15,MUTED);
+                if cmd(&f,"Открыть ресурсы",Rect::new(X+16.,269.,190.,40.),false,true) {
+                    open_folder(true, &mut status);
                 }
+                text(&f.ui,&status,X+225.,294.,14,MUTED);
                 area(Rect::new(X,356.,W,140.),PANEL);
                 text(&f.title,"Обновления Atomic",X+16.,392.,19,FG);
                 #[cfg(windows)]
                 if let Some(m)=&mut updater{
-                    text(&f.ui,&m.status,X+16.,425.,15,MUTED);
+                    text(&f.ui,if !available && m.ready() {"Обновление готово. Закройте игру для перезапуска."}else{&m.status},X+16.,425.,15,MUTED);
                     if cmd(&f,"Проверить Atomic",Rect::new(X+16.,440.,175.,40.),false,true){m.check();}
-                }
+                } else {text(&f.ui,"Для обновлений сохраните файл как Atomic.exe и запустите снова.",X+16.,425.,15,MUTED);}
                 #[cfg(not(windows))]
                 text(&f.ui,"Самообновление доступно в Windows-версии.",X+16.,425.,15,MUTED);
             }
@@ -364,11 +335,10 @@ async fn run(){
                 }
                 text(&f.ui,"Сохраняется в профиле, но не меняет память нативного клиента.",X,380.,14,MUTED);
                 text(&f.ui,&status,X,415.,14,MUTED);
-                text(&f.ui,"Ресурсы Minecraft 26.3",X,463.,18,FG);
-                text(&f.ui,layout.label(),X,493.,14,MUTED);
-                if let Some(path)=layout.root.as_ref(){
-                    let display:String=path.display().to_string().chars().take(95).collect();
-                    text(&f.ui,&display,X,518.,14,MUTED);
+                text(&f.ui,"Ресурсы Atomic Client",X,463.,18,FG);
+                text(&f.ui,"Необязательно: добавь разрешённую текстуру ground.png в папку ресурсов.",X,493.,14,MUTED);
+                if cmd(&f,"Открыть ресурсы",Rect::new(X+170.,546.,180.,38.),false,true) {
+                    open_folder(true, &mut status);
                 }
                 if cmd(&f,"Лицензии",Rect::new(X,546.,160.,38.),false,true){page=Page::Licenses;}
             }
@@ -387,7 +357,7 @@ async fn run(){
                 if cmd(&f,"Сохранить ник",Rect::new(xx,270.,200.,42.),true,true){
                     profile_status=match profile.set_nick(&nick){Ok(())=>"Профиль сохранён".into(),Err(e)=>e.to_string()};
                 }
-                text(&f.ui,"Скин Minecraft",xx,350.,17,FG);
+                text(&f.ui,"Скин профиля",xx,350.,17,FG);
                 if cmd(&f,"Выбрать PNG",Rect::new(xx,365.,220.,42.),false,true){
                     if let Some(path)=profile::pick_png(){
                         profile_status=match profile.set_skin(&path){Ok(img)=>{skin=Some(tex(&img));"Скин сохранён".into()},Err(e)=>e.to_string()};
@@ -407,7 +377,6 @@ async fn run(){
             }
         }
         nav(&f,&mut page);
-        if let Some(a)=action {launch_probe(&mut pending,a,&mut status);}
         next_frame().await;
         #[cfg(windows)]
         if mark_first {self_update::mark_ready();mark_first=false;}

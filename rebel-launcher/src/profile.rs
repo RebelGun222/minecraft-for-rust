@@ -109,6 +109,16 @@ mod tests {
             assert_eq!(png_skin(&b.into_inner()).is_ok(),valid);
         }
     }
+    #[test]fn ram_changes_keep_profile_and_reject_invalid_steps(){
+        let temp=tempfile::tempdir().unwrap();
+        let mut p=Profile{nick:"Player".into(),ram:5632,doc:json!({"Nickname":"Player"}).as_object().unwrap().clone(),root:Some(temp.path().to_owned())};
+        for ram in [1024,1536,12288] {
+            p.set_ram(ram).unwrap();
+            for invalid in [512,1234,12800] {assert!(p.set_ram(invalid).is_err());}
+            let doc:Value=serde_json::from_slice(&fs::read(temp.path().join("settings.json")).unwrap()).unwrap();
+            assert_eq!(doc["RAM"],ram);assert_eq!(doc["Nickname"],"Player");assert_eq!(p.ram,ram);
+        }
+    }
     #[test]fn preserves_legacy_settings_keys_when_editing_nickname(){
         let temp=tempfile::tempdir().unwrap();
         let mut p=Profile{nick:"Player".into(),ram:5632,doc:json!({"Path":"external-reference","RAM":5632}).as_object().unwrap().clone(),root:Some(temp.path().to_owned())};
