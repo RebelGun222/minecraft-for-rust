@@ -209,6 +209,15 @@ try {
         Wait-UpdateLog "$root/start.log" 'Atomic update: manual check started'
         Wait-UpdateLog "$root/start.log" 'Atomic update: up-to-date' 2
         if ($launcher.HasExited -or $game.HasExited) { throw 'Checking an up-to-date build closed a window' }
+        Write-Host 'The Home update button started a second check and confirmed the current build.'
+
+        # End the first game and release its OS cursor grab before the offline
+        # candidate opens. The two GUI smoke scenarios must not compete for focus.
+        Send-Key $window 27 0x01
+        Post-Input $window 0x10 0 0
+        if (!$game.WaitForExit(8000)) { throw 'Game did not close before offline test' }
+        Post-Input $launcher.MainWindowHandle 0x10 0 0
+        if (!$launcher.WaitForExit(8000)) { throw 'Launcher did not close before offline test' }
 
         # A separate candidate process inherits this unreachable loopback proxy only.
         # Nothing changes on the runner or in the real updater configuration.
@@ -229,6 +238,8 @@ try {
         }
         $offline = Wait-AtomicWindow 'Atomic 0.8.5 #805'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
+        # The window title can exist before the first rendered frame.
+        Start-Sleep -Seconds 3
         Send-Click $offline.MainWindowHandle 530 585 -Move
         Wait-UpdateLog "$root/offline.log" 'Atomic update: manual check started'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable' 2
