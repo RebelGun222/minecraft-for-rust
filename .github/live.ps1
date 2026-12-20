@@ -65,10 +65,10 @@ function Send-Click([IntPtr]$Window, [int]$X, [int]$Y, [switch]$Right, [switch]$
 function Save-And-Read([IntPtr]$Window, [string]$Path = $world) {
     # Old timestamp makes "key did nothing" fail even if bytes are unchanged.
     $past = (Get-Date).ToUniversalTime().AddDays(-1)
-    [IO.File]::SetLastWriteTimeUtc($Path, $past)
+    if (Test-Path $Path -PathType Leaf) { [IO.File]::SetLastWriteTimeUtc($Path, $past) }
     Send-Key $Window 116 0x3f
     for ($i = 0; $i -lt 20; $i++) {
-        if ([IO.File]::GetLastWriteTimeUtc($Path) -gt $past.AddSeconds(1)) {
+        if ((Test-Path $Path -PathType Leaf) -and [IO.File]::GetLastWriteTimeUtc($Path) -gt $past.AddSeconds(1)) {
             return (Get-Content -Raw $Path | ConvertFrom-Json)
         }
         Start-Sleep -Milliseconds 250
