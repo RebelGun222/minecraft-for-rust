@@ -238,6 +238,7 @@ async fn run() {
             match child.try_wait() {
                 Ok(Some(exit)) => {
                     game = None;
+                    eprintln!("Atomic launcher: game process ended; Play ready ({exit})");
                     status = if exit.success() { "Игра закрыта".into() } else { format!("Клиент завершился с ошибкой: {exit}") };
                 }
                 Ok(None) => {}

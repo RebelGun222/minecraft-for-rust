@@ -390,12 +390,18 @@ try {
             (Get-FileHash $profile).Hash -ne $profileBefore) {
             throw 'Reopen failed or survival affected creative world/profile'
         }
-        Post-Input $again.MainWindowHandle 0x10 0 0
-        if (!$again.WaitForExit(8000)) { throw 'Reopened survival did not close' }
+        # This reopened world has a free cursor. Navigate from it visibly back to the
+        # client main menu rather than racing launcher re-enable on a fresh Play click.
+        Send-Key $again.MainWindowHandle 27 0x01
+        Send-Key $again.MainWindowHandle 13 0x1c # Save and return
+        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned'
+        if ($again.HasExited -or (Get-FileHash $survivalPath).Hash -ne $survivalHash) {
+            throw 'Saving and returning from reopened survival lost its world or closed the client'
+        }
         Write-Host 'Play in survival: held mining, sideways log placement and unchanged drop, hand recipes, table placement, pickaxe craft, cobblestone drop, one wear and F5/reopen passed; creative file unchanged.'
 
-        # Open the ore scenario the same way a player does: normal Play, in-game settings, then a world.
-        $practice = Start-Client $launcher
+        # Open the ore scenario the same way a player does: in-game settings, then a world.
+        $practice = $again
         $pw = $practice.MainWindowHandle
         Send-Key $pw 79 0x18 # O, in-game settings
         Send-Key $pw 76 0x26 # L, deliberately missing local pack
@@ -488,7 +494,7 @@ try {
         Send-Key $pw 27 0x01 # release
         Send-Key $pw 27 0x01 # return confirmation
         Send-Key $pw 13 0x1c # Save and return to in-game menu
-        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned'
+        Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned' 2
         Select-World $pw 3
         $againMine=Save-And-Read $pw $minePath
         Assert-Count $againMine 'atomic:coal' 1
@@ -498,8 +504,28 @@ try {
             throw 'Practice reopen or existing profile/world preservation failed'
         }
         Write-Host 'Ordinary Play → in-game menu/rules settings → Ore practice: verified all steps to wooden pick, three mined stones, stone pick, rejected iron drop with wood, iron with stone, coal with wood, F5 and reopening.'
+        $readyMarker = 'Atomic launcher: game process ended; Play ready'
+        $readyBefore = [regex]::Matches((Get-Content -Raw "$root/start.log"), [regex]::Escape($readyMarker)).Count
         Post-Input $pw 0x10 0 0
         if (!$practice.WaitForExit(8000)) {throw 'Practice window did not close'}
+        Wait-UpdateLog "$root/start.log" $readyMarker ($readyBefore+1)
+        $launcher.Refresh()
+        $launcherRect = [AtomicInput+Rect]::new()
+        if ($launcher.HasExited -or !$launcher.MainWindowHandle -or
+            ![AtomicInput]::GetClientRect($launcher.MainWindowHandle, [ref]$launcherRect) -or $launcherRect.Right -lt 400) {
+            throw 'Launcher reported Play ready but has no usable window'
+        }
+        Start-Sleep -Milliseconds 500
+        $replay = Start-Client $launcher
+        if ($replay.Id -eq $practice.Id) { throw 'Repeated Play did not create a new client' }
+        Select-World $replay.MainWindowHandle 3
+        $fromReclick = Save-And-Read $replay.MainWindowHandle $minePath
+        Assert-Count $fromReclick 'atomic:raw_iron' 1
+        Assert-Count $fromReclick 'atomic:coal' 1
+        if ((Get-FileHash $minePath).Hash -ne $mineHash) { throw 'Repeated Play reset the selected practice world' }
+        Post-Input $replay.MainWindowHandle 0x10 0 0
+        if (!$replay.WaitForExit(8000)) { throw 'Client opened by repeated Play did not close' }
+        Write-Host 'After the child actually exited and Play was ready, another genuine launcher click opened a fresh menu process and its existing world.'
 
         # Keep the directly callable legacy entries genuinely working: they must open
         # their own worlds, not merely leave static strings in the executable.
