@@ -59,7 +59,12 @@
       "drop": "atomic:wood",
       "needs_pick": false,
       "fallback": false,
-      "recipe": null
+      "recipe": null,
+      "axes": [
+        "x",
+        "y",
+        "z"
+      ]
     },
     {
       "id": "atomic:planks",

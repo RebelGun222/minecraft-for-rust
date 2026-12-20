@@ -14,7 +14,7 @@ $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
 $starterPath = Join-Path $root Atomic.exe
 $store = Join-Path $root '.atomic-standalone-updates'
-$active = if ($VerifyUpdate) { Join-Path $store "806-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
+$active = if ($VerifyUpdate) { Join-Path $store "807-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
@@ -119,11 +119,19 @@ function Get-ItemStack($Doc,[string]$Identifier) {
     $Doc.slots | Where-Object { $_ -and $_.item -eq $Identifier } | Select-Object -First 1
 }
 
+
+function Assert-HorizontalLog($Doc,[string]$Cell) {
+    $axes = @($Doc.wood_axes | Where-Object { ($_[0] -join ',') -eq $Cell -and $_[1] -eq 'z' })
+    if ($Doc.version -ne 3 -or $axes.Count -ne 1) {
+        throw "Expected Z log at ${Cell}: $($Doc | ConvertTo-Json -Depth 6 -Compress)"
+    }
+}
+
 try {
     if ($VerifyUpdate) {
-        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-805/Atomic.exe'
-        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne 'ff632e564ed6d63ec1d4e3fa6a8e438abf3fd643244407242057965cbd362a67') {
-            throw 'The previously published 805 EXE failed verification'
+        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-806/Atomic.exe'
+        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '41262fa5b008a4f0b96c5f50caf4874768fef51ab772cbe1921a1180e6b9e2dc') {
+            throw 'The previously published 806 EXE failed verification'
         }
     } else {
         Copy-Item $env:ATOMIC_TEST_EXE $starterPath
@@ -145,9 +153,9 @@ try {
     }
 
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.6 #806'
+    $launcher = Wait-AtomicWindow 'Atomic 0.8.7 #807'
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
-    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 806) {
+    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 807) {
         throw 'Running update was not selected'
     }
     Start-Sleep 3
@@ -159,7 +167,7 @@ try {
         throw 'Starting the game modified the world or profile'
     }
     if ($VerifyUpdate) {
-        Write-Host 'The exact released 805 EXE downloaded 806, restarted and opened Play. World and profile bytes match.'
+        Write-Host 'The exact released 806 EXE downloaded 807, restarted and opened Play. World and profile bytes match.'
     } else {
         $window = $game.MainWindowHandle
 
@@ -227,6 +235,30 @@ try {
         Send-Key $window 27 0x01
         Post-Input $window 0x10 0 0
         if (!$game.WaitForExit(8000)) { throw 'Creative game did not close before survival test' }
+
+        # Separate scratch fixture for a side click from the standard Play path.
+        Set-Content -Path $world -Value '{"version":2,"blocks":[[0,0,5],[0,1,2]],"materials":[[[0,1,2],"wood"]]}'
+        $preCreativeHash = (Get-FileHash $world).Hash
+        Send-Key $launcher.MainWindowHandle 13 0x1c
+        $oriented = Wait-AtomicWindow 'Atomic Client · prototype'
+        Start-Sleep 2
+        Send-Key $oriented.MainWindowHandle 13 0x1c
+        Send-Key $oriented.MainWindowHandle 52 0x05
+        Send-Click $oriented.MainWindowHandle 0 0 -Right
+        Assert-HorizontalLog (Save-And-Read $oriented.MainWindowHandle) '0,1,3'
+        $creativeBackup = Join-Path (Split-Path $world) 'default.pre-v3.json'
+        if ((Get-FileHash $creativeBackup).Hash -ne $preCreativeHash) { throw 'Creative backup is not byte exact' }
+        Send-Key $oriented.MainWindowHandle 27 0x01
+        Post-Input $oriented.MainWindowHandle 0x10 0 0
+        if (!$oriented.WaitForExit(8000)) { throw 'Oriented Creative game did not close' }
+        Start-Sleep 1
+        Send-Key $launcher.MainWindowHandle 13 0x1c
+        $oriented = Wait-AtomicWindow 'Atomic Client · prototype'
+        Start-Sleep 1
+        Assert-HorizontalLog (Save-And-Read $oriented.MainWindowHandle) '0,1,3'
+        Post-Input $oriented.MainWindowHandle 0x10 0 0
+        if (!$oriented.WaitForExit(8000)) { throw 'Reopened Creative game did not close' }
+        Write-Host 'Creative mode placed a Z log from a face click, saved it, and reopened it. Pre-v3 file bytes match.'
         $oldWorld = (Get-FileHash $world).Hash
         Start-Sleep 1
         Send-Click $launcher.MainWindowHandle 720 337 -Move
@@ -243,10 +275,25 @@ try {
             @($start.world.materials | Where-Object { $_[1] -eq 'wood' }).Count -ne 3) {
             throw 'Short press did not preserve the training logs'
         }
+
+        # Mine the first starter log, then place it against the face of the second.
+        Hold-Mine $sw 3700
+        Start-Sleep 1
+        $single = Save-And-Read $sw $survivalPath
+        if ((Get-ItemStack $single 'atomic:wood').count -ne 1) { throw 'Expected one starter log before placement' }
+        $preSurvivalHash = (Get-FileHash $survivalPath).Hash
+        Send-Key $sw 49 0x02
+        Send-Click $sw 0 0 -Right
+        $horizontal = Save-And-Read $sw $survivalPath
+        Assert-HorizontalLog $horizontal.world '0,1,4'
+        $survivalBackup = Join-Path (Split-Path $survivalPath) 'survival.pre-v3.json'
+        if ((Get-FileHash $survivalBackup).Hash -ne $preSurvivalHash) { throw 'Survival backup lost world or inventory bytes' }
+        if (Get-ItemStack $horizontal 'atomic:wood') { throw 'Placing the log did not consume it' }
+
         Hold-Mine $sw 11300
         Start-Sleep 1
         $logs = Save-And-Read $sw $survivalPath
-        if ((Get-ItemStack $logs 'atomic:wood').count -ne 3) { throw 'Mined logs were not picked up' }
+        if ((Get-ItemStack $logs 'atomic:wood').count -ne 3 -or $logs.world.wood_axes) { throw 'Mined logs were not picked up' }
 
         Send-Key $sw 69 0x12 # E, hand crafting
         for ($j = 0; $j -lt 3; $j++) { Send-Key $sw 49 0x02 } # planks
@@ -306,7 +353,7 @@ try {
         }
         Post-Input $again.MainWindowHandle 0x10 0 0
         if (!$again.WaitForExit(8000)) { throw 'Reopened survival did not close' }
-        Write-Host 'Play in survival: held mining, log pickup, hand recipes, table placement, pickaxe craft, cobblestone drop, one wear and F5/reopen passed; creative file unchanged.'
+        Write-Host 'Play in survival: held mining, sideways log placement and unchanged drop, hand recipes, table placement, pickaxe craft, cobblestone drop, one wear and F5/reopen passed; creative file unchanged.'
         Post-Input $launcher.MainWindowHandle 0x10 0 0
         if (!$launcher.WaitForExit(8000)) { throw 'Launcher did not close before offline test' }
 
@@ -327,7 +374,7 @@ try {
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = $noproxy
         }
-        $offline = Wait-AtomicWindow 'Atomic 0.8.6 #806'
+        $offline = Wait-AtomicWindow 'Atomic 0.8.7 #807'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
         # The window title can exist before the first rendered frame.
         Start-Sleep -Seconds 3

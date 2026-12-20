@@ -50,6 +50,18 @@ impl Material {
         }
     }
 
+    pub fn face_tile(self, face: crate::Cell, axis: crate::Axis) -> Tile {
+        if self == Self::Wood {
+            if face[axis.component()] != 0 {
+                Tile::WoodEnd
+            } else {
+                Tile::Bark
+            }
+        } else {
+            self.tile(face[1])
+        }
+    }
+
     pub fn tile(self, vertical_normal: i32) -> Tile {
         match (self, vertical_normal) {
             (Self::Grass, 1) => Tile::GrassTop,

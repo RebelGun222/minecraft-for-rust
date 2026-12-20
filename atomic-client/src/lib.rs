@@ -3,9 +3,45 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Write},
     path::Path,
 };
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Axis {
+    X,
+    #[default]
+    Y,
+    Z,
+}
+impl Axis {
+    pub fn from_hit(block: Cell, previous: Cell) -> Option<Self> {
+        let d = std::array::from_fn(|i| (i64::from(previous[i]) - i64::from(block[i])).abs());
+        match d {
+            [1, 0, 0] => Some(Self::X),
+            [0, 1, 0] => Some(Self::Y),
+            [0, 0, 1] => Some(Self::Z),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn component(self) -> usize {
+        match self {
+            Self::X => 0,
+            Self::Y => 1,
+            Self::Z => 2,
+        }
+    }
+
+    pub(crate) fn state_id(self) -> &'static str {
+        match self {
+            Self::X => "axis=x",
+            Self::Y => "axis=y",
+            Self::Z => "axis=z",
+        }
+    }
+}
 
 pub type Cell = [i32; 3];
 pub type Target = (Cell, Option<Cell>);
@@ -29,11 +65,14 @@ struct WorldDoc {
     blocks: BTreeSet<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     materials: Vec<(Cell, Material)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    wood_axes: Vec<(Cell, Axis)>,
 }
 
 pub struct World {
     blocks: BTreeSet<Cell>,
     materials: BTreeMap<Cell, Material>,
+    wood_axes: BTreeMap<Cell, Axis>,
 }
 
 impl World {
@@ -43,23 +82,20 @@ impl World {
                 .flat_map(|x| (-16..16).map(move |z| [x, 0, z]))
                 .collect(),
             materials: BTreeMap::new(),
+            wood_axes: BTreeMap::new(),
         }
     }
 
     pub fn open(path: &Path) -> Result<Self, Failure> {
-        let file = match File::open(path) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::starter()),
-            Err(e) => return Err(e.into()),
-        };
-        if file.metadata()?.len() > 2 * 1024 * 1024 {
-            return Err("Invalid save size".into());
+        match read_existing_save(path, WORLD_SAVE_LIMIT)? {
+            Some(bytes) => Self::from_document(serde_json::from_slice(&bytes)?),
+            None => Ok(Self::starter()),
         }
-        Self::from_document(serde_json::from_reader(BufReader::new(file))?)
     }
 
     fn from_document(doc: WorldDoc) -> Result<Self, Failure> {
-        if !matches!(doc.version, 1 | 2)
+        if !matches!(doc.version, 1..=3)
+            || (doc.version != 3 && !doc.wood_axes.is_empty())
             || (doc.version == 1 && !doc.materials.is_empty())
             || doc.blocks.iter().any(|&cell| !allowed(cell))
         {
@@ -71,15 +107,36 @@ impl World {
                 return Err("Invalid material in world save".into());
             }
         }
+        let mut wood_axes = BTreeMap::new();
+        for (cell, axis) in doc.wood_axes {
+            if materials.get(&cell) != Some(&Material::Wood)
+                || axis == Axis::Y
+                || wood_axes.insert(cell, axis).is_some()
+            {
+                return Err("Invalid or duplicate log axis in world save".into());
+            }
+        }
         Ok(Self {
             blocks: doc.blocks,
             materials,
+            wood_axes,
         })
     }
 
     fn document(&self) -> WorldDoc {
         WorldDoc {
-            version: if self.materials.is_empty() { 1 } else { 2 },
+            version: if !self.wood_axes.is_empty() {
+                3
+            } else if self.materials.is_empty() {
+                1
+            } else {
+                2
+            },
+            wood_axes: self
+                .wood_axes
+                .iter()
+                .map(|(&cell, &axis)| (cell, axis))
+                .collect(),
             blocks: self.blocks.clone(),
             materials: self
                 .materials
@@ -90,7 +147,14 @@ impl World {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
-        write_save(path, &self.document())
+        let mut next = self.document();
+        if let Some(bytes) = read_existing_save(path, WORLD_SAVE_LIMIT)? {
+            let previous: WorldDoc = serde_json::from_slice(&bytes)?;
+            let version = previous.version;
+            Self::from_document(previous)?;
+            preserve_before_v3(path, &bytes, version, &mut next)?;
+        }
+        write_save(path, &next)
     }
 
     pub fn solid(&self, cell: Cell) -> bool {
@@ -102,6 +166,7 @@ impl World {
             return self.place(cell, Material::Grass);
         }
         self.materials.remove(&cell);
+        self.wood_axes.remove(&cell);
         self.blocks.remove(&cell)
     }
 
@@ -124,9 +189,103 @@ impl World {
         true
     }
 
+    pub fn place_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
+        let Some(axis) = Axis::from_hit(against, cell) else {
+            return false;
+        };
+        if !self.solid(against) || !self.place(cell, kind) {
+            return false;
+        }
+        if kind == Material::Wood && axis != Axis::Y {
+            self.wood_axes.insert(cell, axis);
+        }
+        true
+    }
+    pub fn wood_axis(&self, cell: Cell) -> Option<Axis> {
+        (self.material(cell) == Some(Material::Wood))
+            .then(|| self.wood_axes.get(&cell).copied().unwrap_or_default())
+    }
+    pub(crate) fn state_id(&self, cell: Cell) -> &'static str {
+        self.wood_axis(cell)
+            .map(Axis::state_id)
+            .unwrap_or("default")
+    }
+
     pub fn cells(&self) -> impl Iterator<Item = Cell> + '_ {
         self.blocks.iter().copied()
     }
+}
+
+const WORLD_SAVE_LIMIT: u64 = 2 * 1024 * 1024;
+
+fn read_existing_save(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, Failure> {
+    let file = match File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    if !file.metadata()?.is_file() || file.metadata()?.len() > limit {
+        return Err("Not a regular save file, or size limit exceeded".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err("Save size limit exceeded".into());
+    }
+    Ok(Some(bytes))
+}
+
+fn preserve_before_v3(
+    path: &Path,
+    original: &[u8],
+    old_version: u8,
+    next: &mut WorldDoc,
+) -> Result<(), Failure> {
+    if old_version == 3 {
+        next.version = 3;
+        return Ok(());
+    }
+    if next.version != 3 {
+        return Ok(());
+    }
+
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("world");
+    for i in 0..1000 {
+        let key = if i == 0 {
+            format!("{stem}.pre-v3.json")
+        } else {
+            format!("{stem}.pre-v3.{i}.json")
+        };
+        let destination = dir.join(key);
+        match fs::symlink_metadata(&destination) {
+            Ok(meta) => {
+                if meta.is_file()
+                    && meta.len() == original.len() as u64
+                    && read_existing_save(&destination, original.len() as u64)?.as_deref()
+                        == Some(original)
+                {
+                    return Ok(());
+                }
+                continue;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        file.write_all(original)?;
+        file.flush()?;
+        file.as_file().sync_all()?;
+        match file.persist_noclobber(&destination) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err("No free filename for the pre-v3 backup; original save unchanged".into())
 }
 
 fn write_save(path: &Path, doc: &impl Serialize) -> Result<(), Failure> {
@@ -197,3 +356,140 @@ pub fn read_texture(path: &Path) -> Result<RgbaImage, Failure> {
 
 pub mod app;
 pub mod survival_app;
+
+#[cfg(test)]
+mod orientation_tests {
+    use super::*;
+    #[test]
+    fn both_sides_of_each_axis_map_to_one_state_and_two_endcaps() {
+        let cases = [
+            ([1, 0, 0], Axis::X),
+            ([-1, 0, 0], Axis::X),
+            ([0, 1, 0], Axis::Y),
+            ([0, -1, 0], Axis::Y),
+            ([0, 0, 1], Axis::Z),
+            ([0, 0, -1], Axis::Z),
+        ];
+        for (face, axis) in cases {
+            assert_eq!(
+                Axis::from_hit([-6, 1, -2], [-6 + face[0], 1 + face[1], -2 + face[2]]),
+                Some(axis)
+            );
+            let ends = cases
+                .iter()
+                .filter(|(normal, _)| Material::Wood.face_tile(*normal, axis) == Tile::WoodEnd)
+                .count();
+            assert_eq!(ends, 2);
+            for (normal, expected_axis) in cases {
+                assert_eq!(
+                    Material::Wood.face_tile(normal, axis),
+                    if axis == expected_axis {
+                        Tile::WoodEnd
+                    } else {
+                        Tile::Bark
+                    }
+                );
+                for kind in Material::CATALOG
+                    .into_iter()
+                    .filter(|k| *k != Material::Wood)
+                {
+                    assert_eq!(kind.face_tile(normal, axis), kind.tile(normal[1]));
+                }
+            }
+        }
+        assert_eq!(Axis::from_hit([0, 0, 0], [1, 1, 0]), None);
+        assert_eq!(Axis::from_hit([0, 0, 0], [0, 0, 0]), None);
+        assert_eq!(Axis::from_hit([i32::MIN, 0, 0], [i32::MAX, 0, 0]), None);
+    }
+
+    #[test]
+    fn boundary_hit_places_horizontal_log_without_affecting_neighbors() {
+        let mut world = World::starter();
+        let against = [-1, 1, -2];
+        assert!(world.place(against, Material::Wood));
+        let (hit_cell, Some(available)) = hit(&world, [-1., 1.5, -4.], [0., 0., 1.], 4.).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(hit_cell, against);
+        assert_eq!(available, [-1, 1, -3]);
+        assert!(world.place_against(available, against, Material::Wood));
+        assert_eq!(world.wood_axis(available), Some(Axis::Z));
+        assert_eq!(world.wood_axis(against), Some(Axis::Y));
+        assert!(world.place_against([-2, 1, -2], against, Material::Dirt));
+        assert_eq!(world.wood_axis([-2, 1, -2]), None);
+        assert!(!world.place_against([-3, 1, -3], against, Material::Wood));
+        assert!(world.set(available, false));
+        assert_eq!(world.wood_axis(available), None);
+    }
+
+    #[test]
+    fn v2_to_v3_preserves_original_bytes_and_round_trips_all_axes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("default.json");
+        let before = br#"{ "version":2, "blocks":[[0,0,0]], "materials":[[[0,0,0],"wood"]] }"#;
+        fs::write(&path, before).unwrap();
+        let mut w = World::open(&path).unwrap();
+        assert_eq!(w.wood_axis([0, 0, 0]), Some(Axis::Y));
+        assert!(w.place_against([1, 0, 0], [0, 0, 0], Material::Wood));
+        assert!(w.place_against([0, 0, -1], [0, 0, 0], Material::Wood));
+        assert!(w.place_against([0, 1, 0], [0, 0, 0], Material::Wood));
+        w.save(&path).unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("default.pre-v3.json")).unwrap(),
+            before
+        );
+        let doc: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(doc["version"], 3);
+        let mut next = World::open(&path).unwrap();
+        assert_eq!(next.wood_axis([1, 0, 0]), Some(Axis::X));
+        assert_eq!(next.wood_axis([0, 0, -1]), Some(Axis::Z));
+        assert_eq!(next.wood_axis([0, 1, 0]), Some(Axis::Y));
+        assert!(next.set([1, 0, 0], false));
+        assert!(next.set([0, 0, -1], false));
+        next.save(&path).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(doc["version"], 3);
+        assert_eq!(
+            fs::read(dir.path().join("default.pre-v3.json")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_duplicate_or_wrong_block_states_without_overwriting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bad = [
+            r#"{"version":4,"blocks":[]}"#,
+            r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"wood"]],"wood_axes":[[[1,0,1],"w"]]}"#,
+            r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"wood"]],"wood_axes":[[[1,0,1],"x"],[[1,0,1],"z"]]}"#,
+            r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"stone"]],"wood_axes":[[[1,0,1],"z"]]}"#,
+            r#"{"version":2,"blocks":[[1,0,1]],"materials":[[[1,0,1],"wood"]],"wood_axes":[[[1,0,1],"z"]]}"#,
+        ];
+        for data in bad {
+            let path = tmp.path().join("default.json");
+            fs::write(&path, data).unwrap();
+            assert!(World::open(&path).is_err(), "{data}");
+            assert!(World::starter().save(&path).is_err());
+            assert_eq!(fs::read_to_string(path).unwrap(), data);
+        }
+    }
+
+    #[test]
+    fn migration_preserves_existing_backup_and_saves_new_copy_without_clobbering() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("default.json");
+        let backup = dir.path().join("default.pre-v3.json");
+        fs::write(&backup, b"older backup stays").unwrap();
+        let source = br#"{"version":1,"blocks":[[0,0,0]]}"#;
+        fs::write(&path, source).unwrap();
+        let mut w = World::open(&path).unwrap();
+        assert!(w.place_against([1, 0, 0], [0, 0, 0], Material::Wood));
+        w.save(&path).unwrap();
+        assert_eq!(fs::read(backup).unwrap(), b"older backup stays");
+        assert_eq!(
+            fs::read(dir.path().join("default.pre-v3.1.json")).unwrap(),
+            source
+        );
+    }
+}

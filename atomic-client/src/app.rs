@@ -57,11 +57,15 @@ pub(crate) fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
     ];
     for [x, y, z] in world.cells() {
         let kind = world.material([x, y, z]).expect("mesh cell is occupied");
+        let axis = world.wood_axis([x, y, z]).unwrap_or_default();
+        let along = axis.component();
         for (dir, corners, light) in faces {
             if world.solid([x + dir[0], y + dir[1], z + dir[2]]) {
                 continue;
             }
-            let index = kind.tile(dir[1]) as usize;
+            let index = kind.face_tile(dir, axis) as usize;
+            let turn_bark =
+                axis != crate::Axis::Y && dir[along] == 0 && corners[0][along] != corners[1][along];
             let m = &mut buckets[index];
             if m.vertices.len() >= 800 {
                 result.push(std::mem::replace(m, new_mesh(&textures[index])));
@@ -72,6 +76,7 @@ pub(crate) fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
                 .zip([(0., 0.), (1., 0.), (1., 1.), (0., 1.)])
             {
                 let position = vec3(x as f32 + p[0], y as f32 + p[1], z as f32 + p[2]);
+                let uv = if turn_bark { (uv.1, uv.0) } else { uv };
                 m.vertices.push(Vertex::new2(
                     position,
                     vec2(uv.0, uv.1),
@@ -218,7 +223,7 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
                 && let Some(p) = previous
                 && player.can_place(p)
             {
-                hotbar::place_selected(&mut world, p, selected)
+                hotbar::material_at(selected).is_some_and(|kind| world.place_against(p, cell, kind))
             } else {
                 false
             };

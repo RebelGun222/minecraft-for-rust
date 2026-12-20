@@ -1,4 +1,4 @@
-use crate::{Material, Tile};
+use crate::{Axis, Material, Tile};
 use serde::Deserialize;
 use std::{collections::HashSet, sync::OnceLock};
 
@@ -51,6 +51,8 @@ pub(crate) struct ItemDef {
 pub(crate) struct BlockDef {
     pub id: String,
     pub state: String,
+    #[serde(default)]
+    pub axes: Vec<Axis>,
     pub textures: [String; 3],
     pub fallback: bool,
     pub recipe: Option<String>,
@@ -140,6 +142,14 @@ impl Catalog {
                 || format!("unknown or duplicate block state {}/{}", b.id, b.state),
             )?;
             let kind = material.unwrap();
+            ensure(
+                if kind == Material::Wood {
+                    b.axes == [Axis::X, Axis::Y, Axis::Z]
+                } else {
+                    b.axes.is_empty()
+                },
+                || format!("invalid axis vocabulary for {}", b.id),
+            )?;
             ensure(b.hand_ticks > 0 && b.pick_ticks > 0, || {
                 format!("invalid mining ticks for {}", b.id)
             })?;
@@ -172,7 +182,9 @@ impl Catalog {
     }
 
     pub fn state(&self, id: &str, state: &str) -> Option<&BlockDef> {
-        self.blocks.iter().find(|b| b.id == id && b.state == state)
+        self.blocks.iter().find(|b| {
+            b.id == id && (b.state == state || b.axes.iter().any(|axis| axis.state_id() == state))
+        })
     }
     pub fn item(&self, id: Item) -> &ItemDef {
         self.items
@@ -195,18 +207,27 @@ pub(crate) fn catalog() -> &'static Catalog {
 mod tests {
     use super::*;
     #[test]
-    fn published_catalog_recognizes_each_block_id_and_its_only_supported_state() {
+    fn published_catalog_recognizes_each_block_id_and_wood_axis_alias() {
         let c = Catalog::load();
         c.validate().unwrap();
         assert_eq!(c.blocks.len(), 7);
         assert!(c.state("atomic:stone", "default").is_some());
         assert!(c.state("atomic:stone", "axis=y").is_none());
+        let wood = c.state("atomic:wood", "default").unwrap();
+        for axis in ["axis=x", "axis=y", "axis=z"] {
+            assert!(std::ptr::eq(wood, c.state("atomic:wood", axis).unwrap()));
+        }
+        assert!(c.state("atomic:wood", "axis=w").is_none());
+        assert_eq!(
+            c.blocks.iter().map(|b| b.axes.len().max(1)).sum::<usize>(),
+            9
+        );
         assert!(c.state("minecraft:stone", "default").is_none());
     }
     #[test]
     fn rejects_duplicates_missing_resources_bad_ranges_and_unknown_states() {
         let valid = Catalog::load();
-        let invalid: [fn(&mut Catalog); 10] = [
+        let invalid: [fn(&mut Catalog); 12] = [
             |c| c.blocks.push(c.blocks[0].clone()),
             |c| c.items.push(c.items[0].clone()),
             |c| c.recipes.push(c.recipes[0].clone()),
@@ -219,6 +240,14 @@ mod tests {
                 c.items.remove(1);
             },
             |c| c.blocks[0].hand_ticks = 0,
+            |c| c.blocks[0].axes.push(Axis::Y),
+            |c| {
+                c.blocks
+                    .iter_mut()
+                    .find(|b| b.id == "atomic:wood")
+                    .unwrap()
+                    .axes[0] = Axis::Y
+            },
         ];
         for mutate in invalid {
             let mut c = valid.clone();

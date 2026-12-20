@@ -1,20 +1,17 @@
 use crate::{
     Cell, Failure, Material, World, WorldDoc, allowed,
     catalog::{Item, catalog},
-    write_save,
+    preserve_before_v3, read_existing_save, write_save,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    fs::File,
-    io::{self, BufReader},
-    path::Path,
-};
+use std::path::Path;
 
 pub(crate) use crate::catalog::Station;
 const SLOT_COUNT: usize = 9;
 const PICKUP_DELAY: u16 = 10;
 const PICKUP_RADIUS: f32 = 3.25; // Training scenario; not a measured Java distance.
 const MAX_DROPS: usize = 8192;
+const SAVE_LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -160,15 +157,23 @@ impl Survival {
         Ok(())
     }
 
-    pub fn place(&mut self, world: &mut World, cell: Cell, selected: usize) -> bool {
+    pub fn place_against(
+        &mut self,
+        world: &mut World,
+        cell: Cell,
+        against: Cell,
+        selected: usize,
+    ) -> bool {
         let Some(slot) = self.slots.get_mut(selected) else {
             return false;
         };
-        let Some(s) = slot.as_mut() else { return false };
-        let Some(block) = catalog().item(s.item).place else {
+        let Some(s) = slot.as_mut() else {
             return false;
         };
-        if !world.place(cell, block) {
+        let Some(kind) = catalog().item(s.item).place else {
+            return false;
+        };
+        if !world.place_against(cell, against, kind) {
             return false;
         }
         s.count -= 1;
@@ -201,7 +206,7 @@ impl Survival {
             held: item,
         };
         let def = catalog()
-            .state(block.catalog_id(), "default")
+            .state(block.catalog_id(), world.state_id(cell))
             .expect("registered world material");
         let pick = item == Some(Item::WoodenPickaxe);
         let required = if pick { def.pick_ticks } else { def.hand_ticks };
@@ -256,29 +261,29 @@ impl Survival {
     }
 
     pub fn save(&self, world: &World, path: &Path) -> Result<(), Failure> {
-        write_save(
-            path,
-            &Save {
-                version: 1,
-                world: world.document(),
-                slots: self.slots,
-                drops: self.drops.clone(),
-            },
-        )
+        let mut next = Save {
+            version: 1,
+            world: world.document(),
+            slots: self.slots,
+            drops: self.drops.clone(),
+        };
+        if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
+            let previous: Save = serde_json::from_slice(&bytes)?;
+            let version = previous.world.version;
+            Self::decode(previous)?;
+            preserve_before_v3(path, &bytes, version, &mut next.world)?;
+        }
+        write_save(path, &next)
     }
 
     pub fn open(path: &Path) -> Result<(World, Self), Failure> {
-        let f = match File::open(path) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Ok((Self::starter_world(), Self::new()));
-            }
-            Err(e) => return Err(e.into()),
-        };
-        if f.metadata()?.len() > 4 * 1024 * 1024 {
-            return Err("Invalid survival save size".into());
+        match read_existing_save(path, SAVE_LIMIT)? {
+            Some(data) => Self::decode(serde_json::from_slice(&data)?),
+            None => Ok((Self::starter_world(), Self::new())),
         }
-        let d: Save = serde_json::from_reader(BufReader::new(f))?;
+    }
+
+    fn decode(d: Save) -> Result<(World, Self), Failure> {
         if d.version != 1
             || d.slots.iter().flatten().any(|s| {
                 let i = catalog().item(s.item);
@@ -349,7 +354,7 @@ mod tests {
             .iter()
             .position(|v| v.is_some_and(|x| x.item == Item::Workbench))
             .unwrap();
-        assert!(s.place(&mut w, table, table_slot));
+        assert!(s.place_against(&mut w, table, stone, table_slot));
         assert_eq!(hit(&w, origin, f, 5.).unwrap().0, table);
         assert_eq!(w.material(table), Some(Material::CraftingTable));
         recipe(&mut s, 3, Station::Workbench);
@@ -459,6 +464,67 @@ mod tests {
         let invalid = source.replace("\"wear\":58", "\"wear\":59");
         std::fs::write(&path, &invalid).unwrap();
         assert!(Survival::open(&path).is_err());
+        assert!(s.save(&w, &path).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+    }
+    #[test]
+    fn sideways_log_has_same_drop_and_is_saved_with_inventory_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("survival.json");
+        let mut s = Survival::new();
+        let mut w = World::starter();
+        let cell = [-2, 1, -3];
+        let anchor = [-2, 1, -2];
+        assert!(w.place(anchor, Material::Stone));
+        assert_eq!(s.add(Item::Log, 2), 0);
+        s.save(&w, &path).unwrap();
+        let base = std::fs::read(&path).unwrap();
+        assert!(s.place_against(&mut w, cell, anchor, 0));
+        s.save(&w, &path).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("survival.pre-v3.json")).unwrap(),
+            base
+        );
+        let (mut w, mut s) = Survival::open(&path).unwrap();
+        assert_eq!(w.wood_axis(cell), Some(crate::Axis::Z));
+        assert_eq!(s.count(Item::Log), 1);
+        assert_eq!(
+            s.mine(&mut w, Some(cell), true, 1, 59),
+            Mining::Progress(59, 60)
+        );
+        assert_eq!(s.mine(&mut w, Some(cell), true, 1, 1), Mining::Broken);
+        assert_eq!(s.pickup([-1.5, 1.1, -2.5], 10), 1);
+        assert_eq!(s.count(Item::Log), 2);
+        assert!(w.solid(anchor));
+        assert!(w.wood_axis(cell).is_none());
+    }
+    #[test]
+    fn harvesting_any_log_axis_returns_the_same_stack() {
+        let mut world = World::starter();
+        let mut s = Survival::new();
+        let anchor = [3, 1, 3];
+        assert!(world.place(anchor, Material::Stone));
+        for (cell, axis) in [
+            ([4, 1, 3], crate::Axis::X),
+            ([3, 2, 3], crate::Axis::Y),
+            ([3, 1, 4], crate::Axis::Z),
+        ] {
+            assert!(world.place_against(cell, anchor, Material::Wood));
+            assert_eq!(world.wood_axis(cell), Some(axis));
+            assert_eq!(
+                s.mine(&mut world, Some(cell), true, 8, 59),
+                Mining::Progress(59, 60)
+            );
+            assert_eq!(s.mine(&mut world, Some(cell), true, 8, 1), Mining::Broken);
+        }
+        assert_eq!(s.pickup([3.5, 1.5, 3.5], 10), 3);
+        assert_eq!(
+            s.slots[0],
+            Some(Stack {
+                item: Item::Log,
+                count: 3,
+                wear: 0
+            })
+        );
     }
 }

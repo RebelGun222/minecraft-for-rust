@@ -1,4 +1,4 @@
-Atomic 0.8.6 — Rust dependency notices
+Atomic 0.8.7 — Rust dependency notices
 
 adler2 v2.0.1 (0BSD OR MIT OR Apache-2.0)
 allocator-api2 v0.2.22 (MIT OR Apache-2.0)

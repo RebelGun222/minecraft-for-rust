@@ -278,8 +278,11 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
                 captured
                     && !switched
                     && is_mouse_button_pressed(MouseButton::Right)
-                    && target.and_then(|(_, prev)| prev).is_some_and(|cell| {
-                        player.can_place(cell) && state.place(&mut world, cell, selected)
+                    && target.is_some_and(|(anchor, prev)| {
+                        prev.is_some_and(|cell| {
+                            player.can_place(cell)
+                                && state.place_against(&mut world, cell, anchor, selected)
+                        })
                     }),
                 0.,
             ),
@@ -352,12 +355,19 @@ pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
             "Hold LMB: mine | RMB: place | E: craft | F5: save"
         };
         draw_text(hint, 20., 31., 19., WHITE);
-        if let Some(kind) = target.and_then(|(cell, _)| world.material(cell)) {
-            let def = catalog().state(kind.catalog_id(), "default").unwrap();
+        if let Some((cell, kind)) =
+            target.and_then(|(cell, _)| world.material(cell).map(|k| (cell, k)))
+        {
+            let state_id = world.state_id(cell);
+            let def = catalog().state(kind.catalog_id(), state_id).unwrap();
             let label = if def.fallback {
                 format!("{} [Atomic placeholder texture]", kind.label())
             } else {
-                kind.label().into()
+                if state_id == "default" {
+                    kind.label().into()
+                } else {
+                    format!("{} [{state_id}]", kind.label())
+                }
             };
             draw_text(&label, 20., 53., 16., LIGHTGRAY);
         }

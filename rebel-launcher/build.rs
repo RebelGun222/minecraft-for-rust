@@ -1,6 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=ATOMIC_RELEASE_BUILD");
-    let build=std::env::var("ATOMIC_RELEASE_BUILD").unwrap_or_else(|_| "806".into());
+    let build=std::env::var("ATOMIC_RELEASE_BUILD").unwrap_or_else(|_| "807".into());
     let number=build.parse::<u64>().expect("numeric Atomic build");
     assert!(number > 0 && build == number.to_string());
     println!("cargo:rustc-env=ATOMIC_RELEASE_BUILD={number}");

@@ -1,4 +1,6 @@
-use crate::{Cell, Material, World};
+use crate::Material;
+#[cfg(test)]
+use crate::{Cell, World};
 use macroquad::prelude::*;
 
 const SLOT_COUNT: usize = 9;
@@ -203,6 +205,7 @@ pub(crate) fn material_at(selected: usize) -> Option<Material> {
     Material::ALL.get(selected).copied()
 }
 
+#[cfg(test)]
 pub(crate) fn place_selected(world: &mut World, cell: Cell, selected: usize) -> bool {
     material_at(selected).is_some_and(|kind| world.place(cell, kind))
 }
