@@ -1,7 +1,8 @@
 use crate::rules::RuleSet;
 use crate::{
-    Axis, Material, app,
+    Axis, Cell, Material, app,
     catalog::{Item, RecipeDef, catalog},
+    furnace::{FurnaceRule, FurnaceSlot},
     hit,
     hotbar::{self, BarLayout},
     movement::Player,
@@ -22,6 +23,12 @@ pub fn config() -> Conf {
 fn capture(value: bool) {
     set_cursor_grab(value);
     show_mouse(!value);
+}
+
+#[derive(Clone, Copy)]
+enum Overlay {
+    Craft(Station),
+    Furnace(Cell),
 }
 
 fn recipe_label(recipe: &RecipeDef) -> String {
@@ -52,6 +59,13 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
         let q = side * 0.43;
         let wood = Color::from_rgba(161, 110, 65, 255);
         match stack.item {
+            Item::IronIngot => {
+                let x = center.x - q;
+                let y = center.y - q * 0.4;
+                draw_rectangle(x, y, q * 2.0, q * 0.9, Color::from_rgba(181, 190, 202, 255));
+                draw_rectangle(x, y, q * 2.0, q * 0.24, WHITE);
+                draw_rectangle_lines(x, y, q * 2.0, q * 0.9, 1.0, GRAY);
+            }
             Item::Coal | Item::RawIron => {
                 let fill = if stack.item == Item::Coal {
                     Color::from_rgba(58, 65, 84, 255)
@@ -134,7 +148,13 @@ fn craft_panel(
     state: &Survival,
 ) -> Option<usize> {
     let w = (screen_width() - 20.).clamp(140., 588.);
-    let h = if state.recipe_visible(4) { 250. } else { 215. };
+    let h = if state.recipe_visible(5) {
+        285.
+    } else if state.recipe_visible(4) {
+        250.
+    } else {
+        215.
+    };
     let x = (screen_width() - w) / 2.;
     let y = ((screen_height() - h) / 2.).max(0.);
     draw_rectangle(x, y, w, h, Color::from_rgba(22, 24, 31, 248));
@@ -144,7 +164,9 @@ fn craft_panel(
     };
     draw_text(title, x + 12., y + 26., 24., WHITE);
     draw_text(
-        if state.recipe_visible(4) {
+        if state.recipe_visible(5) {
+            "Click recipe or press 1-6 | E / Esc: close"
+        } else if state.recipe_visible(4) {
             "Click recipe or press 1-5 | E / Esc: close"
         } else {
             "Click recipe or press 1-4 | E / Esc: close"
@@ -161,6 +183,7 @@ fn craft_panel(
         KeyCode::Key3,
         KeyCode::Key4,
         KeyCode::Key5,
+        KeyCode::Key6,
     ]
     .into_iter()
     .enumerate()
@@ -200,6 +223,147 @@ fn craft_panel(
         }
     }
     recipe
+}
+
+type FurnaceAction = (FurnaceSlot, bool);
+const FURNACE_BUTTONS: [(FurnaceAction, KeyCode, &str); 5] = [
+    (
+        (FurnaceSlot::RawIron, true),
+        KeyCode::Key1,
+        "1  Add raw iron",
+    ),
+    ((FurnaceSlot::Coal, true), KeyCode::Key2, "2  Add coal"),
+    (
+        (FurnaceSlot::Ingot, false),
+        KeyCode::Key3,
+        "3  Take iron ingot",
+    ),
+    (
+        (FurnaceSlot::RawIron, false),
+        KeyCode::Key4,
+        "4  Return raw iron",
+    ),
+    ((FurnaceSlot::Coal, false), KeyCode::Key5, "5  Return coal"),
+];
+
+fn furnace_layout(width: f32, height: f32) -> (Rect, f32) {
+    let k = ((width - 16.) / 540.)
+        .min((height - 16.) / 292.)
+        .clamp(0.25, 1.);
+    let (w, h) = (540. * k, 292. * k);
+    (Rect::new((width - w) / 2., (height - h) / 2., w, h), k)
+}
+
+fn furnace_button(frame: Rect, scale: f32, ordinal: usize) -> Rect {
+    Rect::new(
+        frame.x + 14. * scale,
+        frame.y + (103. + 33. * ordinal as f32) * scale,
+        frame.w - 28. * scale,
+        29. * scale,
+    )
+}
+
+fn furnace_panel(
+    cell: Cell,
+    pointer: Vec2,
+    input: bool,
+    state: &Survival,
+    message: &str,
+) -> Option<FurnaceAction> {
+    let f = state.furnace(cell)?;
+    let rule = FurnaceRule::practice();
+    let (frame, k) = furnace_layout(screen_width(), screen_height());
+    let x = frame.x + 14. * k;
+    let y = frame.y;
+    draw_rectangle(
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        Color::from_rgba(22, 24, 31, 250),
+    );
+    draw_text("Furnace", x, y + 26. * k, 24. * k, WHITE);
+    let pockets = format!(
+        "Raw iron: {}   Coal: {}   Ingots: {}",
+        f.count(FurnaceSlot::RawIron),
+        f.count(FurnaceSlot::Coal),
+        f.count(FurnaceSlot::Ingot)
+    );
+    draw_text(&pockets, x, y + 47. * k, 17. * k, LIGHTGRAY);
+    let meters = format!(
+        "Cook: {}/{} ticks     Fuel: {} ticks",
+        f.cooking(),
+        rule.recipe_ticks(),
+        f.burn()
+    );
+    draw_text(&meters, x, y + 67. * k, 16. * k, LIGHTGRAY);
+    let width = frame.w - 28. * k;
+    draw_rectangle(
+        x,
+        y + 76. * k,
+        width,
+        6. * k,
+        Color::from_rgba(50, 56, 70, 255),
+    );
+    draw_rectangle(
+        x,
+        y + 76. * k,
+        width * f32::from(f.cooking()) / f32::from(rule.recipe_ticks()),
+        6. * k,
+        Color::from_rgba(244, 179, 104, 255),
+    );
+    draw_text(
+        "One item per action. E / Esc: close    F5: save",
+        x,
+        y + 97. * k,
+        15. * k,
+        LIGHTGRAY,
+    );
+    let mut activate = None;
+    for (i, ((slot, into), key, label)) in FURNACE_BUTTONS.into_iter().enumerate() {
+        let button = furnace_button(frame, k, i);
+        let got = match slot {
+            FurnaceSlot::RawIron => state.count(Item::RawIron) > 0,
+            FurnaceSlot::Coal => state.count(Item::Coal) > 0,
+            FurnaceSlot::Ingot => false,
+        };
+        let available = if into {
+            got && f.count(slot) < 64
+        } else {
+            f.count(slot) > 0
+        };
+        let hover = button.contains(pointer);
+        draw_rectangle(
+            button.x,
+            button.y,
+            button.w,
+            button.h,
+            if available && hover {
+                Color::from_rgba(72, 81, 102, 255)
+            } else if available {
+                Color::from_rgba(50, 58, 75, 255)
+            } else {
+                Color::from_rgba(38, 42, 52, 255)
+            },
+        );
+        draw_text(
+            label,
+            button.x + 9. * k,
+            button.y + 19. * k,
+            16. * k,
+            if available { WHITE } else { GRAY },
+        );
+        if available
+            && input
+            && (is_key_pressed(key) || hover && is_mouse_button_pressed(MouseButton::Left))
+        {
+            activate = Some((slot, into));
+        }
+    }
+    if !message.is_empty() {
+        draw_text(message, x, y + 284. * k, 15. * k, LIGHTGRAY);
+    }
+    activate
 }
 
 /// Creates the first real survival save in a freshly reserved Atomic directory.
@@ -348,14 +512,18 @@ pub async fn play_with_art(
         let eye = player.eye();
         let target = hit(&world, eye.to_array(), look.to_array(), 5.);
         if menu.is_none() && !switched && e {
-            let station = if target
-                .is_some_and(|(cell, _)| world.material(cell) == Some(Material::CraftingTable))
-            {
-                Station::Workbench
-            } else {
-                Station::Hands
+            let overlay = match target {
+                Some((cell, _)) if state.furnace(cell).is_some() => {
+                    eprintln!("Atomic furnace: opened");
+                    message.clear();
+                    Overlay::Furnace(cell)
+                }
+                Some((cell, _)) if world.material(cell) == Some(Material::CraftingTable) => {
+                    Overlay::Craft(Station::Workbench)
+                }
+                _ => Overlay::Craft(Station::Hands),
             };
-            menu = Some((station, captured));
+            menu = Some((overlay, captured));
             captured = false;
             capture(false);
             switched = true;
@@ -403,6 +571,11 @@ pub async fn play_with_art(
         };
         if edited {
             geometry = app::mesh(&world, &textures);
+        }
+        let produced = state.tick_furnaces(ticks);
+        if produced != 0 {
+            eprintln!("Atomic furnace: produced {produced}");
+            message = format!("Smelted {produced} iron ingot(s)");
         }
         let taken = state.pickup(player.position().to_array(), ticks);
         if taken > 0 {
@@ -529,19 +702,67 @@ pub async fn play_with_art(
                 }
             },
         );
-        if let Some((station, _)) = menu
-            && let Some(i) = craft_panel(station, pointer, click && !switched, &recipes, &state)
-            && !switched
-        {
-            message = match state.craft(i, station) {
-                Ok(()) => format!(
-                    "Made {} x{}",
-                    catalog().recipes[i].output.label(),
-                    catalog().recipes[i].amount
-                ),
-                Err(e) => e.into(),
-            };
+        match menu {
+            Some((Overlay::Craft(station), _)) => {
+                if let Some(i) = craft_panel(station, pointer, click && !switched, &recipes, &state)
+                    && !switched
+                {
+                    message = match state.craft(i, station) {
+                        Ok(()) => {
+                            if catalog().recipes[i].output == Item::Furnace {
+                                eprintln!("Atomic furnace: crafted");
+                            }
+                            format!(
+                                "Made {} x{}",
+                                catalog().recipes[i].output.label(),
+                                catalog().recipes[i].amount
+                            )
+                        }
+                        Err(e) => e.into(),
+                    };
+                }
+            }
+            Some((Overlay::Furnace(cell), _)) => {
+                if let Some((slot, into)) =
+                    furnace_panel(cell, pointer, !switched, &state, &message)
+                {
+                    message = match state.furnace_transfer(cell, slot, into) {
+                        Ok(()) => {
+                            eprintln!("Atomic furnace: transferred {slot:?} into={into}");
+                            String::new()
+                        }
+                        Err(e) => e.into(),
+                    };
+                }
+            }
+            None => {}
         }
         next_frame().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn furnace_actions_fit_and_hit_separately_at_small_and_large_sizes() {
+        for (w, h) in [(320., 210.), (550., 420.), (1280., 720.), (1920., 1080.)] {
+            let (panel, k) = furnace_layout(w, h);
+            assert!(
+                panel.x >= 0. && panel.y >= 0. && panel.x + panel.w <= w && panel.y + panel.h <= h
+            );
+            let buttons: Vec<_> = (0..5).map(|i| furnace_button(panel, k, i)).collect();
+            for (i, b) in buttons.iter().enumerate() {
+                let center = vec2(b.x + b.w / 2., b.y + b.h / 2.);
+                assert!(panel.contains(center) && b.y + b.h <= panel.y + panel.h);
+                assert!(
+                    buttons
+                        .iter()
+                        .enumerate()
+                        .all(|(j, q)| q.contains(center) == (i == j))
+                );
+            }
+        }
     }
 }

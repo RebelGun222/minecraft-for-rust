@@ -22,6 +22,10 @@ pub(crate) enum Item {
     Coal,
     #[serde(rename = "atomic:raw_iron")]
     RawIron,
+    #[serde(rename = "atomic:furnace")]
+    Furnace,
+    #[serde(rename = "atomic:iron_ingot")]
+    IronIngot,
 }
 impl Item {
     pub fn label(self) -> &'static str {
@@ -35,6 +39,8 @@ impl Item {
             Self::StonePickaxe => "Stone pickaxe",
             Self::Coal => "Coal",
             Self::RawIron => "Raw iron",
+            Self::Furnace => "Furnace",
+            Self::IronIngot => "Iron ingot",
         }
     }
 }
@@ -142,7 +148,7 @@ impl Catalog {
                 || format!("invalid stack or durability {:?}", item.id),
             )?;
         }
-        ensure(items.len() == 9, || "incomplete item catalog".into())?;
+        ensure(items.len() == 11, || "incomplete item catalog".into())?;
         for r in &self.recipes {
             ensure(
                 r.id.starts_with("atomic:") && recipes.insert(r.id.as_str()),
@@ -150,9 +156,12 @@ impl Catalog {
             )?;
             ensure(
                 r.rule.as_deref().is_none_or(|id| {
-                    id == "minecraft:stone_pickaxe"
-                        && r.output == Item::StonePickaxe
-                        && r.station == Station::Workbench
+                    r.station == Station::Workbench
+                        && matches!(
+                            (id, r.output),
+                            ("minecraft:stone_pickaxe", Item::StonePickaxe)
+                                | ("minecraft:furnace", Item::Furnace)
+                        )
                 }),
                 || format!("bad rule reference {}", r.id),
             )?;
@@ -274,7 +283,7 @@ mod tests {
     fn published_catalog_recognizes_each_block_id_and_wood_axis_alias() {
         let c = Catalog::load();
         c.validate().unwrap();
-        assert_eq!(c.blocks.len(), 9);
+        assert_eq!(c.blocks.len(), 10);
         assert!(c.state("atomic:stone", "default").is_some());
         assert!(c.state("atomic:stone", "axis=y").is_none());
         let wood = c.state("atomic:wood", "default").unwrap();
@@ -284,8 +293,16 @@ mod tests {
         assert!(c.state("atomic:wood", "axis=w").is_none());
         assert_eq!(
             c.blocks.iter().map(|b| b.axes.len().max(1)).sum::<usize>(),
-            11
+            12
         );
+        let furnace = c.state("atomic:furnace", "default").unwrap();
+        assert!(furnace.fallback && furnace.axes.is_empty());
+        assert!(c.state("atomic:furnace", "axis=x").is_none());
+        assert_eq!(
+            c.item_from_java("minecraft:iron_ingot"),
+            Some(Item::IronIngot)
+        );
+
         assert!(c.state("minecraft:stone", "default").is_none());
     }
     #[test]

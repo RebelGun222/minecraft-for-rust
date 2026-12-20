@@ -223,3 +223,56 @@ fn tiny_public_pack_and_local_reference_are_compatible_on_the_playable_slice() {
         );
     }
 }
+
+#[test]
+fn embedded_furnace_and_iron_shapes_match_the_exact_263_offline_reference() {
+    let builtin = RuleSet::embedded_processing();
+    let cobble = Some("minecraft:cobblestone");
+    let ring = [[cobble; 3], [cobble, None, cobble], [cobble; 3]];
+    assert_eq!(
+        builtin
+            .matches("minecraft:furnace", true, &ring)
+            .unwrap()
+            .unwrap()
+            .item,
+        "minecraft:furnace"
+    );
+    assert!(
+        builtin
+            .matches("minecraft:furnace", false, &ring)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        builtin
+            .matches("minecraft:furnace", true, &[[cobble; 3]; 3])
+            .unwrap()
+            .is_none()
+    );
+
+    let iron_id = "minecraft:iron_ingot_from_smelting_raw_iron";
+    let p = builtin
+        .processing(iron_id, ProcessingStation::Furnace, "minecraft:raw_iron")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (p.output.count, p.recipe_ticks, p.experience),
+        (1, Some(200), Some(0.7))
+    );
+    assert_eq!(p.remainder, ProcessingRemainder::None);
+    if let Some(path) = std::env::var_os("ATOMIC_TEST_RULES") {
+        let local = RuleSet::load_path(std::path::Path::new(&path)).unwrap();
+        assert_eq!(
+            builtin.matches("minecraft:furnace", true, &ring),
+            local.matches("minecraft:furnace", true, &ring)
+        );
+        let q = local
+            .processing(iron_id, ProcessingStation::Furnace, "minecraft:raw_iron")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (p.output, p.recipe_ticks, p.experience),
+            (q.output, q.recipe_ticks, q.experience)
+        );
+    }
+}

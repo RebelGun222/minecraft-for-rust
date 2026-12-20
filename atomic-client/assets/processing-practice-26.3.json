@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "target": "26.3",
+  "provenance": "Atomic observed factual subset: furnace ring and raw iron smelting. No source JSON transferred.",
+  "items": [
+    "minecraft:cobblestone",
+    "minecraft:blackstone",
+    "minecraft:cobbled_deepslate",
+    "minecraft:furnace",
+    "minecraft:raw_iron",
+    "minecraft:iron_ingot"
+  ],
+  "item_tags": {
+    "minecraft:stone_crafting_materials": [
+      "minecraft:cobblestone",
+      "minecraft:blackstone",
+      "minecraft:cobbled_deepslate"
+    ]
+  },
+  "enchantment_tags": {},
+  "recipes": {
+    "minecraft:furnace": {
+      "kind": "shaped",
+      "station": "workbench",
+      "mirror": true,
+      "shape": [
+        [
+          [
+            "#minecraft:stone_crafting_materials"
+          ],
+          [
+            "#minecraft:stone_crafting_materials"
+          ],
+          [
+            "#minecraft:stone_crafting_materials"
+          ]
+        ],
+        [
+          [
+            "#minecraft:stone_crafting_materials"
+          ],
+          null,
+          [
+            "#minecraft:stone_crafting_materials"
+          ]
+        ],
+        [
+          [
+            "#minecraft:stone_crafting_materials"
+          ],
+          [
+            "#minecraft:stone_crafting_materials"
+          ],
+          [
+            "#minecraft:stone_crafting_materials"
+          ]
+        ]
+      ],
+      "result": {
+        "item": "minecraft:furnace",
+        "count": 1
+      },
+      "remainders": {}
+    },
+    "minecraft:iron_ingot_from_smelting_raw_iron": {
+      "kind": "processing",
+      "station": "smelting",
+      "ingredient": [
+        "minecraft:raw_iron"
+      ],
+      "result": {
+        "item": "minecraft:iron_ingot",
+        "count": 1
+      },
+      "ticks": 200,
+      "experience": 0.7,
+      "remainders": {}
+    }
+  },
+  "loot": {}
+}

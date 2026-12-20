@@ -2,10 +2,11 @@ use crate::rules::{LootContext, RuleSet};
 use crate::{
     Cell, Failure, Material, World, WorldDoc, allowed,
     catalog::{Item, PickTier, catalog},
-    preserve_before_v3, read_existing_save, write_save,
+    furnace::{Furnace, FurnaceRule, FurnaceSlot},
+    preserve_before_v3, preserve_save_copy, read_existing_save, write_save,
 };
 use serde::{Deserialize, Serialize};
-use std::{path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 pub(crate) use crate::catalog::Station;
 const SLOT_COUNT: usize = 9;
@@ -13,6 +14,7 @@ const PICKUP_DELAY: u16 = 10;
 const PICKUP_RADIUS: f32 = 3.25; // Training scenario; not a measured Java distance.
 const MAX_DROPS: usize = 8192;
 const SAVE_LIMIT: u64 = 4 * 1024 * 1024;
+const MAX_FURNACES: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +55,8 @@ struct Save {
     world: WorldDoc,
     slots: [Option<Stack>; SLOT_COUNT],
     drops: Vec<Drop>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    furnaces: Vec<(Cell, Furnace)>,
 }
 
 pub(crate) struct Survival {
@@ -61,6 +65,8 @@ pub(crate) struct Survival {
     progress: Option<(TargetWork, u16)>,
     practice: bool,
     rules: Option<Arc<RuleSet>>,
+    furnaces: BTreeMap<Cell, Furnace>,
+    processing_format: bool,
 }
 
 impl Survival {
@@ -71,6 +77,8 @@ impl Survival {
             progress: None,
             practice: false,
             rules: None,
+            furnaces: BTreeMap::new(),
+            processing_format: false,
         }
     }
 
@@ -184,6 +192,69 @@ impl Survival {
         count
     }
 
+    fn processing_item(item: Item) -> bool {
+        matches!(item, Item::Furnace | Item::IronIngot)
+    }
+
+    const fn furnace_item(slot: FurnaceSlot) -> Item {
+        match slot {
+            FurnaceSlot::RawIron => Item::RawIron,
+            FurnaceSlot::Coal => Item::Coal,
+            FurnaceSlot::Ingot => Item::IronIngot,
+        }
+    }
+
+    pub fn furnace(&self, cell: Cell) -> Option<&Furnace> {
+        self.furnaces.get(&cell)
+    }
+
+    pub fn furnace_transfer(
+        &mut self,
+        cell: Cell,
+        slot: FurnaceSlot,
+        into: bool,
+    ) -> Result<(), &'static str> {
+        let active = self
+            .furnaces
+            .get_mut(&cell)
+            .ok_or("No Atomic furnace here")?;
+        let mut f = *active;
+        let mut bag = self.slots;
+        let item = Self::furnace_item(slot);
+        if into {
+            if slot == FurnaceSlot::Ingot {
+                return Err("The furnace output cannot accept items");
+            }
+            if Self::remove(&mut bag, item, 1) != 0 {
+                return Err("Not in the hotbar");
+            }
+            if f.add(slot, 1) != 0 {
+                return Err("Furnace slot is full");
+            }
+        } else {
+            if f.take(slot, 1) != 1 {
+                return Err("Furnace slot is empty");
+            }
+            if Self::insert(&mut bag, item, 1) != 0 {
+                return Err("Hotbar is full");
+            }
+        }
+        *active = f;
+        self.slots = bag;
+        Ok(())
+    }
+
+    pub fn tick_furnaces(&mut self, ticks: u16) -> usize {
+        if self.furnaces.is_empty() || ticks == 0 {
+            return 0;
+        }
+        let rule = FurnaceRule::practice();
+        self.furnaces
+            .values_mut()
+            .map(|f| usize::from(f.tick(rule, ticks)))
+            .sum()
+    }
+
     pub fn craft(&mut self, recipe: usize, station: Station) -> Result<(), &'static str> {
         let r = catalog().recipes.get(recipe).ok_or("Unknown recipe")?;
         if r.station == Station::Workbench && station != Station::Workbench {
@@ -197,16 +268,19 @@ impl Survival {
             for s in self.slots.iter().flatten() {
                 inv.push((catalog().item(s.item).java_key.clone(), u16::from(s.count)));
             }
-            let (out, used) = self
-                .rules()
+            let rules = if r.output == Item::Furnace {
+                RuleSet::embedded_processing()
+            } else {
+                self.rules()
+            };
+            let (out, used) = rules
                 .plan(id, true, &inv)
                 .map_err(|_| "Imported recipe is not compatible")?
                 .ok_or("Not enough ingredients")?;
             if catalog().item(r.output).java_key != out.item || out.count != u16::from(r.amount) {
                 return Err("Imported recipe output differs");
             }
-            let remainders = self
-                .rules()
+            let remainders = rules
                 .remainders(id, &used)
                 .map_err(|_| "Imported recipe remainders are unknown")?;
             let mut candidate = self.slots;
@@ -230,6 +304,7 @@ impl Survival {
                 }
             }
             self.slots = candidate;
+            self.processing_format |= r.output == Item::Furnace;
             return Ok(());
         }
         let mut candidate = self.slots;
@@ -261,8 +336,19 @@ impl Survival {
         let Some(kind) = catalog().item(s.item).place else {
             return false;
         };
+        if kind == Material::Furnace
+            && (!self.practice
+                || self.furnaces.len() >= MAX_FURNACES
+                || self.furnaces.contains_key(&cell))
+        {
+            return false;
+        }
         if !world.place_against(cell, against, kind) {
             return false;
+        }
+        if kind == Material::Furnace {
+            self.furnaces.insert(cell, Furnace::default());
+            self.processing_format = true;
         }
         s.count -= 1;
         if s.count == 0 {
@@ -286,6 +372,10 @@ impl Survival {
             self.progress = None;
             return Mining::Idle;
         };
+        if block == Material::Furnace && self.furnace(cell).is_some_and(|f| f.has_items()) {
+            self.progress = None;
+            return Mining::Failed("Take the contents out before breaking the furnace".into());
+        }
         let item = self.slots.get(slot).copied().flatten().map(|s| s.item);
         let work = TargetWork {
             cell,
@@ -354,6 +444,9 @@ impl Survival {
         if !world.set(cell, false) {
             return Mining::Idle;
         }
+        if block == Material::Furnace {
+            self.furnaces.remove(&cell);
+        }
         if let Some(item) = drop {
             self.drops.push(Drop { cell, item, age: 0 });
         }
@@ -392,15 +485,32 @@ impl Survival {
 
     pub fn save(&self, world: &World, path: &Path) -> Result<(), Failure> {
         let mut next = Save {
-            version: if self.practice { 2 } else { 1 },
+            version: if self.processing_format {
+                3
+            } else if self.practice {
+                2
+            } else {
+                1
+            },
             world: world.document(),
             slots: self.slots,
             drops: self.drops.clone(),
+            furnaces: self
+                .furnaces
+                .iter()
+                .map(|(cell, state)| (*cell, *state))
+                .collect(),
         };
         if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
             let previous: Save = serde_json::from_slice(&bytes)?;
             let version = previous.world.version;
+            let previous_format = previous.version;
             Self::decode(previous, self.practice, None)?;
+            if previous_format == 3 {
+                next.version = 3;
+            } else if next.version == 3 {
+                preserve_save_copy(path, &bytes, "pre-furnace-v3")?;
+            }
             preserve_before_v3(path, &bytes, version, &mut next.world)?;
         }
         write_save(path, &next)
@@ -437,10 +547,18 @@ impl Survival {
         practice: bool,
         rules: Option<Arc<RuleSet>>,
     ) -> Result<(World, Self), Failure> {
-        if d.version != if practice { 2 } else { 1 }
+        let valid_version = if practice {
+            matches!(d.version, 2 | 3)
+        } else {
+            d.version == 1
+        };
+        let processing = d.version == 3 && practice;
+        if !valid_version
+            || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
             || d.slots.iter().flatten().any(|s| {
                 let i = catalog().item(s.item);
                 (!practice && matches!(s.item, Item::StonePickaxe | Item::Coal | Item::RawIron))
+                    || !processing && Self::processing_item(s.item)
                     || s.count == 0
                     || s.count > i.stack_limit
                     || (i.durability == 0 && s.wear != 0
@@ -450,6 +568,7 @@ impl Survival {
             || d.drops.iter().any(|d| {
                 !allowed(d.cell)
                     || d.age > PICKUP_DELAY
+                    || !processing && Self::processing_item(d.item)
                     || (!practice
                         && matches!(d.item, Item::Coal | Item::RawIron | Item::StonePickaxe))
             })
@@ -461,14 +580,34 @@ impl Survival {
         {
             return Err("Unsupported survival save version or inventory".into());
         }
+        let world = World::from_document(d.world)?;
+        let mut furnaces = BTreeMap::new();
+        if processing {
+            let rule = FurnaceRule::practice();
+            for (cell, state) in d.furnaces {
+                if world.material(cell) != Some(Material::Furnace)
+                    || !state.valid(rule)
+                    || furnaces.insert(cell, state).is_some()
+                {
+                    return Err("Invalid furnace record; original save was not changed".into());
+                }
+            }
+        }
+        if world.cells().any(|cell| {
+            world.material(cell) == Some(Material::Furnace) && !furnaces.contains_key(&cell)
+        }) {
+            return Err("Missing furnace state; original save was not changed".into());
+        }
         Ok((
-            World::from_document(d.world)?,
+            world,
             Self {
                 slots: d.slots,
                 drops: d.drops,
                 progress: None,
                 practice,
                 rules,
+                furnaces,
+                processing_format: processing,
             },
         ))
     }
@@ -477,7 +616,116 @@ impl Survival {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::furnace::FurnaceSlot;
     use crate::hit;
+
+    #[test]
+    fn practice_furnace_old_save_backup_and_resume_exact_progress() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("mine-practice.json");
+        let (mut w, mut s) = Survival::open_practice(&path).unwrap();
+        s.save(&w, &path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&original).unwrap()["version"],
+            2
+        );
+
+        s.add(Item::Cobblestone, 7);
+        assert!(s.craft(5, Station::Workbench).is_err());
+        assert_eq!(s.count(Item::Cobblestone), 7);
+        s.add(Item::Cobblestone, 1);
+        assert!(s.craft(5, Station::Hands).is_err());
+        s.craft(5, Station::Workbench).unwrap();
+        let slot = s
+            .slots
+            .iter()
+            .position(|v| v.is_some_and(|x| x.item == Item::Furnace))
+            .unwrap();
+        let cell = [1, 1, 2];
+        assert!(s.place_against(&mut w, cell, [1, 0, 2], slot));
+        assert_eq!(w.material(cell), Some(Material::Furnace));
+        assert!(
+            s.furnace_transfer(cell, FurnaceSlot::RawIron, true)
+                .is_err()
+        );
+        s.add(Item::RawIron, 1);
+        s.add(Item::Coal, 1);
+        s.furnace_transfer(cell, FurnaceSlot::RawIron, true)
+            .unwrap();
+        s.furnace_transfer(cell, FurnaceSlot::Coal, true).unwrap();
+        s.tick_furnaces(199);
+        assert_eq!(s.furnace(cell).unwrap().cooking(), 199);
+        assert_eq!(s.furnace(cell).unwrap().count(FurnaceSlot::Ingot), 0);
+        s.save(&w, &path).unwrap();
+        assert_eq!(
+            std::fs::read(temp.path().join("mine-practice.pre-furnace-v3.json")).unwrap(),
+            original
+        );
+
+        let (mut w, mut s) = Survival::open_practice(&path).unwrap();
+        assert_eq!(s.furnace(cell).unwrap().cooking(), 199);
+        assert!(matches!(
+            s.mine(&mut w, Some(cell), true, 0, 999),
+            Mining::Failed(_)
+        ));
+        s.tick_furnaces(1);
+        assert_eq!(s.furnace(cell).unwrap().burn(), 1400);
+        assert_eq!(s.furnace(cell).unwrap().count(FurnaceSlot::Ingot), 1);
+        s.furnace_transfer(cell, FurnaceSlot::Ingot, false).unwrap();
+        assert_eq!(s.count(Item::IronIngot), 1);
+        s.save(&w, &path).unwrap();
+
+        let (_, s) = Survival::open_practice(&path).unwrap();
+        assert_eq!(s.count(Item::IronIngot), 1);
+        assert_eq!(s.furnace(cell).unwrap().burn(), 1400);
+        assert_eq!(
+            std::fs::read(temp.path().join("mine-practice.pre-furnace-v3.json")).unwrap(),
+            original
+        );
+    }
+    #[test]
+    fn furnace_rejects_bad_state_and_a_full_hotbar_without_losing_items() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("mine-practice.json");
+        let (mut w, mut s) = Survival::open_practice(&path).unwrap();
+        s.add(Item::Furnace, 1);
+        let cell = [1, 1, 2];
+        assert!(s.place_against(&mut w, cell, [1, 0, 2], 0));
+        s.add(Item::RawIron, 1);
+        s.add(Item::Coal, 1);
+        s.furnace_transfer(cell, FurnaceSlot::RawIron, true)
+            .unwrap();
+        s.furnace_transfer(cell, FurnaceSlot::Coal, true).unwrap();
+        s.tick_furnaces(200);
+        let untouched = *s.furnace(cell).unwrap();
+        s.slots.fill(Some(Stack {
+            item: Item::Cobblestone,
+            count: 64,
+            wear: 0,
+        }));
+        assert!(s.furnace_transfer(cell, FurnaceSlot::Ingot, false).is_err());
+        assert_eq!(s.furnace(cell), Some(&untouched));
+        s.save(&w, &path).unwrap();
+        let source = std::fs::read(&path).unwrap();
+        for field in ["missing", "bad_ticks", "duplicate", "future_version"] {
+            let mut raw = serde_json::from_slice::<serde_json::Value>(&source).unwrap();
+            match field {
+                "missing" => raw["furnaces"] = serde_json::json!([]),
+                "bad_ticks" => raw["furnaces"][0][1]["burn"] = serde_json::json!(9000),
+                "duplicate" => {
+                    raw["furnaces"] = serde_json::json!([raw["furnaces"][0], raw["furnaces"][0]])
+                }
+                _ => raw["version"] = serde_json::json!(255),
+            }
+            let changed = serde_json::to_vec(&raw).unwrap();
+            std::fs::write(&path, &changed).unwrap();
+            assert!(Survival::open_practice(&path).is_err(), "{field}");
+            assert!(s.save(&w, &path).is_err(), "{field}");
+            assert_eq!(std::fs::read(&path).unwrap(), changed);
+        }
+    }
+
     fn recipe(s: &mut Survival, recipe: usize, station: Station) {
         s.craft(recipe, station).unwrap();
     }

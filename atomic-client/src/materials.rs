@@ -15,12 +15,13 @@ pub enum Material {
     CoalOre,
     #[serde(rename = "iron_ore")]
     IronOre,
+    Furnace,
 }
 
 impl Material {
     pub const ALL: [Self; 4] = [Self::Grass, Self::Dirt, Self::Stone, Self::Wood];
 
-    pub(crate) const CATALOG: [Self; 9] = [
+    pub(crate) const CATALOG: [Self; 10] = [
         Self::Grass,
         Self::Dirt,
         Self::Stone,
@@ -30,6 +31,7 @@ impl Material {
         Self::Cobblestone,
         Self::CoalOre,
         Self::IronOre,
+        Self::Furnace,
     ];
 
     pub(crate) fn catalog_id(self) -> &'static str {
@@ -43,6 +45,7 @@ impl Material {
             Self::Cobblestone => "atomic:cobblestone",
             Self::CoalOre => "atomic:coal_ore",
             Self::IronOre => "atomic:iron_ore",
+            Self::Furnace => "atomic:furnace",
         }
     }
 
@@ -57,6 +60,7 @@ impl Material {
             Self::Cobblestone => "Cobblestone",
             Self::CoalOre => "Coal ore",
             Self::IronOre => "Iron ore",
+            Self::Furnace => "Furnace",
         }
     }
 
@@ -86,7 +90,10 @@ impl Material {
             (Self::Grass, 1) => Tile::GrassTop,
             (Self::Grass, -1) | (Self::Dirt, _) => Tile::Dirt,
             (Self::Grass, _) => Tile::GrassSide,
-            (Self::Stone | Self::Cobblestone | Self::CoalOre | Self::IronOre, _) => Tile::Stone,
+            (
+                Self::Stone | Self::Cobblestone | Self::CoalOre | Self::IronOre | Self::Furnace,
+                _,
+            ) => Tile::Stone,
             (Self::Wood | Self::CraftingTable, 0) => Tile::Bark,
             (Self::Wood | Self::CraftingTable | Self::Planks, _) => Tile::WoodEnd,
         }

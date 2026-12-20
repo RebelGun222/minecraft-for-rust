@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "target": "26.3",
+  "station": "minecraft:furnace",
+  "item": "minecraft:coal",
+  "burn_ticks": 1600,
+  "speed_multiplier": 1.0
+}

@@ -161,6 +161,24 @@
       "loot_table": "minecraft:blocks/iron_ore",
       "hardness_reference": 3.0,
       "blast_resistance_reference": 3.0
+    },
+    {
+      "id": "atomic:furnace",
+      "java_key": "minecraft:furnace",
+      "hardness_reference": 3.5,
+      "blast_resistance_reference": 3.5,
+      "state": "default",
+      "textures": [
+        "stone",
+        "stone",
+        "stone"
+      ],
+      "fallback": true,
+      "recipe": "atomic:furnace",
+      "hand_ticks": 180,
+      "pick_ticks": 54,
+      "needs_pick": true,
+      "drop": "atomic:furnace"
     }
   ],
   "items": [
@@ -227,6 +245,24 @@
     {
       "id": "atomic:raw_iron",
       "java_key": "minecraft:raw_iron",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
+    },
+    {
+      "id": "atomic:furnace",
+      "java_key": "minecraft:furnace",
+      "pick_tier": null,
+      "mining_speed_reference": null,
+      "stack_limit": 64,
+      "durability": 0,
+      "place": "furnace"
+    },
+    {
+      "id": "atomic:iron_ingot",
+      "java_key": "minecraft:iron_ingot",
+      "pick_tier": null,
+      "mining_speed_reference": null,
       "stack_limit": 64,
       "durability": 0,
       "place": null
@@ -299,6 +335,19 @@
         [
           "atomic:stick",
           2
+        ]
+      ]
+    },
+    {
+      "id": "atomic:furnace",
+      "rule": "minecraft:furnace",
+      "output": "atomic:furnace",
+      "amount": 1,
+      "station": "workbench",
+      "input": [
+        [
+          "atomic:cobblestone",
+          8
         ]
       ]
     }

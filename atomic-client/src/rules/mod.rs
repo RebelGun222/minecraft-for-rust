@@ -65,6 +65,46 @@ enum Station {
     CampfireCooking,
     Stonecutting,
 }
+
+/// A processor is not interchangeable with another by recipe ID alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessingStation {
+    Furnace,
+    BlastFurnace,
+    Smoker,
+    Campfire,
+    Stonecutter,
+}
+
+impl From<ProcessingStation> for Station {
+    fn from(public: ProcessingStation) -> Self {
+        match public {
+            ProcessingStation::Furnace => Self::Smelting,
+            ProcessingStation::BlastFurnace => Self::Blasting,
+            ProcessingStation::Smoker => Self::Smoking,
+            ProcessingStation::Campfire => Self::CampfireCooking,
+            ProcessingStation::Stonecutter => Self::Stonecutting,
+        }
+    }
+}
+
+/// Remainder of this particular recipe input, not a bucket from fuel or food.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ProcessingRemainder<'rules> {
+    Unknown,
+    None,
+    Item(&'rules Product),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProcessingPlan<'rules> {
+    pub output: &'rules Product,
+    /// None means an untimed station. Fuel multipliers are separate.
+    pub recipe_ticks: Option<u32>,
+    pub experience: Option<f64>,
+    pub remainder: ProcessingRemainder<'rules>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
@@ -455,6 +495,14 @@ impl RuleSet {
                 .expect("checked embedded rules")
         })
     }
+    pub(crate) fn embedded_processing() -> &'static Self {
+        static RULES: OnceLock<RuleSet> = OnceLock::new();
+        RULES.get_or_init(|| {
+            Self::parse(include_bytes!("../../assets/processing-practice-26.3.json"))
+                .expect("checked Atomic processing rules")
+        })
+    }
+
     pub fn counts(&self) -> (usize, usize) {
         (self.recipes.len(), self.loot.len())
     }
@@ -553,10 +601,18 @@ impl RuleSet {
                     && (r.show_notification.is_none() || r.kind == RecipeKind::Shaped),
                 || format!("invalid recipe metadata {n}"),
             )?;
-            if r.kind == RecipeKind::Processing && r.station != Station::Stonecutting {
-                require(r.ticks.is_some() && r.experience.is_some(), || {
-                    format!("missing cooking values {n}")
-                })?;
+            if r.kind == RecipeKind::Processing {
+                if r.station == Station::Stonecutting {
+                    require(r.ticks.is_none() && r.experience.is_none(), || {
+                        format!("untimed recipe has cooking values {n}")
+                    })?;
+                } else {
+                    require(
+                        r.ticks.is_some_and(|t| (1..=65535).contains(&t))
+                            && r.experience.is_some_and(|v| (0.0..=65535.0).contains(&v)),
+                        || format!("invalid or missing cooking values {n}"),
+                    )?;
+                }
             }
             let parts = r.parts();
             require(!parts.is_empty(), || format!("no ingredients {n}"))?;
@@ -811,6 +867,40 @@ impl RuleSet {
             )
         })
     }
+    /// Read a checked processing plan. Merely loading it cannot craft anything.
+    pub fn processing<'rules>(
+        &'rules self,
+        id: &str,
+        station: ProcessingStation,
+        item: &str,
+    ) -> Check<Option<ProcessingPlan<'rules>>> {
+        let r = self
+            .recipes
+            .get(id)
+            .ok_or_else(|| format!("unknown recipe {id}"))?;
+        if r.kind != RecipeKind::Processing
+            || r.station != Station::from(station)
+            || !r
+                .ingredient
+                .as_ref()
+                .is_some_and(|c| self.in_options(item, c))
+        {
+            return Ok(None);
+        }
+        let remainder = match r.remainders.as_ref() {
+            None => ProcessingRemainder::Unknown,
+            Some(map) => map
+                .get(item)
+                .map_or(ProcessingRemainder::None, ProcessingRemainder::Item),
+        };
+        Ok(Some(ProcessingPlan {
+            output: &r.result,
+            recipe_ticks: r.ticks,
+            experience: r.experience,
+            remainder,
+        }))
+    }
+
     pub fn matches<'a>(
         &'a self,
         id: &str,

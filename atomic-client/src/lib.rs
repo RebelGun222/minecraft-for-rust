@@ -53,6 +53,7 @@ pub fn allowed([x, y, z]: Cell) -> bool {
 
 mod catalog;
 mod client_nav;
+mod furnace;
 pub use client_nav::{ClientView, ReturnChoice};
 mod hotbar;
 mod materials;
@@ -253,7 +254,10 @@ fn preserve_before_v3(
     if next.version != 3 {
         return Ok(());
     }
+    preserve_save_copy(path, original, "pre-v3")
+}
 
+fn preserve_save_copy(path: &Path, original: &[u8], suffix: &str) -> Result<(), Failure> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -261,9 +265,9 @@ fn preserve_before_v3(
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("world");
     for i in 0..1000 {
         let key = if i == 0 {
-            format!("{stem}.pre-v3.json")
+            format!("{stem}.{suffix}.json")
         } else {
-            format!("{stem}.pre-v3.{i}.json")
+            format!("{stem}.{suffix}.{i}.json")
         };
         let destination = dir.join(key);
         match fs::symlink_metadata(&destination) {
@@ -290,7 +294,7 @@ fn preserve_before_v3(
             Err(e) => return Err(e.into()),
         }
     }
-    Err("No free filename for the pre-v3 backup; original save unchanged".into())
+    Err(format!("No free filename for the {suffix} backup; original save unchanged").into())
 }
 
 fn write_save(path: &Path, doc: &impl Serialize) -> Result<(), Failure> {
