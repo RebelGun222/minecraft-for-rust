@@ -29,6 +29,10 @@ impl Player {
         }
     }
 
+    pub fn position(&self) -> Vec3 {
+        self.feet
+    }
+
     pub fn eye(&self) -> Vec3 {
         self.feet + Vec3::Y * EYE
     }

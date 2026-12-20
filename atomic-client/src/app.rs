@@ -15,7 +15,7 @@ pub fn config() -> Conf {
     }
 }
 
-fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
+pub(crate) fn mesh(world: &World, textures: &[Texture2D]) -> Vec<Mesh> {
     let mut result = Vec::new();
     let new_mesh = |tex: &Texture2D| Mesh {
         vertices: Vec::new(),
@@ -105,7 +105,7 @@ pub async fn error_screen(message: &str) {
     }
 }
 
-fn upload(pixels: &image::RgbaImage) -> Texture2D {
+pub(crate) fn upload(pixels: &image::RgbaImage) -> Texture2D {
     let tex = Texture2D::from_rgba8(
         pixels.width() as u16,
         pixels.height() as u16,

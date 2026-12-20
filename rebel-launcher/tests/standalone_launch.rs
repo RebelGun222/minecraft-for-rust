@@ -51,3 +51,23 @@ fn prevents_concurrent_writes_to_the_same_world_until_process_exits() {
     drop(lock);
     assert!(paths.lock_world().is_ok());
 }
+
+#[test]
+fn survival_is_a_separate_exact_command_and_save_path() {
+    use rebel_launcher::standalone::{Mode, SURVIVAL_FLAG, game_command_mode, game_mode};
+    let temp=tempfile::tempdir().unwrap();
+    let creative=GamePaths::from_data_dir(temp.path()).unwrap();
+    let survival=GamePaths::from_data_dir(temp.path()).unwrap().for_mode(Mode::Survival);
+    creative.prepare().unwrap();
+    std::fs::write(&creative.world,b"keep").unwrap();
+    assert!(survival.world.ends_with("survival.json"));
+    assert_eq!(creative.resources,survival.resources);
+    assert_eq!(game_mode([OsStr::new(SURVIVAL_FLAG)]),Some(Mode::Survival));
+    assert!(!game_requested([OsStr::new(SURVIVAL_FLAG)]));
+    assert_eq!(game_mode([OsStr::new(SURVIVAL_FLAG),OsStr::new(GAME_FLAG)]),None);
+    let command = game_command_mode(Path::new("Atomic.exe"), Mode::Survival);
+    assert_eq!(command.get_args().collect::<Vec<_>>(),[OsStr::new(SURVIVAL_FLAG)]);
+    let _a=creative.lock_world().unwrap();
+    let _b=survival.lock_world().unwrap();
+    assert_eq!(std::fs::read(&creative.world).unwrap(),b"keep");
+}

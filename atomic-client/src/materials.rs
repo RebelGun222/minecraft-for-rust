@@ -7,10 +7,36 @@ pub enum Material {
     Dirt,
     Stone,
     Wood,
+    Planks,
+    #[serde(rename = "crafting_table")]
+    CraftingTable,
+    Cobblestone,
 }
 
 impl Material {
     pub const ALL: [Self; 4] = [Self::Grass, Self::Dirt, Self::Stone, Self::Wood];
+
+    pub(crate) const CATALOG: [Self; 7] = [
+        Self::Grass,
+        Self::Dirt,
+        Self::Stone,
+        Self::Wood,
+        Self::Planks,
+        Self::CraftingTable,
+        Self::Cobblestone,
+    ];
+
+    pub(crate) fn catalog_id(self) -> &'static str {
+        match self {
+            Self::Grass => "atomic:grass",
+            Self::Dirt => "atomic:dirt",
+            Self::Stone => "atomic:stone",
+            Self::Wood => "atomic:wood",
+            Self::Planks => "atomic:planks",
+            Self::CraftingTable => "atomic:crafting_table",
+            Self::Cobblestone => "atomic:cobblestone",
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -18,6 +44,9 @@ impl Material {
             Self::Dirt => "Dirt",
             Self::Stone => "Stone",
             Self::Wood => "Wood",
+            Self::Planks => "Planks",
+            Self::CraftingTable => "Crafting table",
+            Self::Cobblestone => "Cobblestone",
         }
     }
 
@@ -26,9 +55,9 @@ impl Material {
             (Self::Grass, 1) => Tile::GrassTop,
             (Self::Grass, -1) | (Self::Dirt, _) => Tile::Dirt,
             (Self::Grass, _) => Tile::GrassSide,
-            (Self::Stone, _) => Tile::Stone,
-            (Self::Wood, 0) => Tile::Bark,
-            (Self::Wood, _) => Tile::WoodEnd,
+            (Self::Stone | Self::Cobblestone, _) => Tile::Stone,
+            (Self::Wood | Self::CraftingTable, 0) => Tile::Bark,
+            (Self::Wood | Self::CraftingTable | Self::Planks, _) => Tile::WoodEnd,
         }
     }
 }
@@ -53,6 +82,17 @@ impl Tile {
         Self::Bark,
         Self::WoodEnd,
     ];
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::GrassTop => "grass-top",
+            Self::GrassSide => "grass-side",
+            Self::Dirt => "dirt",
+            Self::Stone => "stone",
+            Self::Bark => "bark",
+            Self::WoodEnd => "wood-end",
+        }
+    }
 
     pub fn png(self) -> &'static [u8] {
         match self {

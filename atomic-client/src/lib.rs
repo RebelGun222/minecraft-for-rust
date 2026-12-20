@@ -15,9 +15,11 @@ pub fn allowed([x, y, z]: Cell) -> bool {
     (-16..16).contains(&x) && (-8..32).contains(&y) && (-16..16).contains(&z)
 }
 
+mod catalog;
 mod hotbar;
 mod materials;
 mod movement;
+mod survival;
 pub use materials::{Material, Tile};
 
 #[derive(Serialize, Deserialize)]
@@ -53,7 +55,10 @@ impl World {
         if file.metadata()?.len() > 2 * 1024 * 1024 {
             return Err("Invalid save size".into());
         }
-        let doc: WorldDoc = serde_json::from_reader(BufReader::new(file))?;
+        Self::from_document(serde_json::from_reader(BufReader::new(file))?)
+    }
+
+    fn from_document(doc: WorldDoc) -> Result<Self, Failure> {
         if !matches!(doc.version, 1 | 2)
             || (doc.version == 1 && !doc.materials.is_empty())
             || doc.blocks.iter().any(|&cell| !allowed(cell))
@@ -72,14 +77,8 @@ impl World {
         })
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), Failure> {
-        let folder = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        fs::create_dir_all(folder)?;
-        let mut file = tempfile::NamedTempFile::new_in(folder)?;
-        let doc = WorldDoc {
+    fn document(&self) -> WorldDoc {
+        WorldDoc {
             version: if self.materials.is_empty() { 1 } else { 2 },
             blocks: self.blocks.clone(),
             materials: self
@@ -87,12 +86,11 @@ impl World {
                 .iter()
                 .map(|(&cell, &kind)| (cell, kind))
                 .collect(),
-        };
-        serde_json::to_writer(&mut file, &doc)?;
-        file.flush()?;
-        file.as_file().sync_all()?;
-        file.persist(path)?;
-        Ok(())
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), Failure> {
+        write_save(path, &self.document())
     }
 
     pub fn solid(&self, cell: Cell) -> bool {
@@ -129,6 +127,20 @@ impl World {
     pub fn cells(&self) -> impl Iterator<Item = Cell> + '_ {
         self.blocks.iter().copied()
     }
+}
+
+fn write_save(path: &Path, doc: &impl Serialize) -> Result<(), Failure> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer(&mut file, doc)?;
+    file.flush()?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
 }
 
 pub fn hit(world: &World, origin: [f32; 3], direction: [f32; 3], reach: f32) -> Option<Target> {
@@ -184,3 +196,4 @@ pub fn read_texture(path: &Path) -> Result<RgbaImage, Failure> {
 }
 
 pub mod app;
+pub mod survival_app;

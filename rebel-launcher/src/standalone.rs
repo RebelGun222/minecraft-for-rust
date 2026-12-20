@@ -8,14 +8,42 @@ use std::{
 
 pub const GAME_FLAG: &str = "--atomic-game";
 
-pub fn game_requested<'a>(args: impl IntoIterator<Item = &'a OsStr>) -> bool {
+pub const SURVIVAL_FLAG: &str = "--atomic-survival";
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Creative,
+    Survival,
+}
+
+pub fn game_mode<'a>(args: impl IntoIterator<Item = &'a OsStr>) -> Option<Mode> {
     let mut args = args.into_iter();
-    args.next() == Some(OsStr::new(GAME_FLAG)) && args.next().is_none()
+    let first = args.next()?;
+    if args.next().is_some() {
+        return None;
+    }
+    match first.to_str()? {
+        GAME_FLAG => Some(Mode::Creative),
+        SURVIVAL_FLAG => Some(Mode::Survival),
+        _ => None,
+    }
+}
+
+pub fn game_requested<'a>(args: impl IntoIterator<Item = &'a OsStr>) -> bool {
+    game_mode(args) == Some(Mode::Creative)
 }
 
 pub fn game_command(exe: &Path) -> Command {
+    game_command_mode(exe, Mode::Creative)
+}
+
+pub fn game_command_mode(exe: &Path, mode: Mode) -> Command {
     let mut command = Command::new(exe);
-    command.arg(GAME_FLAG);
+    command.arg(match mode {
+        Mode::Creative => GAME_FLAG,
+        Mode::Survival => SURVIVAL_FLAG,
+    });
     command
 }
 
@@ -28,7 +56,9 @@ pub struct GamePaths {
 impl GamePaths {
     pub fn from_data_dir(dir: &Path) -> io::Result<Self> {
         if !dir.is_absolute() {
-            return Err(io::Error::other("Путь к папке данных должен быть абсолютным"));
+            return Err(io::Error::other(
+                "Путь к папке данных должен быть абсолютным",
+            ));
         }
         let root = dir.join("Atomic").join("standalone");
         Ok(Self {
@@ -42,9 +72,19 @@ impl GamePaths {
         #[cfg(windows)]
         let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         #[cfg(not(windows))]
-        let dir = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from)
+        let dir = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")));
-        Self::from_data_dir(&dir.ok_or_else(|| io::Error::other("Не найдена папка данных пользователя"))?)
+        Self::from_data_dir(
+            &dir.ok_or_else(|| io::Error::other("Не найдена папка данных пользователя"))?,
+        )
+    }
+
+    pub fn for_mode(mut self, mode: Mode) -> Self {
+        if mode == Mode::Survival {
+            self.world.set_file_name("survival.json");
+        }
+        self
     }
 
     pub fn prepare(&self) -> io::Result<()> {
@@ -70,6 +110,6 @@ impl GamePaths {
             use std::os::windows::fs::OpenOptionsExt;
             options.share_mode(0);
         }
-        options.open(self.root.join("worlds").join("default.lock"))
+        options.open(self.world.with_extension("lock"))
     }
 }

@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "blocks": [
+    {
+      "id": "atomic:grass",
+      "state": "default",
+      "textures": [
+        "grass-top",
+        "grass-side",
+        "dirt"
+      ],
+      "hand_ticks": 18,
+      "pick_ticks": 18,
+      "drop": null,
+      "needs_pick": false,
+      "fallback": false,
+      "recipe": null
+    },
+    {
+      "id": "atomic:dirt",
+      "state": "default",
+      "textures": [
+        "dirt",
+        "dirt",
+        "dirt"
+      ],
+      "hand_ticks": 15,
+      "pick_ticks": 15,
+      "drop": null,
+      "needs_pick": false,
+      "fallback": false,
+      "recipe": null
+    },
+    {
+      "id": "atomic:stone",
+      "state": "default",
+      "textures": [
+        "stone",
+        "stone",
+        "stone"
+      ],
+      "hand_ticks": 150,
+      "pick_ticks": 23,
+      "drop": "atomic:cobblestone",
+      "needs_pick": true,
+      "fallback": false,
+      "recipe": null
+    },
+    {
+      "id": "atomic:wood",
+      "state": "default",
+      "textures": [
+        "wood-end",
+        "bark",
+        "wood-end"
+      ],
+      "hand_ticks": 60,
+      "pick_ticks": 60,
+      "drop": "atomic:wood",
+      "needs_pick": false,
+      "fallback": false,
+      "recipe": null
+    },
+    {
+      "id": "atomic:planks",
+      "state": "default",
+      "textures": [
+        "wood-end",
+        "wood-end",
+        "wood-end"
+      ],
+      "hand_ticks": 60,
+      "pick_ticks": 60,
+      "drop": "atomic:planks",
+      "needs_pick": false,
+      "fallback": true,
+      "recipe": "atomic:planks"
+    },
+    {
+      "id": "atomic:crafting_table",
+      "state": "default",
+      "textures": [
+        "wood-end",
+        "bark",
+        "wood-end"
+      ],
+      "hand_ticks": 75,
+      "pick_ticks": 75,
+      "drop": "atomic:crafting_table",
+      "needs_pick": false,
+      "fallback": true,
+      "recipe": "atomic:crafting_table"
+    },
+    {
+      "id": "atomic:cobblestone",
+      "state": "default",
+      "textures": [
+        "stone",
+        "stone",
+        "stone"
+      ],
+      "hand_ticks": 200,
+      "pick_ticks": 30,
+      "drop": "atomic:cobblestone",
+      "needs_pick": true,
+      "fallback": true,
+      "recipe": null
+    }
+  ],
+  "items": [
+    {
+      "id": "atomic:wood",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": "wood"
+    },
+    {
+      "id": "atomic:planks",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": "planks"
+    },
+    {
+      "id": "atomic:stick",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
+    },
+    {
+      "id": "atomic:crafting_table",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": "crafting_table"
+    },
+    {
+      "id": "atomic:wooden_pickaxe",
+      "stack_limit": 1,
+      "durability": 59,
+      "place": null
+    },
+    {
+      "id": "atomic:cobblestone",
+      "stack_limit": 64,
+      "durability": 0,
+      "place": "cobblestone"
+    }
+  ],
+  "recipes": [
+    {
+      "id": "atomic:planks",
+      "output": "atomic:planks",
+      "amount": 4,
+      "station": "hands",
+      "input": [
+        [
+          "atomic:wood",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "atomic:sticks",
+      "output": "atomic:stick",
+      "amount": 4,
+      "station": "hands",
+      "input": [
+        [
+          "atomic:planks",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "atomic:crafting_table",
+      "output": "atomic:crafting_table",
+      "amount": 1,
+      "station": "hands",
+      "input": [
+        [
+          "atomic:planks",
+          4
+        ]
+      ]
+    },
+    {
+      "id": "atomic:wooden_pickaxe",
+      "output": "atomic:wooden_pickaxe",
+      "amount": 1,
+      "station": "workbench",
+      "input": [
+        [
+          "atomic:planks",
+          3
+        ],
+        [
+          "atomic:stick",
+          2
+        ]
+      ]
+    }
+  ]
+}

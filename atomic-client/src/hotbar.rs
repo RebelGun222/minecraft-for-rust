@@ -85,6 +85,27 @@ impl BarLayout {
         textures: &[Texture2D],
         icon: &mut Mesh,
     ) {
+        self.draw_contents(
+            selected,
+            cursor,
+            material_at(selected).map(Material::label),
+            tooltip_alpha,
+            |i, p, size| {
+                if let Some(kind) = material_at(i) {
+                    draw_icon(icon, textures, kind, p, size)
+                }
+            },
+        );
+    }
+
+    pub(crate) fn draw_contents(
+        &self,
+        selected: usize,
+        cursor: Option<Vec2>,
+        tooltip: Option<&str>,
+        tooltip_alpha: f32,
+        mut draw_slot: impl FnMut(usize, Vec2, f32),
+    ) {
         let s = self.scale;
         if s == 0. {
             return;
@@ -149,12 +170,9 @@ impl BarLayout {
             Color::from_rgba(241, 242, 240, 255),
         );
         for (i, slot) in self.slots.iter().copied().enumerate() {
-            if let Some(material) = material_at(i) {
-                draw_icon(icon, textures, material, slot.center(), 14. * s);
-            }
+            draw_slot(i, slot.center(), 14. * s);
         }
-        if let Some(kind) = material_at(selected).filter(|_| tooltip_alpha > 0. && s >= 1.) {
-            let label = kind.label();
+        if let Some(label) = tooltip.filter(|_| tooltip_alpha > 0. && s >= 1.) {
             let font = (8. * s) as u16;
             let info = measure_text(label, None, font, 1.);
             let x = (b.center().x - info.width / 2.).floor();
@@ -197,7 +215,13 @@ pub(crate) fn icon_mesh() -> Mesh {
     }
 }
 
-fn draw_icon(mesh: &mut Mesh, textures: &[Texture2D], kind: Material, center: Vec2, side: f32) {
+pub(crate) fn draw_icon(
+    mesh: &mut Mesh,
+    textures: &[Texture2D],
+    kind: Material,
+    center: Vec2,
+    side: f32,
+) {
     let rim = [
         vec2(0., -0.5),
         vec2(0.5, -0.24),

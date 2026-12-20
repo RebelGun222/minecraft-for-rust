@@ -4,7 +4,7 @@
 mod self_update;
 mod profile;
 use macroquad::prelude::*;
-use rebel_launcher::standalone::{game_command, game_requested, GamePaths};
+use rebel_launcher::standalone::{game_command_mode, game_mode, GamePaths, Mode};
 use std::{ffi::OsStr, process::Child};
 
 const BG: Color = Color::from_hex(0x141318);
@@ -166,13 +166,13 @@ fn open_item(target:impl AsRef<std::ffi::OsStr>)->std::io::Result<()> {
     let mut command=std::process::Command::new("xdg-open");
     command.arg(target).spawn().map(|_|())
 }
-fn start_game(child: &mut Option<Child>, status: &mut String) {
+fn start_game(child: &mut Option<Child>, status: &mut String, mode: Mode) {
     if child.is_some() {
         return;
     }
     let started = (|| {
         GamePaths::discover()?.prepare()?;
-        game_command(&std::env::current_exe()?).spawn()
+        game_command_mode(&std::env::current_exe()?, mode).spawn()
     })();
     match started {
         Ok(process) => {
@@ -196,17 +196,21 @@ fn open_folder(resources: bool, status: &mut String) {
 }
 
 fn main() {
-    if game_requested(std::env::args_os().skip(1).collect::<Vec<_>>().iter().map(OsStr::new)) {
-        macroquad::Window::from_config(atomic_client::app::config(), async {
+    if let Some(mode) = game_mode(std::env::args_os().skip(1).collect::<Vec<_>>().iter().map(OsStr::new)) {
+        let config = match mode { Mode::Creative => atomic_client::app::config(), Mode::Survival => atomic_client::survival_app::config() };
+        macroquad::Window::from_config(config, async move {
             let ready = (|| {
-                let paths = GamePaths::discover()?;
+                let paths = GamePaths::discover()?.for_mode(mode);
                 paths.prepare()?;
                 let lock = paths.lock_world()?;
                 let texture = paths.texture()?;
                 Ok::<_, std::io::Error>((paths, lock, texture))
             })();
             match ready {
-                Ok((paths, _lock, texture)) => atomic_client::app::play(paths.world, texture).await,
+                Ok((paths, _lock, texture)) => match mode {
+                    Mode::Creative => atomic_client::app::play(paths.world, texture).await,
+                    Mode::Survival => atomic_client::survival_app::play(paths.world, texture).await,
+                },
                 Err(e) => atomic_client::app::error_screen(&format!("Local game: {e}")).await,
             }
         });
@@ -220,6 +224,7 @@ fn main() {
 async fn run() {
     let f=Fonts::load();
     let mut page=Page::Home;
+    let mut mode=Mode::default();
     let mut profile=profile::Profile::load();
     let mut nick=profile.nick.clone();
     let mut focused=false;
@@ -275,13 +280,17 @@ async fn run() {
                 text(&f.mono,"СОБСТВЕННЫЙ RUST-КЛИЕНТ",X+22.,222.,13,A);
                 text(&f.title,"ATOMIC CLIENT",X+22.,272.,37,FG);
                 text(&f.ui,&profile.nick,X+22.,301.,17,MUTED);
+                let mode_label=if mode==Mode::Creative {"Режим: Творческий"} else {"Режим: Выживание"};
+                if cmd(&f,mode_label,Rect::new(X+386.,315.,230.,42.),false,available) || (available && is_key_pressed(KeyCode::Tab)) {
+                    mode=if mode==Mode::Creative {Mode::Survival} else {Mode::Creative};
+                }
                 let play=Rect::new(X+22.,315.,145.,42.);
                 if cmd(&f,launch_label,play,true,available) || (available && is_key_pressed(KeyCode::Enter)) {
-                    start_game(&mut game, &mut status);
+                    start_game(&mut game, &mut status, mode);
                 }
-                text(&f.ui,"Одиночный мир · без скачивания",X+178.,342.,14,MUTED);
+                text(&f.ui,"Одиночная игра",X+178.,342.,14,MUTED);
                 let mid=X+W/2.;
-                for (i,(key,value)) in [("Игровой профиль","Основной".to_owned()),("Режим запуска","Одиночная игра".into()),
+                for (i,(key,value)) in [("Игровой профиль","Основной".to_owned()),("Режим запуска",if mode==Mode::Creative {"Творческий".into()} else {"Выживание".into()}),
                     ("Память (настройка)",format!("{} MB",profile.ram)),("Исполняемый файл","Встроен в Atomic.exe".into())].into_iter().enumerate() {
                     let x=if i%2==0{X}else{mid+6.};let y=388.+(i/2)as f32*72.;
                     area(Rect::new(x,y,W/2.-6.,60.),PANEL);draw_line(x,y,x+W/2.-6.,y,1.,LINE);
@@ -307,7 +316,7 @@ async fn run() {
                 core_mark(X+12.,185.,85./140.,0.);
                 text(&f.ui,"Основной профиль",X+110.,218.,18,FG);
                 text(&f.ui,&status,X+110.,250.,15,MUTED);
-                if cmd(&f,launch_label,Rect::new(X,310.,200.,42.),true,available){start_game(&mut game,&mut status);}
+                if cmd(&f,launch_label,Rect::new(X,310.,200.,42.),true,available){start_game(&mut game,&mut status,mode);}
             }
             Page::Downloads=>{
                 section_title(&f,"Загрузки");

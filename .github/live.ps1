@@ -14,7 +14,7 @@ $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
 $starterPath = Join-Path $root Atomic.exe
 $store = Join-Path $root '.atomic-standalone-updates'
-$active = if ($VerifyUpdate) { Join-Path $store "805-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
+$active = if ($VerifyUpdate) { Join-Path $store "806-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
@@ -62,14 +62,14 @@ function Send-Click([IntPtr]$Window, [int]$X, [int]$Y, [switch]$Right, [switch]$
     if ($Right) { Post-Input $Window 0x205 0 $xy } else { Post-Input $Window 0x202 0 $xy }
     Start-Sleep -Milliseconds 250
 }
-function Save-And-Read([IntPtr]$Window) {
+function Save-And-Read([IntPtr]$Window, [string]$Path = $world) {
     # Old timestamp makes "key did nothing" fail even if bytes are unchanged.
     $past = (Get-Date).ToUniversalTime().AddDays(-1)
-    [IO.File]::SetLastWriteTimeUtc($world, $past)
+    [IO.File]::SetLastWriteTimeUtc($Path, $past)
     Send-Key $Window 116 0x3f
     for ($i = 0; $i -lt 20; $i++) {
-        if ([IO.File]::GetLastWriteTimeUtc($world) -gt $past.AddSeconds(1)) {
-            return (Get-Content -Raw $world | ConvertFrom-Json)
+        if ([IO.File]::GetLastWriteTimeUtc($Path) -gt $past.AddSeconds(1)) {
+            return (Get-Content -Raw $Path | ConvertFrom-Json)
         }
         Start-Sleep -Milliseconds 250
     }
@@ -108,11 +108,22 @@ function Wait-UpdateLog([string]$Path, [string]$Marker, [int]$Count = 1) {
     throw "Missing updater marker $Marker x $Count"
 }
 
+
+function Hold-Mine([IntPtr]$Window,[int]$Ms) {
+    Post-Input $Window 0x201 1 0
+    Start-Sleep -Milliseconds $Ms
+    Post-Input $Window 0x202 0 0
+    Start-Sleep -Milliseconds 250
+}
+function Get-ItemStack($Doc,[string]$Identifier) {
+    $Doc.slots | Where-Object { $_ -and $_.item -eq $Identifier } | Select-Object -First 1
+}
+
 try {
     if ($VerifyUpdate) {
-        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-804/Atomic.exe'
-        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '967ed5394876146b7a76029930617cedb28ead84fb8f090ee12b15b7f32794f2') {
-            throw 'The previously published 804 EXE failed verification'
+        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-805/Atomic.exe'
+        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne 'ff632e564ed6d63ec1d4e3fa6a8e438abf3fd643244407242057965cbd362a67') {
+            throw 'The previously published 805 EXE failed verification'
         }
     } else {
         Copy-Item $env:ATOMIC_TEST_EXE $starterPath
@@ -134,9 +145,9 @@ try {
     }
 
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.5 #805'
+    $launcher = Wait-AtomicWindow 'Atomic 0.8.6 #806'
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
-    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 805) {
+    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 806) {
         throw 'Running update was not selected'
     }
     Start-Sleep 3
@@ -148,7 +159,7 @@ try {
         throw 'Starting the game modified the world or profile'
     }
     if ($VerifyUpdate) {
-        Write-Host 'The exact released 804 EXE downloaded 805, restarted and opened Play. World and profile bytes match.'
+        Write-Host 'The exact released 805 EXE downloaded 806, restarted and opened Play. World and profile bytes match.'
     } else {
         $window = $game.MainWindowHandle
 
@@ -211,11 +222,91 @@ try {
         if ($launcher.HasExited -or $game.HasExited) { throw 'Checking an up-to-date build closed a window' }
         Write-Host 'The Home update button started a second check and confirmed the current build.'
 
-        # End the first game and release its OS cursor grab before the offline
-        # candidate opens. The two GUI smoke scenarios must not compete for focus.
+
+        # Use the same on-screen Play button, after switching the scenario mode.
         Send-Key $window 27 0x01
         Post-Input $window 0x10 0 0
-        if (!$game.WaitForExit(8000)) { throw 'Game did not close before offline test' }
+        if (!$game.WaitForExit(8000)) { throw 'Creative game did not close before survival test' }
+        $oldWorld = (Get-FileHash $world).Hash
+        Start-Sleep 1
+        Send-Click $launcher.MainWindowHandle 720 337 -Move
+        Send-Key $launcher.MainWindowHandle 13 0x1c
+        $survival = Wait-AtomicWindow 'Atomic Client · survival trial'
+        $survivalPath = Join-Path (Split-Path $world) 'survival.json'
+        $sw = $survival.MainWindowHandle
+        Start-Sleep 2
+        Send-Key $sw 13 0x1c
+
+        Hold-Mine $sw 800
+        $start = Save-And-Read $sw $survivalPath
+        if ((Get-ItemStack $start 'atomic:wood') -or
+            @($start.world.materials | Where-Object { $_[1] -eq 'wood' }).Count -ne 3) {
+            throw 'Short press did not preserve the training logs'
+        }
+        Hold-Mine $sw 11300
+        Start-Sleep 1
+        $logs = Save-And-Read $sw $survivalPath
+        if ((Get-ItemStack $logs 'atomic:wood').count -ne 3) { throw 'Mined logs were not picked up' }
+
+        Send-Key $sw 69 0x12 # E, hand crafting
+        for ($j = 0; $j -lt 3; $j++) { Send-Key $sw 49 0x02 } # planks
+        Send-Key $sw 50 0x03 # sticks
+        Send-Key $sw 51 0x04 # table
+        Send-Key $sw 52 0x05 # rejected pick recipe without table
+        $hand = Save-And-Read $sw $survivalPath
+        if ((Get-ItemStack $hand 'atomic:wooden_pickaxe') -or
+            (Get-ItemStack $hand 'atomic:crafting_table').count -ne 1 -or
+            (Get-ItemStack $hand 'atomic:planks').count -ne 6 -or
+            (Get-ItemStack $hand 'atomic:stick').count -ne 4) {
+            throw 'Hand crafting/table requirement mismatch'
+        }
+        Send-Key $sw 69 0x12 # close
+        Send-Key $sw 51 0x04 # table in hotbar slot 3
+        Send-Click $sw 0 0 -Right
+        $placed = Save-And-Read $sw $survivalPath
+        if ((Get-ItemStack $placed 'atomic:crafting_table') -or
+            @($placed.world.materials | Where-Object { $_[1] -eq 'crafting_table' }).Count -ne 1) {
+            throw 'Crafting table was not placed from inventory'
+        }
+        Send-Key $sw 69 0x12 # open placed table while aiming at it
+        Send-Key $sw 52 0x05 # first pickaxe
+        $tool = Save-And-Read $sw $survivalPath
+        if (!$tool.slots[2] -or $tool.slots[2].item -ne 'atomic:wooden_pickaxe' -or
+            $tool.slots[2].wear -ne 0) { throw 'Workbench did not craft the pickaxe' }
+        Send-Key $sw 69 0x12
+        Send-Key $sw 57 0x0a # empty hand
+        Hold-Mine $sw 4200
+        Start-Sleep 1
+        $recovered = Save-And-Read $sw $survivalPath
+        if ((Get-ItemStack $recovered 'atomic:crafting_table').count -ne 1) {
+            throw 'Crafting table did not drop or was not picked up'
+        }
+        Send-Key $sw 51 0x04 # pickaxe
+        Hold-Mine $sw 1600
+        Start-Sleep 1
+        $mined = Save-And-Read $sw $survivalPath
+        if ((Get-ItemStack $mined 'atomic:cobblestone').count -ne 1 -or
+            (Get-ItemStack $mined 'atomic:wooden_pickaxe').wear -ne 1) {
+            throw 'Stone drop or pickaxe wear mismatch'
+        }
+        $survivalHash = (Get-FileHash $survivalPath).Hash
+        Send-Key $sw 27 0x01
+        Post-Input $sw 0x10 0 0
+        if (!$survival.WaitForExit(8000)) { throw 'Survival did not close before reopen' }
+        Start-Sleep 1
+        Send-Key $launcher.MainWindowHandle 13 0x1c
+        $again = Wait-AtomicWindow 'Atomic Client · survival trial'
+        Start-Sleep 1
+        $reopened = Save-And-Read $again.MainWindowHandle $survivalPath
+        if ((Get-FileHash $survivalPath).Hash -ne $survivalHash -or
+            (Get-ItemStack $reopened 'atomic:wooden_pickaxe').wear -ne 1 -or
+            (Get-FileHash $world).Hash -ne $oldWorld -or
+            (Get-FileHash $profile).Hash -ne $profileBefore) {
+            throw 'Reopen failed or survival affected creative world/profile'
+        }
+        Post-Input $again.MainWindowHandle 0x10 0 0
+        if (!$again.WaitForExit(8000)) { throw 'Reopened survival did not close' }
+        Write-Host 'Play in survival: held mining, log pickup, hand recipes, table placement, pickaxe craft, cobblestone drop, one wear and F5/reopen passed; creative file unchanged.'
         Post-Input $launcher.MainWindowHandle 0x10 0 0
         if (!$launcher.WaitForExit(8000)) { throw 'Launcher did not close before offline test' }
 
@@ -236,7 +327,7 @@ try {
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = $noproxy
         }
-        $offline = Wait-AtomicWindow 'Atomic 0.8.5 #805'
+        $offline = Wait-AtomicWindow 'Atomic 0.8.6 #806'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
         # The window title can exist before the first rendered frame.
         Start-Sleep -Seconds 3
