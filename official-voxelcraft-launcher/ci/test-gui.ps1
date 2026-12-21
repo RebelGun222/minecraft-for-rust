@@ -169,10 +169,17 @@ function StartGame {
 try {
     New-Item -ItemType Directory -Path (Split-Path $installed) -Force | Out-Null
     $env:LOCALAPPDATA = $root
-    $atomic = Start-Process -FilePath $AtomicExe -PassThru
-    $null = Until 'Atomic GUI and profile initialized' 35 {
+    $stderr = Join-Path $Diagnostics 'atomic-stderr.txt'
+    $stdout = Join-Path $Diagnostics 'atomic-stdout.txt'
+    $atomic = Start-Process -FilePath $AtomicExe -WorkingDirectory (Split-Path $AtomicExe) -WindowStyle Normal -RedirectStandardError $stderr -RedirectStandardOutput $stdout -PassThru
+    Write-Host "Atomic runner process: PID $($atomic.Id); desktop session $($atomic.SessionId)."
+    $null = Until 'Atomic window is visible' 30 {
         $atomic.Refresh()
-        ($atomic.MainWindowHandle -ne 0) -and (Test-Path -LiteralPath $data -PathType Container)
+        if ($atomic.HasExited) { throw "Atomic exited before showing a window (exit $($atomic.ExitCode))." }
+        $atomic.MainWindowHandle -ne [IntPtr]::Zero
+    }
+    $null = Until 'Atomic profile initialized' 10 {
+        Test-Path -LiteralPath $data -PathType Container
     }
     $marker = Get-Content -LiteralPath (Join-Path $profile '.atomic-voxelcraft-profile') -Raw
     if ($marker -cne "Atomic/Official-VoxelCraft/profile-v1`nupstream=VoxelCraft/1.11.0 (windows x64)`n") { throw 'Wrong profile owner marker' }
@@ -275,6 +282,14 @@ try {
     Write-Host 'NOT ASSERTED: movement/block break, update verdict text, installation UI, Java compatibility.'
 } catch {
     $err = $_
+    if ($atomic) {
+        $atomic.Refresh()
+        Write-Host "Atomic startup diagnostics: exited=$($atomic.HasExited); handle=$($atomic.MainWindowHandle); profile=$(Test-Path -LiteralPath $data -PathType Container); title=$($atomic.MainWindowTitle)"
+        foreach ($log in @($stderr,$stdout)) {
+            if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 35 | Write-Host }
+        }
+        Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | Format-Table | Out-String | Write-Host
+    }
     foreach ($app in (@(Games) + @($atomic))) {
         if ($app -and -not $app.HasExited -and $app.MainWindowHandle -ne 0) {
             try { Capture $app (Join-Path $Diagnostics "failure-$($app.Id).png") } catch { Write-Warning "Unable to capture failure window: $_" }
