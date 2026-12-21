@@ -304,3 +304,162 @@ fn windows_survival_corridor_camera_hits_real_bench_floor_and_double_slab_withou
     }
     assert_eq!(state.pickup(player.position().to_array(), 10), 2);
 }
+
+#[test]
+fn crafted_normal_stone_pickaxe_can_be_reopened_after_save() {
+    use crate::normal_crafting::{Crafting, Mouse, Slot};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("survival.json");
+    let (world, mut state) = Survival::open(&path).unwrap();
+    state.save(&world, &path).unwrap();
+    assert_eq!(state.add(Item::Cobblestone, 3), 0);
+    assert_eq!(state.add(Item::Stick, 2), 0);
+    let mut recipe = Crafting::new(&state, Station::Workbench);
+    recipe.click(Slot::Hot(0), Mouse::Left).unwrap();
+    for x in 0..3 {
+        recipe.click(Slot::Ingredient(x), Mouse::Right).unwrap();
+    }
+    recipe.click(Slot::Hot(1), Mouse::Left).unwrap();
+    for x in [4, 7] {
+        recipe.click(Slot::Ingredient(x), Mouse::Right).unwrap();
+    }
+    recipe.click(Slot::Output, Mouse::Left).unwrap();
+    recipe.close(&mut state).unwrap();
+    assert_eq!(state.count(Item::StonePickaxe), 1);
+    state.save(&world, &path).unwrap();
+    let (_, loaded) =
+        Survival::open(&path).expect("a legitimately crafted stone pickaxe must reopen");
+    assert_eq!(loaded.count(Item::StonePickaxe), 1);
+}
+
+#[test]
+fn refuses_an_incompatible_inventory_before_overwriting_previous_valid_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("survival.json");
+    let (world, mut state) = Survival::open(&path).unwrap();
+    state.save(&world, &path).unwrap();
+    let prev = std::fs::read(&path).unwrap();
+    assert_eq!(state.add(Item::Coal, 1), 0);
+    assert!(state.save(&world, &path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), prev);
+    let (_, reopened) = Survival::open(&path).unwrap();
+    assert_eq!(reopened.count(Item::Coal), 0);
+}
+
+#[test]
+fn existing_819_world_with_worn_stone_pickaxe_opens_without_rewriting() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("survival.json");
+    for expected in [1, 7] {
+        let w = Survival::starter_world();
+        let mut s = Survival::new();
+        if expected == 7 {
+            assert_eq!(s.add(Item::CobblestoneSlab, 2), 0);
+        }
+        s.save(&w, &path).unwrap();
+        let mut old: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(old["version"], expected);
+        let pick = serde_json::json!({"item":"atomic:stone_pickaxe","count":1,"wear":37});
+        if expected == 1 {
+            old["slots"][0] = pick;
+        } else {
+            let bag: Vec<_> = (0..STORAGE_COUNT)
+                .map(|i| {
+                    if i == 12 {
+                        pick.clone()
+                    } else {
+                        serde_json::Value::Null
+                    }
+                })
+                .collect();
+            old["storage"] = serde_json::to_value(bag).unwrap();
+        }
+        let raw = serde_json::to_vec(&old).unwrap();
+        std::fs::write(&path, &raw).unwrap();
+        let (world, existing) = Survival::open(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), raw);
+        assert_eq!(
+            w.cells().collect::<Vec<_>>(),
+            world.cells().collect::<Vec<_>>()
+        );
+        let pick = existing
+            .slots
+            .iter()
+            .chain(existing.storage.iter())
+            .flatten()
+            .find(|stack| stack.item == Item::StonePickaxe)
+            .unwrap();
+        assert_eq!(pick.wear, 37);
+        existing.save(&world, &path).unwrap();
+        let (_, again) = Survival::open(&path).unwrap();
+        let after = again
+            .slots
+            .iter()
+            .chain(again.storage.iter())
+            .flatten()
+            .find(|stack| stack.item == Item::StonePickaxe)
+            .unwrap();
+        assert_eq!(after.wear, 37);
+        assert_eq!(
+            again.count(Item::CobblestoneSlab),
+            if expected == 7 { 2 } else { 0 }
+        );
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
+#[test]
+fn every_embedded_normal_recipe_output_and_obtainable_drop_survives_save() {
+    let rows: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../assets/normal-survival-slabs-26.3.json"))
+            .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let w = Survival::starter_world();
+    for (name, row) in rows["recipes"].as_object().unwrap() {
+        let out = &row["result"];
+        let item = catalog()
+            .item_from_java(out["item"].as_str().unwrap())
+            .unwrap();
+        let count = u8::try_from(out["count"].as_u64().unwrap()).unwrap();
+        let mut state = Survival::new();
+        assert_eq!(state.add(item, count), 0);
+        let p = folder
+            .path()
+            .join(format!("{}.json", name.replace(':', "_")));
+        state.save(&w, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (_, after) = Survival::open(&p).unwrap();
+        assert_eq!(after.count(item), u16::from(count));
+    }
+    for (i, (item, count)) in [
+        (Item::Log, 1),
+        (Item::Planks, 1),
+        (Item::Cobblestone, 1),
+        (Item::Workbench, 1),
+        (Item::CobblestoneSlab, 1),
+        (Item::CobblestoneSlab, 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut s = Survival::new();
+        let p = folder.path().join(format!("drop-{i}.json"));
+        s.drops.push(Drop {
+            cell: [0, 1, 2],
+            item,
+            count,
+            age: 8,
+        });
+        s.save(&w, &p).unwrap();
+        let (_, after) = Survival::open(&p).unwrap();
+        assert_eq!(after.drops.len(), 1);
+        assert_eq!(
+            (
+                after.drops[0].item,
+                after.drops[0].count,
+                after.drops[0].age
+            ),
+            (item, count, 8)
+        );
+    }
+}

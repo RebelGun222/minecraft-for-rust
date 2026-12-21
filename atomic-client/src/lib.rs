@@ -81,7 +81,7 @@ use gate::{Gate, MAX_GATES};
 use geometry::{Aabb, SlabKind, thin::Channel};
 pub use materials::{Material, Tile};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorldDoc {
     version: u8,

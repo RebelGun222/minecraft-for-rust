@@ -79,7 +79,7 @@ struct TargetWork {
     slab: Option<SlabKind>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Save {
     version: u8,
@@ -806,6 +806,12 @@ impl Survival {
                 .map(|(cell, state)| (*cell, *state))
                 .collect(),
         };
+        // A gameplay action must not allow the writer to create a save the
+        // normal reader rejects. Validate this snapshot before reading or
+        // writing a rollback, and recheck if retaining an older version
+        // changes its final headers.
+        Self::decode(next.clone(), self.practice, None)?;
+        let checked_version = (next.version, next.world.version);
         if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
             let previous: Save = serde_json::from_slice(&bytes)?;
             let version = previous.world.version;
@@ -851,6 +857,9 @@ impl Survival {
             } else if next.world.version < 4 {
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
             }
+        }
+        if (next.version, next.world.version) != checked_version {
+            Self::decode(next.clone(), self.practice, None)?;
         }
         write_save(path, &next)
     }
@@ -904,7 +913,7 @@ impl Survival {
             || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
             || d.slots.iter().chain(d.storage.iter()).flatten().any(|s| {
                 let i = catalog().item(s.item);
-                (!practice && matches!(s.item, Item::StonePickaxe | Item::Coal | Item::RawIron))
+                (!practice && matches!(s.item, Item::Coal | Item::RawIron))
                     || !processing && Self::processing_item(s.item)
                     || !gate_format && s.item == Item::OakFenceGate
                     || !storage_format && s.item.is_compacted()
@@ -927,8 +936,7 @@ impl Survival {
                     || !processing && Self::processing_item(d.item)
                     || !gate_format && d.item == Item::OakFenceGate
                     || (!mineral_format && d.item.is_compacted())
-                    || (!practice
-                        && matches!(d.item, Item::Coal | Item::RawIron | Item::StonePickaxe))
+                    || (!practice && matches!(d.item, Item::Coal | Item::RawIron))
             })
             || (!practice
                 && d.world
