@@ -834,10 +834,41 @@ function Test-StairPractice($Launcher,[switch]$Quick) {
 }
 
 function Gate-State($Doc,[string]$Cell) {
-    $rows=@($Doc.world.gates | Where-Object { ($_[0] -join ',') -eq $Cell })
-    if ($rows.Count -gt 1) {throw "Duplicate gate at $Cell"}
-    if ($rows.Count -eq 1) {return $rows[0][1]}
-    return $null
+    if ($null -eq $Doc.world) {throw 'Mine save has no world record'}
+    $field=$Doc.world.PSObject.Properties['gates']
+    # The save omits this field once the last gate is dug up.
+    if ($null -eq $field) {return $null}
+    if ($field.Value -isnot [Array]) {throw 'Mine gates must be an array'}
+    $match=$null
+    foreach ($row in $field.Value) {
+        if ($row -isnot [Array] -or $row.Length -ne 2 -or
+            $row[0] -isnot [Array] -or $row[0].Length -ne 3 -or $null -eq $row[1]) {
+            throw 'Invalid gate record'
+        }
+        if (($row[0] -join ',') -eq $Cell) {
+            if ($null -ne $match) {throw "Duplicate gate at $Cell"}
+            $match=$row[1]
+        }
+    }
+    return $match
+}
+
+function Test-GateReaderFixture {
+    $cell='0,1,3'
+    foreach ($json in @('{"world":{}}','{"world":{"gates":[]}}')) {
+        if ($null -ne (Gate-State ($json | ConvertFrom-Json) $cell)) {throw 'Empty gate list is not empty'}
+    }
+    $view=Gate-State ('{"world":{"gates":[[[0,1,3],{"facing":"north","open":true}]]}}' | ConvertFrom-Json) $cell
+    if ($view.facing -ne 'north' -or !$view.open) {throw 'Could not parse a valid open gate record'}
+    foreach ($case in @(
+        @('{"world":{"gates":[null]}}','Invalid gate record'),
+        @('{"world":{"gates":[[[0,1,3],{}],[[0,1,3],{}]]}}','Duplicate gate at 0,1,3')
+    )) {
+        $caught=$null
+        try {$null=Gate-State ($case[0] | ConvertFrom-Json) $cell} catch {$caught=$_.Exception.Message}
+        if ($caught -ne $case[1]) {throw 'Malformed or duplicate gate did not fail as intended'}
+    }
+    Write-Host 'Native 816 harness: omitted/empty gates are valid; tested real JSON nested-array parsing and rejection of malformed and duplicate states.'
 }
 
 function Gate-SavePose([IntPtr]$Window,[string]$Path) {
@@ -1034,6 +1065,7 @@ function Assert-HorizontalLog($Doc,[string]$Cell) {
 }
 
 try {
+    Test-GateReaderFixture
     if ($VerifyUpdate) {
         curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-815/Atomic.exe'
         if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '24a0e2c65280609dc3a8c24aae8f33bc71b5cd26e569903fe4ed36c40ada36fc') {
