@@ -67,7 +67,26 @@ jobs:
         run: |
           $game = $env:OFFICIAL_VOXELCRAFT
           if (!(Test-Path -LiteralPath $game -PathType Leaf)) { throw 'Verified game unavailable' }
-          & .\ci\test-gui.ps1 -AtomicExe 'target/release/Atomic.exe' -VoxelCraftExe $game
+          # GitHub's Hyper-V desktop exposes only legacy OpenGL. Give the
+          # actual Atomic EXE the same pinned CPU renderer as standalone CI,
+          # only in a temp test directory. Do not copy DLLs beside VoxelCraft
+          # or include them in the candidate artifact.
+          $stage = Join-Path $env:RUNNER_TEMP 'atomic-gui-renderer'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $archive = Join-Path $stage 'mesa.7z'
+          curl.exe -q -fsSL --proto '=https' --proto-redir '=https' --max-redirs 4 --retry 2 --max-time 150 --max-filesize 66302820 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'CI Mesa archive digest mismatch' }
+          & 7z e $archive "-o$stage" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path -LiteralPath (Join-Path $stage 'opengl32.dll') -PathType Leaf)) { throw 'CI OpenGL renderer unavailable' }
+          $env:GALLIUM_DRIVER = 'llvmpipe'
+          $env:LIBGL_ALWAYS_SOFTWARE = 'true'
+          $copy = Join-Path $stage 'Atomic.exe'
+          $candidate = 'target/release/Atomic.exe'
+          Copy-Item -LiteralPath $candidate -Destination $copy
+          $expected = (Get-FileHash -LiteralPath $candidate).Hash
+          if ((Get-FileHash -LiteralPath $copy).Hash -ne $expected) { throw 'Smoke binary differs from candidate' }
+          & .\ci\test-gui.ps1 -AtomicExe $copy -VoxelCraftExe $game
+          if ((Get-FileHash -LiteralPath $copy).Hash -ne $expected) { throw 'Smoke binary was modified' }
       - name: Upload Atomic only, after Windows GUI assertions
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
