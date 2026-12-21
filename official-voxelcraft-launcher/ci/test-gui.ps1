@@ -94,7 +94,10 @@ function Activate($app) {
 function Click($app,[int]$x,[int]$y) {
     $g = Activate $app
     if ($x -lt 0 -or $x -ge $g.W -or $y -lt 0 -or $y -ge $g.Height) { throw 'Click outside client' }
-    [void][AtomicGui]::SetCursorPos($g.X+$x,$g.Y+$y)
+    if (-not [AtomicGui]::SetCursorPos($g.X+$x,$g.Y+$y)) { throw 'System cursor did not move to the requested button' }
+    # Macroquad hit-tests the last WM_MOUSEMOVE received by its own event
+    # loop. Allow the renderer to consume that move before pressing.
+    Start-Sleep -Milliseconds 450
     [AtomicGui]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
     Start-Sleep -Milliseconds 90
     [AtomicGui]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
@@ -157,13 +160,18 @@ function AssertNoGame([string]$step) {
 }
 function StartGame {
     Click $atomic 320 336
-    $game = Until 'exact official installed process created a visible window' 55 {
-        Games | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -match 'VoxelCraft' } | Select-Object -First 1
+    $game = Until 'Play starts the exact installed official process' 20 {
+        Games | Select-Object -First 1
     }
     $command = (Get-CimInstance Win32_Process -Filter "ProcessId=$($game.Id)").CommandLine
     if ($command -notlike "*--data-dir*$(Join-Path $profile 'game')*") { throw 'Game did not receive isolated data dir.' }
     if ($command -notlike '*--no-update-check*' -or $command -match '(--server|--world)(\s|$)') { throw 'Unexpected stock game flags' }
-    Write-Host 'ASSERTED: child starts official title without stock updater, in the synthetic data directory.'
+    Write-Host 'ASSERTED: official process command line selects the isolated profile, no server or game updater.'
+    $null = Until 'official game created its visible title window' 55 {
+        $game.Refresh()
+        if ($game.HasExited) { throw "Unchanged VoxelCraft exited before its title (exit $($game.ExitCode))." }
+        ($game.MainWindowHandle -ne [IntPtr]::Zero) -and ($game.MainWindowTitle -match 'VoxelCraft')
+    }
     $game
 }
 try {
