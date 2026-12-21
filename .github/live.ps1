@@ -977,9 +977,13 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
         # default self-drop. New mode and exact old rollback stay intact.
         Hold-Mine $w 3450
         $broken=Save-And-Read $w $Mine
-        Assert-Count $broken 'atomic:oak_fence_gate' 0
-        if ((Gate-State $broken $loc) -or @($broken.drops | Where-Object {$_.item -eq 'atomic:oak_fence_gate'}).Count -ne 1) {
-            throw 'Holding left click did not break the gate into precisely one ground drop'
+        # A nearby actor may collect during mouse-up/F5. Assert conservation
+        # rather than racing the pickup delay; Rust separately checks ground state.
+        $onGround=@($broken.drops | Where-Object {$_.item -eq 'atomic:oak_fence_gate'}).Count
+        $inBar=($broken.slots | Where-Object {$_.item -eq 'atomic:oak_fence_gate'} |
+            Measure-Object -Property count -Sum).Sum
+        if ((Gate-State $broken $loc) -or ($onGround + [int]$inBar) -ne 1) {
+            throw 'Holding left click did not break the gate and conserve exactly one item'
         }
         Hold-Key $w 87 0x11 1020
         $picked=Save-And-Read $w $Mine
