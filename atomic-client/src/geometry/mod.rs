@@ -1,8 +1,8 @@
 //! Static shape primitives. Consumers choose the selection/collision channel;
 //! a nonempty model or occupied cell is not in itself a physical barrier.
 use serde::{Deserialize, Serialize};
-pub mod stairs;
 pub mod micro;
+pub mod stairs;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -169,3 +169,5 @@ impl Aabb {
 
 #[cfg(test)]
 mod tests;
+
+pub mod thin;
