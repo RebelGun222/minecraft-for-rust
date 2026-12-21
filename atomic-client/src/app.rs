@@ -1,8 +1,14 @@
 use crate::{
-    World, hit,
+    BlockAt, World,
+    creative_palette::{
+        self, Event as PaletteEvent, Input as PaletteInput, Layout as PaletteLayout, Palette,
+        Selection,
+    },
+    hit,
     hotbar::{self, BarLayout},
     read_texture,
     render_assets::{ArtInput, GpuArt, face_tint},
+    shared_cubes::{Channel as SharedChannel, Face},
 };
 use macroquad::prelude::*;
 use std::path::PathBuf;
@@ -16,7 +22,13 @@ pub fn config() -> Conf {
     }
 }
 
-fn vertical_span(world: &World, cell: crate::Cell) -> [f32; 2] {
+fn vertical_span(world: &World, cell: crate::Cell, channel: SharedChannel) -> [f32; 2] {
+    if let Some(BlockAt::Shared(cube)) = world.block_at(cell) {
+        return cube.bounds(channel).map_or([0., 0.], |bounds| {
+            let [lo, hi] = bounds.endpoints();
+            [lo[1] as f32, hi[1] as f32]
+        });
+    }
     world.slab(cell).map_or([0., 1.], |kind| {
         let [lo, hi] = kind.shape().endpoints();
         [lo[1] as f32, hi[1] as f32]
@@ -28,12 +40,12 @@ fn visible_face_spans(
     cell: crate::Cell,
     normal: crate::Cell,
 ) -> [Option<[f32; 2]>; 2] {
-    let own @ [low, high] = vertical_span(world, cell);
+    let own @ [low, high] = vertical_span(world, cell, SharedChannel::Visual);
     let next = std::array::from_fn(|i| cell[i] + normal[i]);
     if !world.solid(next) || world.gate(next).is_some() {
         return [Some(own), None];
     }
-    let [a, b] = vertical_span(world, next);
+    let [a, b] = vertical_span(world, next, SharedChannel::Occlusion);
     match normal[1] {
         1 if high == 1. && a == 0. => [None, None],
         -1 if low == 0. && b == 1. => [None, None],
@@ -69,6 +81,13 @@ pub(crate) fn draw_target_outline(world: &World, cell: crate::Cell) {
                 .endpoints()
                 .map(|p| Vec3::from_array(p.map(|x| x as f32)));
             draw_cube_wires((lo + hi) * 0.5, (hi - lo) + Vec3::splat(0.005), BLACK);
+        }
+    } else if let Some(BlockAt::Shared(_)) = world.block_at(cell) {
+        if let Some(shape) = world.shape(cell) {
+            let [lo, hi] = shape
+                .endpoints()
+                .map(|pos| Vec3::from_array(pos.map(|n| n as f32)));
+            draw_cube_wires((lo + hi) * 0.5, hi - lo + Vec3::splat(0.005), BLACK);
         }
     } else if let Some(shape) = world.slab(cell) {
         let [lo, hi] = shape
@@ -127,8 +146,8 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
         ),
     ];
     for [x, y, z] in world.cells() {
-        let kind = world.material([x, y, z]).expect("mesh cell is occupied");
-        if kind == crate::Material::OakFenceGate {
+        let block = world.block_at([x, y, z]).expect("mesh cell is occupied");
+        if matches!(block, BlockAt::Legacy(crate::Material::OakFenceGate)) {
             continue;
         }
         let axis = world.wood_axis([x, y, z]).unwrap_or_default();
@@ -138,8 +157,27 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
             if spans == [None, None] {
                 continue;
             }
-            let (index, texture, source) = textures.face(kind, dir, axis);
-            let [red, green, blue] = face_tint(kind, source);
+            let (index, texture, [red, green, blue]) = match block {
+                BlockAt::Legacy(kind) => {
+                    let (i, tex, source) = textures.face(kind, dir, axis);
+                    (i, tex, face_tint(kind, source))
+                }
+                BlockAt::Shared(cube) => {
+                    let face = match dir {
+                        [1, 0, 0] => Face::PositiveX,
+                        [-1, 0, 0] => Face::NegativeX,
+                        [0, 1, 0] => Face::PositiveY,
+                        [0, -1, 0] => Face::NegativeY,
+                        [0, 0, 1] => Face::PositiveZ,
+                        [0, 0, -1] => Face::NegativeZ,
+                        _ => unreachable!("voxel mesh faces"),
+                    };
+                    let (i, tex, _) = textures.shared_face(cube.texture(face)).expect(
+                        "the shared Creative texture index is built from the same registry",
+                    );
+                    (i, tex, [1.; 3])
+                }
+            };
             let turn_bark =
                 axis != crate::Axis::Y && dir[along] == 0 && corners[0][along] != corners[1][along];
             for [low, high] in spans.into_iter().flatten() {
@@ -223,6 +261,19 @@ pub async fn play_with_view(
     play_with_art(path, texture, return_to_client, view, ArtInput::default()).await
 }
 
+fn save_creative_status(
+    world: &World,
+    path: &std::path::Path,
+    feet: Vec3,
+) -> Result<(), crate::Failure> {
+    world.save_creative(path)?;
+    eprintln!(
+        "Atomic creative: saved feet {:.5},{:.5},{:.5}",
+        feet.x, feet.y, feet.z
+    );
+    Ok(())
+}
+
 pub async fn play_with_art(
     path: PathBuf,
     texture: Option<PathBuf>,
@@ -230,9 +281,10 @@ pub async fn play_with_art(
     view: crate::ClientView,
     art: ArtInput,
 ) {
-    let mut world = match World::open(&path) {
+    let mut world = match World::open_creative(&path) {
         Ok(world) => world,
         Err(e) => {
+            eprintln!("Atomic creative: world rejected: {e}");
             error_screen(&e.to_string()).await;
             return;
         }
@@ -245,7 +297,8 @@ pub async fn play_with_art(
             None
         }
     });
-    let textures = GpuArt::new(&art, legacy.as_ref());
+    let textures = GpuArt::new_with_shared(&art, legacy.as_ref());
+    let mut palette = Palette::new();
     let mut selected = 0;
     let mut last_selection = None;
     let mut icon = hotbar::icon_mesh();
@@ -255,37 +308,79 @@ pub async fn play_with_art(
     let mut captured = false;
     let mut geometry = mesh(&world, &textures);
     loop {
-        if return_to_client && !captured && is_key_pressed(KeyCode::Escape) {
+        let window = vec2(screen_width(), screen_height());
+        let layout = PaletteLayout::new(window);
+        let pointer = Vec2::from(mouse_position());
+        let left_pressed = is_mouse_button_pressed(MouseButton::Left);
+        let focus_move = i32::from(is_key_pressed(KeyCode::Right))
+            - i32::from(is_key_pressed(KeyCode::Left))
+            + 6 * (i32::from(is_key_pressed(KeyCode::Down))
+                - i32::from(is_key_pressed(KeyCode::Up)));
+        let event = palette.frame(
+            &layout,
+            PaletteInput {
+                toggle: is_key_pressed(KeyCode::E),
+                escape: is_key_pressed(KeyCode::Escape),
+                clicked: left_pressed.then_some(pointer),
+                move_focus: focus_move,
+                accept: is_key_pressed(KeyCode::Enter),
+            },
+            selected,
+        );
+        let world_input = event == PaletteEvent::World;
+        match event {
+            PaletteEvent::Opened => {
+                set_cursor_grab(false);
+                show_mouse(true);
+                eprintln!("Atomic creative: palette open");
+            }
+            PaletteEvent::Closed => {
+                set_cursor_grab(captured);
+                show_mouse(!captured);
+            }
+            PaletteEvent::Chosen(slot) => {
+                selected = slot;
+                last_selection = Some(get_time());
+                if let Some(cube) = palette.slots[slot].and_then(Selection::shared) {
+                    eprintln!(
+                        "Atomic creative: selected {} in slot {}",
+                        cube.atomic_key(),
+                        slot + 1
+                    );
+                }
+            }
+            _ => {}
+        }
+        if world_input && return_to_client && !captured && is_key_pressed(KeyCode::Escape) {
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
-                crate::client_nav::ReturnChoice::Save => match world.save(&path) {
-                    Ok(()) => return,
-                    Err(e) => status = format!("Save failed: {e}"),
-                },
+                crate::client_nav::ReturnChoice::Save => {
+                    match save_creative_status(&world, &path, player.position()) {
+                        Ok(()) => return,
+                        Err(e) => status = format!("Save failed: {e}"),
+                    }
+                }
             }
         }
         let mut just_grabbed = false;
-        if is_key_pressed(KeyCode::Escape) && captured {
+        if world_input && is_key_pressed(KeyCode::Escape) && captured {
             captured = false;
             set_cursor_grab(false);
             show_mouse(true);
-        } else if is_key_pressed(KeyCode::Enter) && !captured {
+        } else if world_input && is_key_pressed(KeyCode::Enter) && !captured {
             captured = true;
             just_grabbed = true;
             set_cursor_grab(true);
             show_mouse(false);
         }
-        if captured && !just_grabbed {
+        if world_input && captured && !just_grabbed {
             let delta = mouse_delta_position();
             yaw = (yaw - delta.x * screen_width() * 0.0016).rem_euclid(std::f32::consts::TAU);
             pitch = (pitch + delta.y * screen_height() * 0.0016).clamp(-1.54, 1.54);
         }
-        let hotbar = BarLayout::new(vec2(screen_width(), screen_height()));
-        let (mx, my) = mouse_position();
-        let pointer = vec2(mx, my);
-        let left_pressed = is_mouse_button_pressed(MouseButton::Left);
-        if !just_grabbed {
+        let hotbar = BarLayout::new(window);
+        if world_input && !just_grabbed {
             let next = hotbar.select(
                 selected,
                 captured,
@@ -300,7 +395,7 @@ pub async fn play_with_art(
         }
         let planar = vec3(yaw.sin(), 0., -yaw.cos());
         let forward = planar * pitch.cos() + Vec3::Y * pitch.sin();
-        if captured {
+        if world_input && captured {
             let axis = |a, b| is_key_down(a) as i32 as f32 - is_key_down(b) as i32 as f32;
             let right = planar.cross(Vec3::Y);
             let dir = planar * axis(KeyCode::W, KeyCode::S)
@@ -317,15 +412,16 @@ pub async fn play_with_art(
             );
         }
         let pos = player.eye();
-        if is_key_pressed(KeyCode::F5) {
-            status = match world.save(&path) {
+        if world_input && is_key_pressed(KeyCode::F5) {
+            status = match save_creative_status(&world, &path, player.position()) {
                 Ok(()) => "World saved".into(),
                 Err(e) => format!("Save failed: {e}"),
             };
         }
 
         let target = hit(&world, pos.to_array(), forward.to_array(), 6.);
-        if captured
+        if world_input
+            && captured
             && !just_grabbed
             && let Some((cell, previous)) = target
         {
@@ -335,7 +431,11 @@ pub async fn play_with_art(
                 && let Some(p) = previous
                 && player.can_place(p)
             {
-                hotbar::material_at(selected).is_some_and(|kind| world.place_against(p, cell, kind))
+                match palette.slots[selected] {
+                    Some(Selection::Legacy(kind)) => world.place_against(p, cell, kind),
+                    Some(Selection::Shared(cube)) => world.place_shared_against(p, cell, cube),
+                    None => false,
+                }
             } else {
                 false
             };
@@ -366,14 +466,14 @@ pub async fn play_with_art(
             Color::from_rgba(13, 20, 28, 210),
         );
         let controls = if captured && player.flying {
-            "Fly: WASD Space/Shift | F walk | LMB/RMB | 1-9/wheel | F5 save"
+            "Fly: WASD Space/Shift | E inventory | LMB/RMB | F5 save"
         } else if captured {
-            "Walk: WASD Space jump | F fly | LMB/RMB | 1-9/wheel | F5 save"
+            "Walk: WASD Space jump | E inventory | LMB/RMB | F5 save"
         } else {
             if return_to_client {
-                "Click a slot | Enter: play | Esc: game menu"
+                "E: inventory | Enter: play | Esc: game menu"
             } else {
-                "Click a block slot | Enter: play | Close window to exit"
+                "E: inventory | Enter: play | Close window to exit"
             }
         };
         draw_text(controls, 20., 34., 20., WHITE);
@@ -381,13 +481,23 @@ pub async fn play_with_art(
         let alpha = last_selection.map_or(0., |time| {
             ((1.65 - (get_time() - time)) / 0.25).clamp(0., 1.) as f32
         });
-        hotbar.draw(
+        let tooltip = palette.slots[selected].map(|s| s.label(view.russian));
+        hotbar.draw_contents(
             selected,
-            (!captured).then_some(pointer),
+            (!captured && !palette.is_open()).then_some(pointer),
+            tooltip.as_deref(),
             alpha,
-            &textures,
-            &mut icon,
+            |i, p, size| match palette.slots[i] {
+                Some(Selection::Legacy(kind)) => {
+                    hotbar::draw_icon(&mut icon, &textures, kind, p, size)
+                }
+                Some(Selection::Shared(cube)) => {
+                    creative_palette::draw_texture(cube, &textures, p, size * 0.78)
+                }
+                None => {}
+            },
         );
+        palette.draw(&layout, pointer, &textures, view.russian);
         next_frame().await;
     }
 }

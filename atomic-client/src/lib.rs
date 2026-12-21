@@ -58,6 +58,7 @@ mod client_nav;
 mod crafting_grid;
 pub mod crate_app;
 pub mod crate_practice;
+mod creative_palette;
 mod furnace;
 mod gate;
 pub mod geometry;
@@ -70,6 +71,7 @@ mod normal_inventory_view;
 pub mod render_assets;
 pub mod resource_packs;
 pub mod rules;
+pub mod shared_cubes;
 mod slab_practice;
 mod slab_practice_view;
 mod stair_practice;
@@ -80,18 +82,36 @@ mod survival;
 use gate::{Gate, MAX_GATES};
 use geometry::{Aabb, SlabKind, thin::Channel};
 pub use materials::{Material, Tile};
+use shared_cubes::{Channel as SharedChannel, CubeEntry, CubeRegistry};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorldDoc {
     version: u8,
-    blocks: BTreeSet<Cell>,
+    blocks: Vec<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     materials: Vec<(Cell, Material)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     wood_axes: Vec<(Cell, Axis)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     gates: Vec<(Cell, Gate)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shared_cubes: Vec<(Cell, String)>,
+}
+
+const MAX_SHARED_CUBES: usize = 8192;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorldFormat {
+    Ordinary,
+    Creative,
+    Mine,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum BlockAt {
+    Legacy(Material),
+    Shared(&'static CubeEntry),
 }
 
 pub struct World {
@@ -101,6 +121,7 @@ pub struct World {
     slabs: BTreeMap<Cell, SlabKind>,
     stairs: BTreeMap<Cell, stair_practice::State>,
     gates: BTreeMap<Cell, Gate>,
+    shared_cubes: BTreeMap<Cell, &'static CubeEntry>,
 }
 
 impl World {
@@ -114,6 +135,7 @@ impl World {
             wood_axes: BTreeMap::new(),
             slabs: BTreeMap::new(),
             stairs: BTreeMap::new(),
+            shared_cubes: BTreeMap::new(),
         }
     }
 
@@ -124,29 +146,49 @@ impl World {
         }
     }
 
+    pub(crate) fn open_creative(path: &Path) -> Result<Self, Failure> {
+        match read_existing_save(path, WORLD_SAVE_LIMIT)? {
+            Some(bytes) => Self::from_creative_document(serde_json::from_slice(&bytes)?),
+            None => Ok(Self::starter()),
+        }
+    }
+
     fn from_document(doc: WorldDoc) -> Result<Self, Failure> {
-        Self::decode_document(doc, false)
+        Self::decode_document(doc, WorldFormat::Ordinary)
+    }
+
+    fn from_creative_document(doc: WorldDoc) -> Result<Self, Failure> {
+        Self::decode_document(doc, WorldFormat::Creative)
     }
 
     fn from_mine_document(doc: WorldDoc) -> Result<Self, Failure> {
-        Self::decode_document(doc, true)
+        Self::decode_document(doc, WorldFormat::Mine)
     }
 
-    fn decode_document(doc: WorldDoc, mine: bool) -> Result<Self, Failure> {
-        let supported = matches!(doc.version, 1..=4) || (mine && doc.version == 5);
+    fn decode_document(doc: WorldDoc, format: WorldFormat) -> Result<Self, Failure> {
+        let mineral = format == WorldFormat::Mine && doc.version == 5;
+        let shared = format == WorldFormat::Creative && doc.version == 6;
+        let supported = matches!(doc.version, 1..=4) || mineral || shared;
         if !supported
             || (doc.version < 3 && !doc.wood_axes.is_empty())
             || doc.gates.len() > MAX_GATES
             || (doc.version < 4 && !doc.gates.is_empty())
             || (doc.version == 1 && !doc.materials.is_empty())
+            || (!shared && !doc.shared_cubes.is_empty())
+            || doc.shared_cubes.len() > MAX_SHARED_CUBES
             || doc.blocks.iter().any(|&cell| !allowed(cell))
         {
             return Err("Unsupported save version or coordinates".into());
         }
+        let raw_block_count = doc.blocks.len();
+        let blocks: BTreeSet<_> = doc.blocks.into_iter().collect();
+        if shared && raw_block_count != blocks.len() {
+            return Err("Duplicate Creative world occupancy".into());
+        }
         let mut materials = BTreeMap::new();
         for (cell, kind) in doc.materials {
-            if !doc.blocks.contains(&cell)
-                || (!(mine && doc.version == 5) && kind.is_mineral_cube())
+            if !blocks.contains(&cell)
+                || (!mineral && kind.is_mineral_cube())
                 || materials.insert(cell, kind).is_some()
             {
                 return Err("Invalid material in world save".into());
@@ -176,13 +218,29 @@ impl World {
         {
             return Err("Missing gate state in world save".into());
         }
+        let mut shared_cubes = BTreeMap::new();
+        for (at, id) in doc.shared_cubes {
+            let entry = CubeRegistry::embedded()
+                .by_atomic(&id)
+                .ok_or("Unknown shared Creative block; original save was not changed")?;
+            if !blocks.contains(&at)
+                || materials.contains_key(&at)
+                || shared_cubes.insert(at, entry).is_some()
+            {
+                return Err(
+                    "Invalid or duplicated shared Creative block; original save was not changed"
+                        .into(),
+                );
+            }
+        }
         Ok(Self {
             gates,
-            blocks: doc.blocks,
+            blocks,
             materials,
             wood_axes,
             slabs: BTreeMap::new(),
             stairs: BTreeMap::new(),
+            shared_cubes,
         })
     }
 
@@ -192,7 +250,9 @@ impl World {
 
     fn document(&self) -> WorldDoc {
         WorldDoc {
-            version: if self.has_minerals() {
+            version: if !self.shared_cubes.is_empty() {
+                6
+            } else if self.has_minerals() {
                 5
             } else if !self.gates.is_empty() {
                 4
@@ -209,7 +269,12 @@ impl World {
                 .map(|(&cell, &axis)| (cell, axis))
                 .collect(),
             gates: self.gates.iter().map(|(&c, &g)| (c, g)).collect(),
-            blocks: self.blocks.clone(),
+            blocks: self.blocks.iter().copied().collect(),
+            shared_cubes: self
+                .shared_cubes
+                .iter()
+                .map(|(&at, cube)| (at, cube.atomic_key().to_string()))
+                .collect(),
             materials: self
                 .materials
                 .iter()
@@ -219,6 +284,14 @@ impl World {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
+        self.save_checked(path, WorldFormat::Ordinary)
+    }
+
+    pub(crate) fn save_creative(&self, path: &Path) -> Result<(), Failure> {
+        self.save_checked(path, WorldFormat::Creative)
+    }
+
+    fn save_checked(&self, path: &Path, format: WorldFormat) -> Result<(), Failure> {
         if self.has_minerals() {
             return Err("use the Ore practice save for mineral cubes".into());
         }
@@ -226,11 +299,27 @@ impl World {
             return Err("use the dedicated practice save for shape states".into());
         }
         let mut next = self.document();
+        // Validate writer and reader together before any backup or replacement.
+        Self::decode_document(next.clone(), format)?;
+        let mut creative_backup = None;
         if let Some(bytes) = read_existing_save(path, WORLD_SAVE_LIMIT)? {
             let previous: WorldDoc = serde_json::from_slice(&bytes)?;
             let version = previous.version;
-            Self::from_document(previous)?;
-            preserve_before_state_upgrade(path, &bytes, version, &mut next)?;
+            Self::decode_document(previous, format)?;
+            if version == 6 {
+                next.version = 6;
+            } else if next.version == 6 {
+                creative_backup = Some(bytes);
+            } else {
+                preserve_before_state_upgrade(path, &bytes, version, &mut next)?;
+            }
+        }
+        Self::decode_document(next.clone(), format)?;
+        if serde_json::to_vec(&next)?.len() as u64 > WORLD_SAVE_LIMIT {
+            return Err("The world would exceed the save reader's file limit".into());
+        }
+        if let Some(bytes) = creative_backup {
+            preserve_save_copy(path, &bytes, "pre-shared-v6")?;
         }
         write_save(path, &next)
     }
@@ -244,6 +333,7 @@ impl World {
             return self.place(cell, Material::Grass);
         }
         self.materials.remove(&cell);
+        self.shared_cubes.remove(&cell);
         self.slabs.remove(&cell);
         self.stairs.remove(&cell);
         self.gates.remove(&cell);
@@ -251,13 +341,45 @@ impl World {
         self.blocks.remove(&cell)
     }
 
-    pub fn material(&self, cell: Cell) -> Option<Material> {
+    pub(crate) fn block_at(&self, cell: Cell) -> Option<BlockAt> {
         self.solid(cell).then(|| {
-            self.materials
-                .get(&cell)
-                .copied()
-                .unwrap_or(Material::Grass)
+            if let Some(&cube) = self.shared_cubes.get(&cell) {
+                BlockAt::Shared(cube)
+            } else {
+                BlockAt::Legacy(
+                    self.materials
+                        .get(&cell)
+                        .copied()
+                        .unwrap_or(Material::Grass),
+                )
+            }
         })
+    }
+
+    pub fn material(&self, cell: Cell) -> Option<Material> {
+        match self.block_at(cell) {
+            Some(BlockAt::Legacy(material)) => Some(material),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn place_shared_against(
+        &mut self,
+        cell: Cell,
+        against: Cell,
+        cube: &'static CubeEntry,
+    ) -> bool {
+        if !allowed(cell)
+            || !allowed(against)
+            || !self.solid(against)
+            || Axis::from_hit(against, cell).is_none()
+            || self.shared_cubes.len() >= MAX_SHARED_CUBES
+            || !self.blocks.insert(cell)
+        {
+            return false;
+        }
+        self.shared_cubes.insert(cell, cube);
+        true
     }
 
     pub fn place(&mut self, cell: Cell, kind: Material) -> bool {
@@ -330,6 +452,9 @@ impl World {
     }
 
     pub(crate) fn shape(&self, cell: Cell) -> Option<Aabb> {
+        if let Some(&cube) = self.shared_cubes.get(&cell) {
+            return cube.bounds(SharedChannel::Selection).map(|b| b.at(cell));
+        }
         if let Some(gate) = self.gate(cell) {
             return gate
                 .shape()
@@ -398,7 +523,9 @@ impl World {
 
     pub(crate) fn collision_boxes(&self, cell: Cell) -> [Option<Aabb>; 4] {
         let mut a = [None; 4];
-        if let Some(gate) = self.gate(cell) {
+        if let Some(&cube) = self.shared_cubes.get(&cell) {
+            a[0] = cube.bounds(SharedChannel::Collision).map(|b| b.at(cell));
+        } else if let Some(gate) = self.gate(cell) {
             a[0] = gate
                 .shape()
                 .boxes(Channel::Collision)
@@ -730,3 +857,6 @@ mod orientation_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod creative_cubes_tests;

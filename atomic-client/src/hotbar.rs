@@ -82,27 +82,6 @@ impl BarLayout {
             .unwrap_or(base)
     }
 
-    pub fn draw(
-        &self,
-        selected: usize,
-        cursor: Option<Vec2>,
-        tooltip_alpha: f32,
-        textures: &GpuArt,
-        icon: &mut Mesh,
-    ) {
-        self.draw_contents(
-            selected,
-            cursor,
-            material_at(selected).map(Material::label),
-            tooltip_alpha,
-            |i, p, size| {
-                if let Some(kind) = material_at(i) {
-                    draw_icon(icon, textures, kind, p, size)
-                }
-            },
-        );
-    }
-
     pub(crate) fn draw_contents(
         &self,
         selected: usize,
@@ -204,6 +183,7 @@ fn fill(rect: Rect, color: Color) {
     draw_rectangle(rect.x, rect.y, rect.w, rect.h, color);
 }
 
+#[cfg(test)]
 pub(crate) fn material_at(selected: usize) -> Option<Material> {
     Material::ALL.get(selected).copied()
 }

@@ -1,11 +1,13 @@
 //! Read a single explicitly supported resource pack as data. Never extracts
 //! archive paths, looks for a Minecraft installation, or uses the network.
+use crate::shared_cubes::{CubeRegistry, Face};
 use image::{ImageFormat, RgbaImage, io::Reader};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs::{self, File, Metadata},
     io::{self, Cursor, Read},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 use zip::{CompressionMethod, ZipArchive};
 
@@ -88,6 +90,26 @@ impl Key {
     }
 }
 
+/// Only texture paths from the validated, built-in catalog may be opened.
+/// A user-provided ZIP or save cannot grow this set or supply arbitrary paths.
+pub(crate) fn shared_texture_keys() -> &'static BTreeSet<&'static str> {
+    static KEYS: OnceLock<BTreeSet<&'static str>> = OnceLock::new();
+    const FACES: [Face; 6] = [
+        Face::PositiveX,
+        Face::NegativeX,
+        Face::PositiveY,
+        Face::NegativeY,
+        Face::PositiveZ,
+        Face::NegativeZ,
+    ];
+    KEYS.get_or_init(|| {
+        CubeRegistry::embedded()
+            .entries()
+            .flat_map(|entry| FACES.map(|face| entry.texture(face)))
+            .collect()
+    })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PackStatus {
     Missing,
@@ -109,6 +131,7 @@ pub struct LocalPack {
     pub rejected: usize,
     pub problem: Option<Problem>,
     images: HashMap<Key, RgbaImage>,
+    shared: HashMap<&'static str, RgbaImage>,
 }
 impl Default for LocalPack {
     fn default() -> Self {
@@ -118,6 +141,7 @@ impl Default for LocalPack {
             rejected: 0,
             problem: None,
             images: HashMap::new(),
+            shared: HashMap::new(),
         }
     }
 }
@@ -136,7 +160,11 @@ impl LocalPack {
         };
         let name = path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
         match open(&path) {
-            Ok((images, rejected)) => Self {
+            Ok(ScannedImages {
+                images,
+                shared,
+                rejected,
+            }) => Self {
                 status: if Key::SUPPORTED_FROM_PACK
                     .iter()
                     .all(|key| images.contains_key(key))
@@ -147,6 +175,7 @@ impl LocalPack {
                 },
                 name,
                 images,
+                shared,
                 rejected,
                 problem: None,
             },
@@ -155,6 +184,9 @@ impl LocalPack {
     }
     pub fn image(&self, key: Key) -> Option<&RgbaImage> {
         self.images.get(&key)
+    }
+    pub(crate) fn shared_image(&self, key: &str) -> Option<&RgbaImage> {
+        self.shared.get(key)
     }
     pub fn loaded(&self) -> usize {
         Key::SUPPORTED_FROM_PACK
@@ -326,7 +358,13 @@ fn read_member(
     Ok(Some(data))
 }
 
-fn open(path: &Path) -> Result<(HashMap<Key, RgbaImage>, usize), Problem> {
+struct ScannedImages {
+    images: HashMap<Key, RgbaImage>,
+    shared: HashMap<&'static str, RgbaImage>,
+    rejected: usize,
+}
+
+fn open(path: &Path) -> Result<ScannedImages, Problem> {
     let file = ordinary_file(path, MAX_ARCHIVE_BYTES).map_err(|_| Problem::Archive)?;
     // Parse the same bytes we preflight even if the user's ZIP is being
     // replaced at the same time. The raw archive buffer is released after scan.
@@ -366,7 +404,21 @@ fn open(path: &Path) -> Result<(HashMap<Key, RgbaImage>, usize), Problem> {
             Err(_) => rejected += 1,
         }
     }
-    Ok((images, rejected))
+    let mut shared = HashMap::with_capacity(shared_texture_keys().len());
+    for &key in shared_texture_keys() {
+        let name = format!("assets/minecraft/textures/{key}");
+        if let Ok(Some(bytes)) = read_member(&mut zip, &name, MAX_PNG_BYTES)
+            && let Some(image) = decode_png(&bytes)
+        {
+            shared.insert(key, image);
+        }
+        // Optional cube textures never affect the original coverage or errors.
+    }
+    Ok(ScannedImages {
+        images,
+        shared,
+        rejected,
+    })
 }
 
 fn decode_png(data: &[u8]) -> Option<RgbaImage> {
@@ -390,8 +442,19 @@ fn decode_png(data: &[u8]) -> Option<RgbaImage> {
 }
 
 pub(crate) fn read_exact_owned(root: &Path, key: Key) -> Option<RgbaImage> {
+    read_exact_owned_path(root, key.relative_path())
+}
+
+pub(crate) fn read_exact_shared(root: &Path, key: &str) -> Option<RgbaImage> {
+    if !shared_texture_keys().contains(key) {
+        return None;
+    }
+    read_exact_owned_path(root, key)
+}
+
+fn read_exact_owned_path(root: &Path, key: &str) -> Option<RgbaImage> {
     let textures = root.join("textures");
-    let path = textures.join(key.relative_path());
+    let path = textures.join(key);
     if !ordinary_directory(root)
         || !ordinary_directory(&textures)
         || !ordinary_directory(path.parent()?)

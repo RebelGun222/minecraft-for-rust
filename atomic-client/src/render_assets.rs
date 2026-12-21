@@ -3,7 +3,7 @@
 use crate::{
     Axis, Cell, Material, Tile, app,
     catalog::Item,
-    resource_packs::{Key, LocalPack, read_exact_owned},
+    resource_packs::{Key, LocalPack, read_exact_owned, read_exact_shared, shared_texture_keys},
 };
 use image::RgbaImage;
 use macroquad::prelude::*;
@@ -151,6 +151,23 @@ pub fn icon_pixels(art: &ArtInput, key: Key) -> Option<Pixels> {
     }
     own(art, key).or_else(|| external(art, key))
 }
+fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
+    if let Some(rgba) = art
+        .root
+        .as_deref()
+        .and_then(|root| read_exact_shared(root, key))
+    {
+        return Some(Pixels {
+            rgba,
+            source: Source::Own,
+        });
+    }
+    Some(Pixels {
+        rgba: art.pack.shared_image(key)?.clone(),
+        source: Source::LocalPack,
+    })
+}
+
 pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
     if source == Source::Placeholder {
         material.tint()
@@ -162,6 +179,7 @@ pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
 pub(crate) struct GpuArt {
     blocks: Vec<(Texture2D, Source)>,
     icons: HashMap<Key, Texture2D>,
+    shared: HashMap<&'static str, usize>,
 }
 impl GpuArt {
     pub fn new(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
@@ -186,7 +204,46 @@ impl GpuArt {
             .into_iter()
             .filter_map(|k| icon_pixels(art, k).map(|p| (k, upload(k, p).0)))
             .collect();
-        Self { blocks, icons }
+        Self {
+            blocks,
+            icons,
+            shared: HashMap::new(),
+        }
+    }
+
+    /// Creative opt-in: keep all old terrain indices and append named cube
+    /// textures. All missing named textures share one neutral fallback slot.
+    pub fn new_with_shared(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
+        let mut gpu = Self::new(art, legacy);
+        let fallback =
+            image::load_from_memory_with_format(Tile::Stone.png(), image::ImageFormat::Png)
+                .expect("verified embedded Atomic texture")
+                .into_rgba8();
+        let fallback_index = gpu.blocks.len();
+        gpu.blocks
+            .push((app::upload(&fallback), Source::Placeholder));
+        for &key in shared_texture_keys() {
+            let index = if let Some(pixels) = shared_block_pixels(art, key) {
+                let (w, h) = pixels.rgba.dimensions();
+                eprintln!("Atomic game texture: {key} / {w}x{h} / {:?}", pixels.source);
+                let index = gpu.blocks.len();
+                gpu.blocks.push((app::upload(&pixels.rgba), pixels.source));
+                index
+            } else {
+                let (w, h) = fallback.dimensions();
+                eprintln!("Atomic game texture: {key} / {w}x{h} / Placeholder");
+                fallback_index
+            };
+            gpu.shared.insert(key, index);
+        }
+        gpu
+    }
+
+    /// The returned index matches `surfaces()` for this art instance.
+    pub fn shared_face(&self, key: &str) -> Option<(usize, &Texture2D, Source)> {
+        let index = *self.shared.get(key)?;
+        let (texture, source) = self.blocks.get(index)?;
+        Some((index, texture, *source))
     }
     pub fn surfaces(&self) -> impl Iterator<Item = &Texture2D> {
         self.blocks.iter().map(|pair| &pair.0)
@@ -214,5 +271,66 @@ impl GpuArt {
             Item::StonePickaxe => Key::StonePickaxe,
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+    use image::{ImageOutputFormat, Rgba};
+    use std::{
+        fs,
+        io::{Cursor, Write},
+    };
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    fn rgba_png(value: u8) -> Vec<u8> {
+        let image = RgbaImage::from_pixel(16, 16, Rgba([value, 37, 91, 255]));
+        let mut bytes = Cursor::new(Vec::new());
+        image.write_to(&mut bytes, ImageOutputFormat::Png).unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn exact_named_cube_art_prefers_own_then_pack_without_changing_core_coverage() {
+        let home = tempfile::tempdir().unwrap();
+        let key = "block/white_concrete.png";
+        let unknown = "block/not_in_atomic_catalog.png";
+        fs::create_dir_all(home.path().join("textures/block")).unwrap();
+        for path in [key, unknown] {
+            fs::write(home.path().join("textures").join(path), rgba_png(211)).unwrap();
+        }
+        let mut zip = ZipWriter::new(
+            fs::File::create(home.path().join(crate::resource_packs::ARCHIVE_NAME)).unwrap(),
+        );
+        zip.start_file("pack.mcmeta", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        for path in [key, unknown] {
+            zip.start_file(
+                format!("assets/minecraft/textures/{path}"),
+                SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(&rgba_png(77)).unwrap();
+        }
+        zip.finish().unwrap();
+        let art = ArtInput {
+            root: Some(home.path().to_path_buf()),
+            pack: Arc::new(LocalPack::scan(home.path())),
+        };
+        assert_eq!(art.pack.status, crate::resource_packs::PackStatus::Partial);
+        assert_eq!(art.pack.loaded(), 0);
+        assert_eq!(art.pack.supplemental_loaded(), 0);
+        let own = shared_block_pixels(&art, key).unwrap();
+        assert_eq!(own.source, Source::Own);
+        assert_eq!(*own.rgba.get_pixel(0, 0), Rgba([211, 37, 91, 255]));
+        fs::remove_file(home.path().join("textures").join(key)).unwrap();
+        let local = shared_block_pixels(&art, key).unwrap();
+        assert_eq!(local.source, Source::LocalPack);
+        assert_eq!(*local.rgba.get_pixel(0, 0), Rgba([77, 37, 91, 255]));
+        assert!(shared_block_pixels(&art, unknown).is_none());
+        assert!(shared_block_pixels(&art, "block/../white_concrete.png").is_none());
+        assert!(shared_block_pixels(&art, "block/black_terracotta.png").is_none());
     }
 }

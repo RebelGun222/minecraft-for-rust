@@ -57,7 +57,7 @@ def image(color: tuple[int, int, int]) -> bytes:
     )
 
 
-def _write(path: Path, partial: bool, alternate: bool, minerals: bool = False) -> None:
+def _write(path: Path, partial: bool, alternate: bool, minerals: bool = False, shared: bool = False) -> None:
     with zipfile.ZipFile(path, "w", allowZip64=False) as out:
         def entry(name: str, data: bytes) -> None:
             row = zipfile.ZipInfo(name)
@@ -76,15 +76,17 @@ def _write(path: Path, partial: bool, alternate: bool, minerals: bool = False) -
         if minerals:
             for key, color in MINERAL_CONTENTS.items():
                 entry(PREFIX + key + ".png", image(color))
+        if shared:
+            entry(PREFIX + "block/black_concrete.png", image((48, 218, 250)))
         # Deliberately unrelated PNG: even if present, it cannot replace the menu.
         entry(PREFIX + "gui/logo.png", image((251, 1, 21)))
 
 
-def generate(directory: Path, mode: str, minerals: bool = False) -> str:
+def generate(directory: Path, mode: str, minerals: bool = False, shared: bool = False) -> str:
     directory.mkdir(parents=True, exist_ok=True)
     primary = directory / CANONICAL
-    _write(primary, partial=mode == "partial", alternate=False, minerals=minerals)
-    _write(directory / DUPLICATE, partial=False, alternate=True)
+    _write(primary, partial=mode == "partial", alternate=False, minerals=minerals, shared=shared)
+    _write(directory / DUPLICATE, partial=False, alternate=True, shared=shared)
     return sha256(primary.read_bytes()).hexdigest()
 
 
@@ -93,8 +95,9 @@ def main() -> None:
     args.add_argument("directory", type=Path)
     args.add_argument("mode", choices=("partial", "full"))
     args.add_argument("--minerals", action="store_true", help="add three optional Atomic synthetic block PNGs")
+    args.add_argument("--shared", action="store_true", help="add a synthetic Creative block PNG")
     ns = args.parse_args()
-    print(generate(ns.directory, ns.mode, ns.minerals))
+    print(generate(ns.directory, ns.mode, ns.minerals, ns.shared))
 
 
 if __name__ == "__main__":
