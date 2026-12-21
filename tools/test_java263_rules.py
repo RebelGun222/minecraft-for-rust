@@ -67,6 +67,40 @@ class RuleImportTest(unittest.TestCase):
         with self.assertRaisesRegex(rules.Unsupported,'unsupported fields'):
             rules.modifier(raw,{})
 
+    def test_damage_predicate_preserves_tag_and_direct_source_distinction(self):
+        raw={'type':'minecraft:damage_source_properties','predicate':{
+            'tags':[{'id':'#minecraft:test_projectile','expected':True}],
+            'direct_entity':{'minecraft:entity_type':'minecraft:test_projectile'},
+            'source_entity':{'minecraft:entity_type':'minecraft:frog',
+                'minecraft:components':{'minecraft:frog/variant':'minecraft:cold'}}}}
+        out=rules.condition(raw,{})
+        self.assertEqual(out['op'],'damage_source')
+        self.assertEqual(out['tags'],{'minecraft:test_projectile':True})
+        self.assertEqual(out['direct']['types'],['minecraft:test_projectile'])
+        self.assertEqual(out['source']['frog_variant'],'minecraft:cold')
+        self.assertNotIn('frog_variant',out['direct'])
+        raw['predicate']['source_entity']['minecraft:components']['minecraft:frog/variant']='minecraft:alien'
+        with self.assertRaisesRegex(rules.Unsupported,'frog'):
+            rules.condition(raw,{})
+
+    def test_cube_size_is_a_checked_inclusive_interval(self):
+        raw={'type':'minecraft:entity_properties','entity':'this','predicate':{
+            'minecraft:type_specific/cube_mob':{'size':{'min':2,'max':6}}}}
+        self.assertEqual(rules.condition(raw,{}),{'op':'cube_size','role':'this','bounds':{'min':2,'max':6}})
+        raw['predicate']['minecraft:type_specific/cube_mob']['size']={'min':2.5}
+        with self.assertRaisesRegex(rules.Unsupported,'cube size'):
+            rules.condition(raw,{})
+
+    def test_shared_fish_is_proven_static_not_a_blanket_context_bridge(self):
+        key='minecraft:gameplay/fishing/fish'
+        child=rules.loot({'type':'minecraft:fishing','pools':[{'rolls':1,'entries':[{
+            'type':'minecraft:item','name':'minecraft:cod','weight':3}]}]}, {})
+        self.assertTrue(rules.shared_static_fish('entity',key,child))
+        self.assertFalse(rules.shared_static_fish('block',key,child))
+        self.assertFalse(rules.shared_static_fish('entity','minecraft:gameplay/fishing/other',child))
+        child['pools'][0]['entries'][0]['conditions']=[{'op':'open_water','required':True}]
+        self.assertFalse(rules.shared_static_fish('entity',key,child))
+
     def test_reference_cycle_unknown_and_unsupported_are_not_silently_removed(self):
         self.assertEqual(rules.expand_tags({'minecraft:tools':['minecraft:stick']}, {'minecraft:stick'}),
                          {'minecraft:tools':['minecraft:stick']})

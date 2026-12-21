@@ -157,11 +157,72 @@ impl<'a> Runner<'a> {
                         sheared: *sheared,
                     }
             }
+            Condition::CubeSize { role, bounds } => {
+                let size = self
+                    .actor(role)?
+                    .cube_size
+                    .ok_or("loot requires known cube size")?;
+                require(size > 0, || "invalid observed cube size".into())?;
+                bounds.includes(f64::from(size))
+            }
+            Condition::DamageSource {
+                tags,
+                direct,
+                source,
+            } => {
+                let seen = ctx
+                    .damage
+                    .as_ref()
+                    .ok_or("loot requires explicit damage context")?;
+                if !tags.is_empty() {
+                    let observed = seen
+                        .tags
+                        .as_ref()
+                        .ok_or("loot requires known damage tags")?;
+                    require(observed.iter().all(|tag| key(tag)), || {
+                        "invalid observed damage tag".into()
+                    })?;
+                    if !tags
+                        .iter()
+                        .all(|(id, wants)| observed.contains(id) == *wants)
+                    {
+                        return Ok(false);
+                    }
+                }
+                Self::matches_damage_actor(direct, &seen.direct)?
+                    && Self::matches_damage_actor(source, &seen.source)?
+            }
             Condition::Biome { biomes } => {
                 let k = ctx.biome.as_deref().ok_or("loot requires biome context")?;
                 biomes.iter().any(|i| i == k)
             }
         })
+    }
+    fn matches_damage_actor(test: &Option<DamageActorTest>, observed: &DamageActor) -> Check<bool> {
+        let Some(test) = test else {
+            return Ok(true);
+        };
+        let actor = match observed {
+            DamageActor::Unknown => {
+                return Err("loot requires known direct/source damage actor".into());
+            }
+            DamageActor::Absent => return Ok(false),
+            DamageActor::Present(actor) => actor,
+        };
+        require(
+            key(&actor.kind) && actor.tags.iter().all(|tag| key(tag)),
+            || "invalid observed damage actor".into(),
+        )?;
+        if !test.types.iter().any(|id| {
+            id.strip_prefix('#')
+                .map_or_else(|| id == &actor.kind, |tag| actor.tags.contains(tag))
+        }) {
+            return Ok(false);
+        }
+        if let Some(expected) = test.frog_variant {
+            return Ok(actor.frog.ok_or("loot requires known frog variant")? == expected);
+        }
+        Ok(true)
     }
     fn actor(&self, role: &str) -> Check<&Actor> {
         self.ctx

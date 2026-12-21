@@ -203,6 +203,31 @@ pub struct SheepState {
     pub sheared: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+pub enum FrogVariant {
+    #[serde(rename = "minecraft:warm")]
+    Warm,
+    #[serde(rename = "minecraft:cold")]
+    Cold,
+    #[serde(rename = "minecraft:temperate")]
+    Temperate,
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum DamageActor {
+    #[default]
+    Unknown,
+    Absent,
+    Present(Actor),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DamageState {
+    pub tags: Option<BTreeSet<String>>,
+    pub direct: DamageActor,
+    pub source: DamageActor,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Actor {
     pub kind: String,
@@ -214,6 +239,8 @@ pub struct Actor {
     pub vehicle: Vehicle,
     pub raid_captain: Option<bool>,
     pub sheep: Option<SheepState>,
+    pub frog: Option<FrogVariant>,
+    pub cube_size: Option<u16>,
 }
 #[derive(Clone, Debug)]
 pub struct LootContext {
@@ -228,6 +255,7 @@ pub struct LootContext {
     pub open_water: Option<bool>,
     pub biome: Option<String>,
     pub actors: BTreeMap<String, Actor>,
+    pub damage: Option<DamageState>,
 }
 impl LootContext {
     pub fn empty(kind: ContextKind) -> Self {
@@ -243,6 +271,7 @@ impl LootContext {
             open_water: None,
             biome: None,
             actors: BTreeMap::new(),
+            damage: None,
         }
     }
     pub fn block(k: &str) -> Self {
@@ -369,6 +398,13 @@ struct ToolTest {
     enchantments: Option<Vec<EnchantmentTest>>,
 }
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DamageActorTest {
+    types: Choices,
+    frog_variant: Option<FrogVariant>,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Condition {
     AllOf {
@@ -433,6 +469,15 @@ enum Condition {
         role: String,
         color: Fleece,
         sheared: bool,
+    },
+    CubeSize {
+        role: String,
+        bounds: Bounds,
+    },
+    DamageSource {
+        tags: BTreeMap<String, bool>,
+        direct: Option<DamageActorTest>,
+        source: Option<DamageActorTest>,
     },
     Biome {
         biomes: Choices,
@@ -547,6 +592,30 @@ struct Table {
     pools: Vec<Pool>,
     functions: Vec<Action>,
     random_sequence: Option<String>,
+}
+
+fn shared_static_fish(parent: ContextKind, name: &str, child: &Table) -> bool {
+    if parent != ContextKind::Entity
+        || name != "minecraft:gameplay/fishing/fish"
+        || child.context != ContextKind::Fishing
+        || !child.functions.is_empty()
+    {
+        return false;
+    }
+    let [pool] = child.pools.as_slice() else {
+        return false;
+    };
+    matches!(pool.rolls, Number::Constant { value: 1. })
+        && matches!(pool.bonus_rolls, Number::Constant { value: 0. })
+        && pool.conditions.is_empty()
+        && pool.functions.is_empty()
+        && !pool.entries.is_empty()
+        && pool.entries.iter().all(|e| {
+            e.kind == EntryKind::Item
+                && e.quality == Some(0)
+                && e.conditions.is_empty()
+                && e.functions.is_empty()
+        })
 }
 
 #[derive(Debug, Deserialize)]
@@ -809,6 +878,43 @@ impl RuleSet {
                 Condition::KnownBaby { role, .. }
                 | Condition::RaidCaptain { role, .. }
                 | Condition::SheepState { role, .. } => Self::actor_role(role)?,
+                Condition::CubeSize { role, bounds } => {
+                    Self::actor_role(role)?;
+                    require(
+                        bounds.ok()
+                            && (bounds.min.is_some() || bounds.max.is_some())
+                            && [bounds.min, bounds.max]
+                                .into_iter()
+                                .flatten()
+                                .all(|v| (1. ..=65535.).contains(&v) && v.fract() == 0.),
+                        || "invalid cube size interval".into(),
+                    )?;
+                }
+                Condition::DamageSource {
+                    tags,
+                    direct,
+                    source,
+                } => {
+                    require(
+                        (!tags.is_empty() || direct.is_some() || source.is_some())
+                            && tags.len() <= 128
+                            && tags.keys().all(|k| key(k)),
+                        || "invalid damage source conditions".into(),
+                    )?;
+                    for role in [direct, source].into_iter().flatten() {
+                        require(
+                            !role.types.is_empty()
+                                && role.types.len() <= 256
+                                && role
+                                    .types
+                                    .iter()
+                                    .all(|id| key(id.strip_prefix('#').unwrap_or(id)))
+                                && (role.frog_variant.is_none()
+                                    || role.types.as_slice() == ["minecraft:frog"]),
+                            || "invalid damage actor predicate".into(),
+                        )?;
+                    }
+                }
                 _ => {}
             }
         }
@@ -959,9 +1065,10 @@ impl RuleSet {
                         .loot
                         .get(nested)
                         .ok_or_else(|| format!("missing table {nested}"))?;
-                    require(child.context == t.context, || {
-                        format!("context conflict {n} → {nested}")
-                    })?;
+                    require(
+                        child.context == t.context || shared_static_fish(t.context, nested, child),
+                        || format!("context conflict {n} → {nested}"),
+                    )?;
                     self.visit(nested, known, active, done)?;
                 }
                 if let Some(kids) = &e.children {

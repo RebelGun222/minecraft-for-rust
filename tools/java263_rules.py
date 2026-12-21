@@ -152,6 +152,24 @@ def tool_match(d):
     return out
 
 
+def cube_bounds(raw):
+    out=interval(raw,'cube size')
+    return {k:integer(v,'cube size',1,65535) for k,v in out.items()}
+
+
+def damage_actor(raw):
+    check(raw,'minecraft:entity_type minecraft:components','damage actor')
+    types=ingredient(raw['minecraft:entity_type'])
+    result={'types':types}
+    if 'minecraft:components' in raw:
+        c=raw['minecraft:components']; check(c,'minecraft:frog/variant','damage frog variant')
+        kind=ident(c['minecraft:frog/variant'])
+        need(types==['minecraft:frog'] and kind in ('minecraft:cold','minecraft:temperate','minecraft:warm'),
+             'unverified damage frog variant')
+        result['frog_variant']=kind
+    return result
+
+
 def condition(c,predicates,active=frozenset()):
     if isinstance(c,str):
         ref=ident(c); need(ref in predicates and ref not in active,f'missing or cyclic predicate {ref}')
@@ -194,6 +212,9 @@ def condition(c,predicates,active=frozenset()):
             flags=e['minecraft:flags']; check(flags,'is_baby','vehicle flags')
             return {'op':'all_of','terms':[{'op':'known_baby','role':role,
                     'required':boo(flags['is_baby'],'vehicle is_baby')}, target]}
+        if set(e)=={'minecraft:type_specific/cube_mob'}:
+            q=e['minecraft:type_specific/cube_mob']; check(q,'size','cube predicate')
+            return {'op':'cube_size','role':role,'bounds':cube_bounds(q['size'])}
         if set(e)=={'minecraft:type_specific/raider'}:
             q=e['minecraft:type_specific/raider']; check(q,'is_captain','raider predicate')
             return {'op':'raid_captain','role':role,'required':boo(q['is_captain'],t)}
@@ -212,6 +233,20 @@ def condition(c,predicates,active=frozenset()):
         if set(e)=={'minecraft:entity_type'}:
             return {'op':'entity_type','role':role,'types':ingredient(e['minecraft:entity_type'])}
         raise Unsupported('entity predicate '+str(sorted(e)))
+    if t=='damage_source_properties':
+        check(c,'type predicate',t); p=c['predicate']; check(p,'tags direct_entity source_entity',t)
+        need(bool(p),'empty damage source predicate')
+        data={'op':'damage_source','tags':{}}
+        if 'tags' in p:
+            need(isinstance(p['tags'],list) and 1<=len(p['tags'])<=128,'damage tags must be a nonempty bounded list')
+            for clause in p['tags']:
+                check(clause,'id expected','damage type tag')
+                tag=ident(clause['id'],True)
+                need(tag.startswith('#') and tag[1:] not in data['tags'],'damage type tag must be unique and explicit')
+                data['tags'][tag[1:]]=boo(clause['expected'],t)
+        for field in ('direct','source'):
+            if field+'_entity' in p: data[field]=damage_actor(p[field+'_entity'])
+        return data
     if t=='location_check':
         check(c,'type predicate',t); q=c['predicate']; check(q,'biomes',t)
         return {'op':'biome','biomes':ingredient(q['biomes'])}
@@ -306,6 +341,18 @@ def indexed(root):
             for p in sorted(root.rglob('*.json'))}
 
 
+def shared_static_fish(from_context, name, child):
+    # This one 26.3 link shares a static distribution, not Fishing context.
+    if (from_context!='entity' or name!='minecraft:gameplay/fishing/fish' or child is None
+            or child['context']!='fishing' or child['functions'] or len(child['pools'])!=1):
+        return False
+    p=child['pools'][0]
+    return (p['rolls']=={'op':'constant','value':1} and p['bonus_rolls']=={'op':'constant','value':0}
+            and not p['conditions'] and not p['functions'] and bool(p['entries'])
+            and all(e['kind']=='item' and e['quality']==0 and not e['conditions'] and not e['functions']
+                    for e in p['entries']))
+
+
 def normalise(path, registry, known_remainders=None):
     ref=read_json((path/'version.json').read_bytes())
     need((ref['id'],ref['protocol_version'],ref['data_version'])==(VERSION,777,5023),'wrong source version')
@@ -359,7 +406,7 @@ def normalise(path, registry, known_remainders=None):
         need(n in drops,f'unavailable nested table {n}')
         for e in entries(drops[n]):
             if e['kind']=='table':
-                table=e['table']; need(loot_paths.get(table)==loot_paths[n],f'cross-context loot reference to {table}')
+                table=e['table']; need(loot_paths.get(table)==loot_paths[n] or shared_static_fish(loot_paths[n],table,drops.get(table)),f'cross-context loot reference to {table}')
                 tree_check(table,active|{n})
         ok[n]=drops[n]
     for n in sorted(drops):

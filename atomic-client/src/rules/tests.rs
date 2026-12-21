@@ -553,3 +553,158 @@ fn exact_entity_and_containers_depend_on_context_and_keep_ominous_levels() {
         assert_eq!(levels, allowed);
     }
 }
+
+#[test]
+fn a_cross_domain_fish_reference_requires_an_entirely_static_child() {
+    let mut v: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let key = "minecraft:gameplay/fishing/fish";
+    v["loot"] = serde_json::json!({
+        "minecraft:entities/test":{"context":"entity","functions":[],"pools":[{
+            "rolls":{"op":"constant","value":1},"bonus_rolls":{"op":"constant","value":0},"conditions":[],"functions":[],
+            "entries":[{"kind":"table","table":key,"weight":1,"quality":0,"conditions":[],"functions":[]}]
+        }]},
+        key:{"context":"fishing","functions":[],"pools":[{
+            "rolls":{"op":"constant","value":1},"bonus_rolls":{"op":"constant","value":0},"conditions":[],"functions":[],
+            "entries":[{"kind":"item","item":"minecraft:cod","weight":1,"quality":0,"conditions":[],"functions":[]}]
+        }]}
+    });
+    let parent = "minecraft:entities/test";
+    let entity_ctx = LootContext::empty(ContextKind::Entity);
+    let checked = RuleSet::parse(v.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        checked.roll(parent, &entity_ctx, 0).unwrap()[0].item,
+        "minecraft:cod"
+    );
+    assert!(
+        checked
+            .roll(key, &entity_ctx, 0)
+            .unwrap_err()
+            .contains("wrong loot context")
+    );
+    v["loot"][key]["pools"][0]["entries"][0]["conditions"] =
+        serde_json::json!([{"op":"open_water","required":true}]);
+    assert!(
+        RuleSet::parse(v.to_string().as_bytes())
+            .unwrap_err()
+            .contains("context conflict")
+    );
+}
+
+#[test]
+fn actual_26_3_entity_models_cover_damage_frogs_sizes_and_shared_fish() {
+    let Some(file) = std::env::var_os("ATOMIC_TEST_ENTITY_FINAL") else {
+        return;
+    };
+    let rules = RuleSet::load_path(Path::new(&file)).unwrap();
+    assert_eq!(
+        rules
+            .loot
+            .values()
+            .filter(|t| t.context == ContextKind::Entity)
+            .count(),
+        109
+    );
+    let mut ctx = LootContext::empty(ContextKind::Entity);
+    ctx.killed_by_player = Some(true);
+    let mut victim = Actor {
+        kind: "minecraft:turtle".into(),
+        flags: BTreeMap::from([("is_on_fire".into(), false)]),
+        ..Default::default()
+    };
+    ctx.actors.insert("this".into(), victim.clone());
+    let turtle = "minecraft:entities/turtle";
+    let ghast = "minecraft:entities/ghast";
+    let magma = "minecraft:entities/magma_cube";
+    let slime = "minecraft:entities/slime";
+    let has = |id: &str, item: &str, c: &LootContext| {
+        rules
+            .roll(id, c, 123)
+            .unwrap()
+            .iter()
+            .any(|d| d.item == item)
+    };
+    assert!(
+        rules
+            .roll(turtle, &ctx, 123)
+            .unwrap_err()
+            .contains("explicit damage")
+    );
+    ctx.damage = Some(DamageState {
+        tags: Some(BTreeSet::new()),
+        direct: DamageActor::Absent,
+        source: DamageActor::Absent,
+    });
+    assert!(!has(turtle, "minecraft:bowl", &ctx));
+    ctx.damage.as_mut().unwrap().tags = Some(BTreeSet::from(["minecraft:is_lightning".into()]));
+    assert!(has(turtle, "minecraft:bowl", &ctx));
+    victim.kind = "minecraft:ghast".into();
+    ctx.actors.insert("this".into(), victim.clone());
+    let fireball = Actor {
+        kind: "minecraft:fireball".into(),
+        ..Default::default()
+    };
+    let d = ctx.damage.as_mut().unwrap();
+    d.source = DamageActor::Present(fireball.clone());
+    d.tags = Some(BTreeSet::from(["minecraft:is_projectile".into()]));
+    assert!(!has(ghast, "minecraft:music_disc_tears", &ctx));
+    ctx.damage.as_mut().unwrap().direct = DamageActor::Present(fireball);
+    assert!(has(ghast, "minecraft:music_disc_tears", &ctx));
+    ctx.damage.as_mut().unwrap().tags = Some(BTreeSet::new());
+    assert!(!has(ghast, "minecraft:music_disc_tears", &ctx));
+    victim.kind = "minecraft:magma_cube".into();
+    victim.cube_size = Some(1);
+    ctx.actors.insert("this".into(), victim.clone());
+    for (frog, light) in [
+        (FrogVariant::Warm, "minecraft:pearlescent_froglight"),
+        (FrogVariant::Cold, "minecraft:verdant_froglight"),
+        (FrogVariant::Temperate, "minecraft:ochre_froglight"),
+    ] {
+        ctx.damage.as_mut().unwrap().source = DamageActor::Present(Actor {
+            kind: "minecraft:frog".into(),
+            frog: Some(frog),
+            ..Default::default()
+        });
+        let outputs = rules.roll(magma, &ctx, 123).unwrap();
+        assert_eq!(
+            outputs.iter().map(|d| d.item.as_str()).collect::<Vec<_>>(),
+            [light]
+        );
+    }
+    ctx.damage.as_mut().unwrap().source = DamageActor::Present(Actor {
+        kind: "minecraft:frog".into(),
+        ..Default::default()
+    });
+    assert!(
+        rules
+            .roll(magma, &ctx, 123)
+            .unwrap_err()
+            .contains("frog variant")
+    );
+    victim.kind = "minecraft:slime".into();
+    victim.cube_size = Some(2);
+    ctx.actors.insert("this".into(), victim.clone());
+    assert!(rules.roll(slime, &ctx, 123).unwrap().is_empty());
+    victim.cube_size = None;
+    ctx.actors.insert("this".into(), victim.clone());
+    assert!(
+        rules
+            .roll(slime, &ctx, 123)
+            .unwrap_err()
+            .contains("cube size")
+    );
+    for guardian in ["guardian", "elder_guardian"] {
+        victim.kind = format!("minecraft:{guardian}");
+        ctx.actors.insert("this".into(), victim.clone());
+        // Cod is also in a parent pool. Witness a non-cod fish to prove the
+        // checked cross-context table did actually run under an entity context.
+        let t = format!("minecraft:entities/{guardian}");
+        assert!(
+            (0..1024)
+                .flat_map(|seed| rules.roll(&t, &ctx, seed).unwrap())
+                .any(|d| matches!(
+                    d.item.as_str(),
+                    "minecraft:salmon" | "minecraft:pufferfish" | "minecraft:tropical_fish"
+                ))
+        );
+    }
+}
