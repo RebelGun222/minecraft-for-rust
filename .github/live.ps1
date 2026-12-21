@@ -1738,11 +1738,41 @@ try {
         $logs = Save-And-Read $sw $survivalPath
         if ((Get-ItemStack $logs 'atomic:wood').count -ne 3 -or $logs.world.wood_axes) { throw 'Mined logs were not picked up' }
 
-        Send-Key $sw 69 0x12 # E, hand crafting
-        for ($j = 0; $j -lt 3; $j++) { Send-Key $sw 49 0x02 } # planks
-        Send-Key $sw 50 0x03 # sticks
-        Send-Key $sw 51 0x04 # table
-        Send-Key $sw 52 0x05 # rejected pick recipe without table
+        # Keep the entire old wood → table → pick → stone regression, but
+        # exercise the new, ordinary cursor controls instead of removed shortcuts.
+        $marker='Atomic survival inventory: Hands'
+        $count=Get-MarkerCount $marker
+        Send-Key $sw 69 0x12
+        Wait-UpdateLog "$root/start.log" $marker ($count+1)
+        Normal-InventoryClick $sw 41 216
+        Normal-InventoryClick $sw 131 42 # all three logs, one stack
+        for ($j=0; $j -lt 3; $j++) {Normal-InventoryClick $sw 222 67} # 3 x 4 planks
+        Normal-InventoryClick $sw 41 216
+
+        Normal-InventoryClick $sw 41 216
+        Normal-InventoryClick $sw 131 42 -Right
+        Normal-InventoryClick $sw 131 68 -Right
+        Normal-InventoryClick $sw 41 216
+        Normal-InventoryClick $sw 222 67
+        Normal-InventoryClick $sw 70 216 # four sticks, second hotbar slot
+
+        Normal-InventoryClick $sw 41 216
+        foreach ($y in @(42,68)) {
+            foreach ($x in @(131,157)) {Normal-InventoryClick $sw $x $y -Right}
+        }
+        Normal-InventoryClick $sw 41 216
+        Normal-InventoryClick $sw 222 67
+        Normal-InventoryClick $sw 99 216
+
+        Normal-InventoryClick $sw 41 216
+        Normal-InventoryClick $sw 131 42 -Right
+        Normal-InventoryClick $sw 157 42 -Right
+        Normal-InventoryClick $sw 41 216
+        Normal-InventoryClick $sw 70 216
+        Normal-InventoryClick $sw 131 68 -Right
+        Normal-InventoryClick $sw 70 216
+        Normal-InventoryClick $sw 222 67 # incomplete tool shape must stay empty
+        Send-Key $sw 27 0x01 # close and return untouched ingredients before Save
         $hand = Save-And-Read $sw $survivalPath
         if ((Get-ItemStack $hand 'atomic:wooden_pickaxe') -or
             (Get-ItemStack $hand 'atomic:crafting_table').count -ne 1 -or
@@ -1750,20 +1780,34 @@ try {
             (Get-ItemStack $hand 'atomic:stick').count -ne 4) {
             throw 'Hand crafting/table requirement mismatch'
         }
-        Send-Key $sw 69 0x12 # close
-        Send-Key $sw 51 0x04 # table in hotbar slot 3
+        Choose-Item $sw $hand 'atomic:crafting_table'
         Send-Click $sw 0 0 -Right
         $placed = Save-And-Read $sw $survivalPath
         if ((Get-ItemStack $placed 'atomic:crafting_table') -or
             @($placed.world.materials | Where-Object { $_[1] -eq 'crafting_table' }).Count -ne 1) {
             throw 'Crafting table was not placed from inventory'
         }
-        Send-Key $sw 69 0x12 # open placed table while aiming at it
-        Send-Key $sw 52 0x05 # first pickaxe
+        $marker='Atomic survival inventory: Workbench'
+        $count=Get-MarkerCount $marker
+        Send-Click $sw 0 0 -Right # interact with the just-placed bench
+        Wait-UpdateLog "$root/start.log" $marker ($count+1)
+        Normal-InventoryClick $sw 41 216
+        foreach ($x in @(105,131,157)) {Normal-InventoryClick $sw $x 42 -Right}
+        Normal-InventoryClick $sw 41 216
+        Normal-InventoryClick $sw 70 216
+        Normal-InventoryClick $sw 131 68 -Right
+        Normal-InventoryClick $sw 131 94 -Right
+        Normal-InventoryClick $sw 70 216
+        Normal-InventoryClick $sw 222 67
+        Normal-InventoryClick $sw 99 216
+        Send-Key $sw 27 0x01
         $tool = Save-And-Read $sw $survivalPath
-        if (!$tool.slots[2] -or $tool.slots[2].item -ne 'atomic:wooden_pickaxe' -or
-            $tool.slots[2].wear -ne 0) { throw 'Workbench did not craft the pickaxe' }
-        Send-Key $sw 69 0x12
+        if ((Get-ItemStack $tool 'atomic:wooden_pickaxe').count -ne 1 -or
+            (Get-ItemStack $tool 'atomic:wooden_pickaxe').wear -ne 0 -or
+            (Get-ItemStack $tool 'atomic:planks').count -ne 3 -or
+            (Get-ItemStack $tool 'atomic:stick').count -ne 2) {
+            throw 'Workbench did not craft the pickaxe with the expected ingredients'
+        }
         Send-Key $sw 57 0x0a # empty hand
         Hold-Mine $sw 4200
         Start-Sleep 1
@@ -1771,7 +1815,7 @@ try {
         if ((Get-ItemStack $recovered 'atomic:crafting_table').count -ne 1) {
             throw 'Crafting table did not drop or was not picked up'
         }
-        Send-Key $sw 51 0x04 # pickaxe
+        Choose-Item $sw $recovered 'atomic:wooden_pickaxe'
         Hold-Mine $sw 1600
         Start-Sleep 1
         $mined = Save-And-Read $sw $survivalPath
