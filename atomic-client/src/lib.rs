@@ -64,7 +64,11 @@ mod movement;
 pub mod render_assets;
 pub mod resource_packs;
 pub mod rules;
+mod slab_practice;
+mod slab_practice_view;
+pub use slab_practice_view::play_slab_practice;
 mod survival;
+use geometry::{Aabb, SlabKind};
 pub use materials::{Material, Tile};
 
 #[derive(Serialize, Deserialize)]
@@ -82,6 +86,7 @@ pub struct World {
     blocks: BTreeSet<Cell>,
     materials: BTreeMap<Cell, Material>,
     wood_axes: BTreeMap<Cell, Axis>,
+    slabs: BTreeMap<Cell, SlabKind>,
 }
 
 impl World {
@@ -92,6 +97,7 @@ impl World {
                 .collect(),
             materials: BTreeMap::new(),
             wood_axes: BTreeMap::new(),
+            slabs: BTreeMap::new(),
         }
     }
 
@@ -129,6 +135,7 @@ impl World {
             blocks: doc.blocks,
             materials,
             wood_axes,
+            slabs: BTreeMap::new(),
         })
     }
 
@@ -156,6 +163,9 @@ impl World {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
+        if !self.slabs.is_empty() {
+            return Err("use the dedicated practice save for shape states".into());
+        }
         let mut next = self.document();
         if let Some(bytes) = read_existing_save(path, WORLD_SAVE_LIMIT)? {
             let previous: WorldDoc = serde_json::from_slice(&bytes)?;
@@ -175,6 +185,7 @@ impl World {
             return self.place(cell, Material::Grass);
         }
         self.materials.remove(&cell);
+        self.slabs.remove(&cell);
         self.wood_axes.remove(&cell);
         self.blocks.remove(&cell)
     }
@@ -210,6 +221,31 @@ impl World {
         }
         true
     }
+    pub(crate) fn slab(&self, cell: Cell) -> Option<SlabKind> {
+        self.slabs.get(&cell).copied()
+    }
+
+    pub(crate) fn shape(&self, cell: Cell) -> Option<Aabb> {
+        self.solid(cell).then(|| {
+            self.slab(cell)
+                .map(SlabKind::shape)
+                .unwrap_or(Aabb::FULL)
+                .at(cell)
+        })
+    }
+
+    pub(crate) fn put_slab(&mut self, cell: Cell, form: SlabKind) -> bool {
+        if !allowed(cell)
+            || cell[1] < 1
+            || self.slab(cell) == Some(form)
+            || (self.slab(cell).is_none() && !self.place(cell, Material::Stone))
+        {
+            return false;
+        }
+        self.slabs.insert(cell, form);
+        true
+    }
+
     pub fn wood_axis(&self, cell: Cell) -> Option<Axis> {
         (self.material(cell) == Some(Material::Wood))
             .then(|| self.wood_axes.get(&cell).copied().unwrap_or_default())

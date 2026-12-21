@@ -16,6 +16,35 @@ pub fn config() -> Conf {
     }
 }
 
+fn vertical_span(world: &World, cell: crate::Cell) -> [f32; 2] {
+    world.slab(cell).map_or([0., 1.], |kind| {
+        let [lo, hi] = kind.shape().endpoints();
+        [lo[1] as f32, hi[1] as f32]
+    })
+}
+
+fn visible_face_spans(
+    world: &World,
+    cell: crate::Cell,
+    normal: crate::Cell,
+) -> [Option<[f32; 2]>; 2] {
+    let own @ [low, high] = vertical_span(world, cell);
+    let next = std::array::from_fn(|i| cell[i] + normal[i]);
+    if !world.solid(next) {
+        return [Some(own), None];
+    }
+    let [a, b] = vertical_span(world, next);
+    match normal[1] {
+        1 if high == 1. && a == 0. => [None, None],
+        -1 if low == 0. && b == 1. => [None, None],
+        0 => [
+            (low < a.min(high)).then_some([low, a.min(high)]),
+            (b.max(low) < high).then_some([b.max(low), high]),
+        ],
+        _ => [Some(own), None],
+    }
+}
+
 pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
     let mut result = Vec::new();
     let new_mesh = |tex: &Texture2D| Mesh {
@@ -61,32 +90,37 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
         let axis = world.wood_axis([x, y, z]).unwrap_or_default();
         let along = axis.component();
         for (dir, corners, light) in faces {
-            if world.solid([x + dir[0], y + dir[1], z + dir[2]]) {
+            let spans = visible_face_spans(world, [x, y, z], dir);
+            if spans == [None, None] {
                 continue;
             }
             let (index, texture, source) = textures.face(kind, dir, axis);
             let [red, green, blue] = face_tint(kind, source);
             let turn_bark =
                 axis != crate::Axis::Y && dir[along] == 0 && corners[0][along] != corners[1][along];
-            let m = &mut buckets[index];
-            if m.vertices.len() >= 800 {
-                result.push(std::mem::replace(m, new_mesh(texture)));
+            for [low, high] in spans.into_iter().flatten() {
+                let m = &mut buckets[index];
+                if m.vertices.len() >= 800 {
+                    result.push(std::mem::replace(m, new_mesh(texture)));
+                }
+                let base = m.vertices.len() as u16;
+                for (p, uv) in corners
+                    .into_iter()
+                    .zip([(0., 0.), (1., 0.), (1., 1.), (0., 1.)])
+                {
+                    let local_y = if p[1] == 0. { low } else { high };
+                    let position = vec3(x as f32 + p[0], y as f32 + local_y, z as f32 + p[2]);
+                    let v = if dir[1] == 0 { 1. - local_y } else { uv.1 };
+                    let uv = if turn_bark { (v, uv.0) } else { (uv.0, v) };
+                    m.vertices.push(Vertex::new2(
+                        position,
+                        vec2(uv.0, uv.1),
+                        Color::new(light * red, light * green, light * blue, 1.),
+                    ));
+                }
+                m.indices
+                    .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
             }
-            let base = m.vertices.len() as u16;
-            for (p, uv) in corners
-                .into_iter()
-                .zip([(0., 0.), (1., 0.), (1., 1.), (0., 1.)])
-            {
-                let position = vec3(x as f32 + p[0], y as f32 + p[1], z as f32 + p[2]);
-                let uv = if turn_bark { (uv.1, uv.0) } else { uv };
-                m.vertices.push(Vertex::new2(
-                    position,
-                    vec2(uv.0, uv.1),
-                    Color::new(light * red, light * green, light * blue, 1.),
-                ));
-            }
-            m.indices
-                .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
         }
     }
     result.extend(buckets.into_iter().filter(|m| !m.vertices.is_empty()));
@@ -352,4 +386,34 @@ fn hotbar_edit_save_and_reopen() {
         world = World::open(&path).unwrap();
         assert!(!world.solid(cell));
     }
+}
+
+#[test]
+fn slab_faces_draw_only_the_exposed_span() {
+    use crate::{Material, geometry::SlabKind};
+    let mut w = World::starter();
+    let a = [0, 1, 0];
+    let b = [1, 1, 0];
+    assert!(w.put_slab(a, SlabKind::Bottom));
+    assert!(w.put_slab(b, SlabKind::Top));
+    assert_eq!(
+        visible_face_spans(&w, a, [1, 0, 0]),
+        [Some([0., 0.5]), None]
+    );
+    assert_eq!(
+        visible_face_spans(&w, b, [-1, 0, 0]),
+        [None, Some([0.5, 1.])]
+    );
+    assert!(w.set(b, false) && w.place(b, Material::Stone));
+    assert_eq!(
+        visible_face_spans(&w, b, [-1, 0, 0]),
+        [None, Some([0.5, 1.])]
+    );
+    assert_eq!(visible_face_spans(&w, a, [1, 0, 0]), [None, None]);
+    assert!(w.place([0, 2, 0], Material::Stone));
+    assert_eq!(
+        visible_face_spans(&w, a, [0, 1, 0]),
+        [Some([0., 0.5]), None]
+    );
+    assert_eq!(visible_face_spans(&w, a, [0, -1, 0]), [None, None]);
 }

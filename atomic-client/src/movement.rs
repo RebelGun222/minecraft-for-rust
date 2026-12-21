@@ -1,4 +1,4 @@
-use crate::{Cell, World};
+use crate::{Cell, World, geometry::Aabb};
 use macroquad::prelude::{Vec3, vec3};
 
 const EYE: f32 = 1.62;
@@ -19,7 +19,12 @@ impl Player {
             .cells()
             .min_by_key(|&[x, y, z]| (x * x + (z - 5).pow(2), -y));
         let feet = match floor {
-            Some([x, y, z]) => vec3(x as f32 + 0.5, (y + 1) as f32, z as f32 + 0.5),
+            Some(cell @ [x, y, z]) => {
+                let top = world
+                    .shape(cell)
+                    .map_or(f64::from(y + 1), |bounds| bounds.endpoints()[1][1]);
+                vec3(x as f32 + 0.5, top as f32, z as f32 + 0.5)
+            }
             None => vec3(0.5, 3.5 - EYE, 5.5),
         };
         Self {
@@ -35,6 +40,13 @@ impl Player {
 
     pub fn eye(&self) -> Vec3 {
         self.feet + Vec3::Y * EYE
+    }
+
+    pub(crate) fn body(&self) -> Option<Aabb> {
+        Aabb::new(
+            (self.feet + LOW + EPS).to_array().map(f64::from),
+            (self.feet + HIGH - EPS).to_array().map(f64::from),
+        )
     }
 
     pub fn can_place(&self, cell: Cell) -> bool {
@@ -58,17 +70,18 @@ impl Player {
     fn contact(&self, world: &World, axis: usize, positive: bool) -> Option<f32> {
         let lo = (self.feet + LOW + EPS).floor().as_ivec3();
         let hi = (self.feet + HIGH - EPS).floor().as_ivec3();
+        let body = self.body()?;
         let mut face: Option<f32> = None;
         for x in lo.x..=hi.x {
             for y in lo.y..=hi.y {
                 for z in lo.z..=hi.z {
                     let cell = [x, y, z];
-                    if world.solid(cell) {
-                        let v = cell[axis] as f32;
+                    if let Some(shape) = world.shape(cell).filter(|s| body.overlaps(*s)) {
+                        let v = shape.endpoints()[usize::from(!positive)][axis] as f32;
                         face = Some(if positive {
                             face.unwrap_or(v).min(v)
                         } else {
-                            face.unwrap_or(v + 1.).max(v + 1.)
+                            face.unwrap_or(v).max(v)
                         });
                     }
                 }

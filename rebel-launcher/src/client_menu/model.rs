@@ -47,6 +47,7 @@ pub enum Action {
     ResetRules,
     OpenPackFolder,
     CratePractice,
+    SlabPractice,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Lang {
@@ -366,6 +367,12 @@ pub fn solo(options: &Options, builtins: [bool; 3], named: &[String], list: usiz
         "Учебный сундук",
         "Practice Chest",
         Some(CratePractice),
+    ));
+    rows.push(Row::new(
+        rect(320., 299., 148., 30.),
+        "Полублоки",
+        "Practice Slabs",
+        Some(SlabPractice),
     ));
     rows.push(back());
     rows

@@ -361,6 +361,7 @@ pub(super) async fn run() {
         };
         let mut play = None;
         let mut crate_trial = false;
+        let mut slab_trial = false;
         match action {
             Some(Action::Exit) => return,
             Some(Action::Back) => {
@@ -392,6 +393,7 @@ pub(super) async fn run() {
                 }
             }
             Some(Action::CratePractice) => crate_trial = true,
+            Some(Action::SlabPractice) => slab_trial = true,
             Some(Action::Named(i)) => {
                 if let Some(world) = named.get(i) {
                     let mut p = paths.clone();
@@ -530,18 +532,27 @@ pub(super) async fn run() {
             }
             Some(Action::Stay | Action::Save | Action::Leave) | None => {}
         }
-        if crate_trial {
+        if crate_trial || slab_trial {
             let mut spot = paths.clone();
-            spot.world.set_file_name("crate-practice.json");
+            spot.world.set_file_name(if slab_trial {
+                "slab-practice.json"
+            } else {
+                "crate-practice.json"
+            });
             next_frame().await;
             match spot.lock_world() {
                 Ok(_lock) => {
                     packs.refresh();
                     let art = packs.art(spot.resources);
-                    eprintln!("Atomic client world: CratePractice");
-                    crate_app::play(&spot.world, view, art, &fonts.ui).await;
+                    if slab_trial {
+                        eprintln!("Atomic client world: SlabPractice");
+                        atomic_client::play_slab_practice(&spot.world, view, art, &fonts.ui).await;
+                    } else {
+                        eprintln!("Atomic client world: CratePractice");
+                        crate_app::play(&spot.world, view, art, &fonts.ui).await;
+                    }
                 }
-                Err(e) => app::error_screen(&format!("Container practice: {e}")).await,
+                Err(e) => app::error_screen(&format!("Practice room: {e}")).await,
             }
             set_cursor_grab(false);
             show_mouse(true);
