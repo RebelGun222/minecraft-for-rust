@@ -291,6 +291,8 @@ def modifier(m,preds):
         check(m,common+'id',t); out['potion']=ident(m['id'])
     elif t=='copy_state':
         check(m,common+'block properties',t); key=ident(m['block'])
+        if m['properties']==['honey_level'] and key in ('minecraft:beehive','minecraft:bee_nest'):
+            return dict(out,op='copy_honey_level',block=key)
         stateful=('minecraft:'+wax+oxid+'copper_golem_statue' for wax in ('','waxed_')
                   for oxid in ('','exposed_','weathered_','oxidized_'))
         need(m['properties']==['copper_golem_pose'] and key in stateful,
@@ -308,6 +310,12 @@ def modifier(m,preds):
         if m.get('source')=='block_entity' and isinstance(includes,list) and len(includes)==len(shulker_fields) \
                 and all(isinstance(k,str) for k in includes) and set(includes)==set(shulker_fields):
             return dict(out,op='copy_shulker')
+        head_fields=('minecraft:profile','minecraft:note_block_sound','minecraft:custom_name')
+        if m.get('source')=='block_entity' and isinstance(includes,list) and len(includes)==len(head_fields) \
+                and all(isinstance(k,str) for k in includes) and set(includes)==set(head_fields):
+            return dict(out,op='copy_head')
+        if m.get('source')=='block_entity' and includes==['minecraft:bees']:
+            return dict(out,op='copy_hive')
         if m.get('source')=='block_entity' and m.get('include')==['minecraft:pot_decorations']:
             return dict(out,op='copy_pot_decorations')
         need(m.get('source')=='block_entity' and m.get('include')==['minecraft:custom_name'],

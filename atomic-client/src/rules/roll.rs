@@ -561,6 +561,49 @@ impl<'a> Runner<'a> {
                         });
                     }
                 }
+                Action::CopyHive { .. } => {
+                    if let Some(bees) = special_blocks::hive(self.ctx, &p.item)? {
+                        p.hive = Some(bees);
+                    }
+                }
+                Action::CopyHoneyLevel { block, .. } => {
+                    require(self.ctx.kind == ContextKind::Block, || {
+                        "honey modifier outside block context".into()
+                    })?;
+                    let observed = self
+                        .ctx
+                        .block
+                        .as_ref()
+                        .ok_or("loot requires observed hive block identity")?;
+                    if observed == block {
+                        require(p.item == *block, || {
+                            "honey level cannot be copied to another item".into()
+                        })?;
+                        let v = self
+                            .ctx
+                            .state
+                            .get("honey_level")
+                            .ok_or("loot requires observed honey level")?;
+                        p.honey_level = Some(match v.as_str() {
+                            "0" => 0,
+                            "1" => 1,
+                            "2" => 2,
+                            "3" => 3,
+                            "4" => 4,
+                            "5" => 5,
+                            _ => return Err("invalid observed honey level".into()),
+                        });
+                    }
+                }
+                Action::CopyHead { .. } => {
+                    let (name, meta) = special_blocks::head(self.ctx, &p.item)?;
+                    if let Some(name) = name {
+                        p.custom_name = Some(name);
+                    }
+                    if let Some(meta) = meta {
+                        p.head = Some(meta);
+                    }
+                }
                 Action::CopyShulker { .. } => {
                     let (name, meta) = shulker::capture(self.rules, self.ctx, &p.item)?;
                     if let Some(name) = name {

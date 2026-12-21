@@ -157,6 +157,22 @@ class RuleImportTest(unittest.TestCase):
             with self.assertRaises(rules.Unsupported):
                 rules.modifier(dict(raw,include=include),{})
 
+    def test_last_block_metadata_groups_do_not_admit_other_profile_or_hive_fields(self):
+        base={'type':'minecraft:copy_components','source':'block_entity'}
+        self.assertEqual(rules.modifier(dict(base,include=['minecraft:bees']),{}),
+                         {'op':'copy_hive','conditions':[]})
+        head=['minecraft:profile','minecraft:note_block_sound','minecraft:custom_name']
+        self.assertEqual(rules.modifier(dict(base,include=head),{}),{'op':'copy_head','conditions':[]})
+        for include in (head+['minecraft:lock'],['minecraft:bees','minecraft:custom_name'],['minecraft:profile']):
+            with self.assertRaises(rules.Unsupported):
+                rules.modifier(dict(base,include=include),{})
+
+    def test_copy_honey_level_is_a_narrow_known_state_copy(self):
+        raw={'type':'minecraft:copy_state','block':'minecraft:beehive','properties':['honey_level']}
+        self.assertEqual(rules.modifier(raw,{}),{'op':'copy_honey_level','conditions':[],'block':'minecraft:beehive'})
+        with self.assertRaises(rules.Unsupported):
+            rules.modifier(dict(raw,properties=['facing','honey_level']),{})
+
     def test_reference_cycle_unknown_and_unsupported_are_not_silently_removed(self):
         self.assertEqual(rules.expand_tags({'minecraft:tools':['minecraft:stick']}, {'minecraft:stick'}),
                          {'minecraft:tools':['minecraft:stick']})

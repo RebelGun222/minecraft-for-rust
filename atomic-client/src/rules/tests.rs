@@ -1230,3 +1230,124 @@ fn exact_shulker_tables_preserve_observed_slots_locks_and_unresolved_seed() {
     c.shulker.as_mut().unwrap().contents = Some(ShulkerContents::Rich);
     assert!(r.roll(key, &c, 0).unwrap_err().contains("non-plain"));
 }
+
+#[test]
+fn a_hive_copy_never_guesses_an_empty_unobserved_population() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let old = "minecraft:gameplay/fishing";
+    let key = "minecraft:blocks/beehive";
+    let id = "minecraft:beehive";
+    raw["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!(id));
+    let mut tab = raw["loot"].as_object_mut().unwrap().remove(old).unwrap();
+    tab["context"] = serde_json::json!("block");
+    tab["pools"][0]["entries"] = serde_json::json!([{
+        "kind":"item","item":id,"weight":1,"quality":0,"conditions":[],
+        "functions":[{"op":"copy_hive","conditions":[]}]
+    }]);
+    raw["loot"][key] = tab;
+    let rule = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    assert!(
+        rule.roll(key, &LootContext::block(id), 0)
+            .unwrap_err()
+            .contains("observed hive metadata")
+    );
+}
+
+#[test]
+fn exact_final_block_tables_carry_known_hive_and_inert_head_fields() {
+    let Some(file) = std::env::var_os("ATOMIC_TEST_FINAL_BLOCKS") else {
+        return;
+    };
+    let r = RuleSet::load_path(Path::new(&file)).unwrap();
+    assert_eq!(
+        r.loot
+            .values()
+            .filter(|x| x.context == ContextKind::Block)
+            .count(),
+        1201
+    );
+    let bees = vec![
+        BeeStay {
+            ticks_in_hive: 17,
+            min_ticks_in_hive: 450,
+        },
+        BeeStay {
+            ticks_in_hive: 1,
+            min_ticks_in_hive: 150,
+        },
+    ];
+    for box_name in ["beehive", "bee_nest"] {
+        let block = format!("minecraft:{box_name}");
+        let key = format!("minecraft:blocks/{box_name}");
+        let mut c = LootContext::block(&block);
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap()
+                .iter()
+                .all(|d| d.hive.is_none() && d.honey_level.is_none())
+        );
+        c.enchantments.insert("minecraft:silk_touch".into(), 1);
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap_err()
+                .contains("observed hive metadata")
+        );
+        c.hive = Some(HiveObservation::Simple(bees.clone()));
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap_err()
+                .contains("observed honey level")
+        );
+        for level in 0..=5 {
+            c.state.insert("honey_level".into(), level.to_string());
+            let a = r.roll(&key, &c, 0).unwrap();
+            assert_eq!(a.len(), 1);
+            assert_eq!(a[0].item, block);
+            assert_eq!(a[0].hive, Some(bees.clone()));
+            assert_eq!(a[0].honey_level, Some(level));
+            assert!(!a[0].is_plain());
+        }
+        c.state.insert("honey_level".into(), "6".into());
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap_err()
+                .contains("invalid observed honey level")
+        );
+        c.hive = Some(HiveObservation::Rich);
+        assert!(r.roll(&key, &c, 0).unwrap_err().contains("rich hive"));
+    }
+    let key = "minecraft:blocks/player_head";
+    let mut c = LootContext::block("minecraft:player_head");
+    c.block_name = BlockName::Absent;
+    assert!(
+        r.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("observed head metadata")
+    );
+    c.head = Some(HeadObservation::default());
+    assert!(r.roll(key, &c, 0).unwrap()[0].is_plain());
+    let placeholder = StaticHeadProfile::Literal {
+        name: "AtomicFixture".into(),
+        id: [0, 1, 2, 3],
+    };
+    c.head = Some(HeadObservation {
+        profile: Some(ObservedHeadProfile::Static(placeholder.clone())),
+        note_sound: Some("minecraft:entity.cat.ambient".into()),
+    });
+    c.block_name = BlockName::Literal("Пример головы".into());
+    let a = r.roll(key, &c, 0).unwrap();
+    assert_eq!(a[0].custom_name.as_deref(), Some("Пример головы"));
+    assert_eq!(
+        a[0].head,
+        Some(HeadComponents {
+            profile: Some(placeholder),
+            note_sound: Some("minecraft:entity.cat.ambient".into())
+        })
+    );
+    assert!(!a[0].is_plain());
+    c.head.as_mut().unwrap().profile = Some(ObservedHeadProfile::DynamicOrRich);
+    assert!(r.roll(key, &c, 0).unwrap_err().contains("dynamic or rich"));
+}

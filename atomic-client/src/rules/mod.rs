@@ -18,6 +18,11 @@ pub use shulker::{
     ObservedShulkerSlot, ShulkerComponents, ShulkerContents, ShulkerLock, ShulkerObservation,
     ShulkerSlot, UnresolvedLoot,
 };
+mod special_blocks;
+pub use special_blocks::{
+    BeeStay, HeadComponents, HeadObservation, HiveObservation, ObservedHeadProfile,
+    StaticHeadProfile,
+};
 mod strict;
 #[cfg(test)]
 mod tests;
@@ -79,6 +84,12 @@ pub struct Product {
     pub banner: Option<BannerComponents>,
     #[serde(skip)]
     pub shulker: Option<ShulkerComponents>,
+    #[serde(skip)]
+    pub hive: Option<Vec<BeeStay>>,
+    #[serde(skip)]
+    pub honey_level: Option<u8>,
+    #[serde(skip)]
+    pub head: Option<HeadComponents>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -93,6 +104,9 @@ impl Product {
             pot_decorations: None,
             banner: None,
             shulker: None,
+            hive: None,
+            honey_level: None,
+            head: None,
         }
     }
     pub(crate) fn is_plain(&self) -> bool {
@@ -104,6 +118,9 @@ impl Product {
             && self.pot_decorations.is_none()
             && self.banner.is_none()
             && self.shulker.is_none()
+            && self.hive.is_none()
+            && self.honey_level.is_none()
+            && self.head.is_none()
     }
 }
 
@@ -337,6 +354,8 @@ pub struct LootContext {
     pub pot_parts: Option<[String; 4]>,
     pub banner: Option<BannerObservation>,
     pub shulker: Option<ShulkerObservation>,
+    pub hive: Option<HiveObservation>,
+    pub head: Option<HeadObservation>,
 }
 impl LootContext {
     pub fn empty(kind: ContextKind) -> Self {
@@ -359,6 +378,8 @@ impl LootContext {
             pot_parts: None,
             banner: None,
             shulker: None,
+            hive: None,
+            head: None,
         }
     }
     pub fn block(k: &str) -> Self {
@@ -628,6 +649,16 @@ enum Action {
         block: String,
         conditions: Vec<Condition>,
     },
+    CopyHoneyLevel {
+        block: String,
+        conditions: Vec<Condition>,
+    },
+    CopyHive {
+        conditions: Vec<Condition>,
+    },
+    CopyHead {
+        conditions: Vec<Condition>,
+    },
     CopyShulker {
         conditions: Vec<Condition>,
     },
@@ -660,6 +691,9 @@ impl Action {
             | Self::CopyBlockName { conditions }
             | Self::CopyBanner { conditions }
             | Self::CopyShulker { conditions }
+            | Self::CopyHive { conditions }
+            | Self::CopyHoneyLevel { conditions, .. }
+            | Self::CopyHead { conditions }
             | Self::CopyPotDecorations { conditions }
             | Self::CopyStatuePose { conditions, .. }
             | Self::SetOminousBottleAmplifier { conditions, .. }
@@ -1105,6 +1139,10 @@ impl RuleSet {
                         "pose copy must name an audited copper statue".into()
                     })?;
                 }
+                Action::CopyHoneyLevel { block, .. } => require(
+                    matches!(block.as_str(), "minecraft:beehive" | "minecraft:bee_nest"),
+                    || "honey level must come from an audited hive".into(),
+                )?,
                 Action::SetPotion { potion, .. } => {
                     require(key(potion), || "invalid potion key".into())?
                 }
