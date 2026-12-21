@@ -49,8 +49,11 @@ jobs:
           # The pinned setup's LicenseFile only identifies MIT/Apache-2.0
           # and included third-party notices. Do not execute Setup or agree to
           # anything from CI; extract the single original PE to the runner.
-          & $tool --extract --include app/voxelcraft.exe --include app/LICENSE.txt --include app/LICENSE-MIT --include app/LICENSE-APACHE --include app/THIRD-PARTY-LICENSES.html --output-dir $base $setup
+          # Match basenames: innoextract normalizes archive paths with host
+          # separators, so an app/ prefix produced zero matches on Windows.
+          & $tool --extract --include voxelcraft.exe --include LICENSE.txt --include LICENSE-MIT --include LICENSE-APACHE --include THIRD-PARTY-LICENSES.html --output-dir $base $setup
           if ($LASTEXITCODE) { throw 'Stock VoxelCraft extraction failed' }
+          Get-ChildItem -LiteralPath $base -Recurse -File | Select-Object Name,Length | Format-Table
           $game = Join-Path $base 'app/voxelcraft.exe'
           if ((Get-Item -LiteralPath $game).Length -ne 36383232 -or (Get-FileHash -LiteralPath $game -Algorithm SHA256).Hash -ne '97301a5d7f4ca98a185ddc2771cbe59d4887f5df7e23c9897b49a9e98b72bf2c') {
             throw 'Stock VoxelCraft executable bytes do not match'
