@@ -172,6 +172,8 @@ function Close-Game([IntPtr]$Window,$Game,[switch]$QuitButton,[int]$Scale=100) {
     else {Post-Input $Window 0x10 0 0}
     if (!$Game.WaitForExit(8000)) {throw 'Client did not close'}
     Wait-UpdateLog "$root/start.log" $ready ($n+1)
+    # The event precedes the next presentation of the enabled launcher button.
+    Start-Sleep -Milliseconds 350
 }
 function Save-ClientScreenshot([IntPtr]$Window,[string]$Name,[switch]$RequireSyntheticOre) {
     $bmp=$null; $gfx=$null
@@ -434,6 +436,12 @@ function Click-FurnaceAction([IntPtr]$Window,[int]$Ordinal) {
     $y=[int][Math]::Round(($rect.Bottom-292*$k)/2+(103+33*$Ordinal+14.5)*$k)
     Send-Click $Window $x $y -Move
 }
+function Assert-FurnaceClick([IntPtr]$Window,[int]$Ordinal,[string]$Transfer) {
+    $marker="Atomic furnace: transferred $Transfer"
+    $before=Get-MarkerCount $marker
+    Click-FurnaceAction $Window $Ordinal
+    Wait-UpdateLog "$root/start.log" $marker ($before+1)
+}
 function Test-NewFurnace($Launcher,[string]$Mine,[string]$MineBefore) {
     # Old Ore practice was already played and re-opened normally above.
     # This independent v2 QA world is restored in finally and only supplies
@@ -469,10 +477,18 @@ function Test-NewFurnace($Launcher,[string]$Mine,[string]$MineBefore) {
         $opens=Get-MarkerCount 'Atomic furnace: opened'
         Send-Key $sw 69 0x12
         Wait-UpdateLog "$root/start.log" 'Atomic furnace: opened' ($opens+1)
-        Click-FurnaceAction $sw 0 # real mouse click, input
-        Wait-UpdateLog "$root/start.log" 'Atomic furnace: transferred RawIron into=true'
-        Click-FurnaceAction $sw 1 # real mouse click, fuel
-        Wait-UpdateLog "$root/start.log" 'Atomic furnace: transferred Coal into=true'
+        # Exercise all five real controls. Verify the return routes before
+        # both inputs are loaded together so fuel cannot ignite on the way.
+        Assert-FurnaceClick $sw 0 'RawIron into=true'
+        Assert-FurnaceClick $sw 3 'RawIron into=false'
+        Assert-FurnaceClick $sw 1 'Coal into=true'
+        Assert-FurnaceClick $sw 4 'Coal into=false'
+        $returned=Save-And-Read $sw $Mine
+        Assert-Count $returned 'atomic:raw_iron' 1
+        Assert-Count $returned 'atomic:coal' 1
+        if ($returned.furnaces[0][1].burn -ne 0) {throw 'Unused fuel burned without iron'}
+        Assert-FurnaceClick $sw 0 'RawIron into=true'
+        Assert-FurnaceClick $sw 1 'Coal into=true'
         $burning=Save-And-Read $sw $Mine
         if ($burning.furnaces.Count -ne 1) {throw 'F5 lost station state'}
         $f=$burning.furnaces[0][1]
@@ -490,8 +506,7 @@ function Test-NewFurnace($Launcher,[string]$Mine,[string]$MineBefore) {
         Send-Key $rw 69 0x12 # available even before grabbing cursor
         Wait-UpdateLog "$root/start.log" 'Atomic furnace: opened' ($opens+1)
         Wait-UpdateLog "$root/start.log" 'Atomic furnace: produced 1'
-        Click-FurnaceAction $rw 2
-        Wait-UpdateLog "$root/start.log" 'Atomic furnace: transferred Ingot into=false'
+        Assert-FurnaceClick $rw 2 'Ingot into=false'
         $done=Save-And-Read $rw $Mine
         Assert-Count $done 'atomic:iron_ingot' 1
         Assert-Count $done 'atomic:raw_iron' 0
@@ -651,8 +666,7 @@ try {
         Send-Key $window 27 0x01 # cancel leave
         Assert-Material (Save-And-Read $window) 'dirt'
         Write-Host 'Escape released the cursor, opened the in-game back dialog, and cancelling kept the current world.'
-        Post-Input $window 0x10 0 0
-        if (!$game.WaitForExit(8000)) { throw 'Creative game did not close before survival test' }
+        Close-Game $window $game
 
         # Separate scratch fixture for a side click from the standard Play path.
         Set-Content -Path $world -Value '{"version":2,"blocks":[[0,0,5],[0,1,2]],"materials":[[[0,1,2],"wood"]]}'
@@ -667,15 +681,12 @@ try {
         $creativeBackup = Join-Path (Split-Path $world) 'default.pre-v3.json'
         if ((Get-FileHash $creativeBackup).Hash -ne $preCreativeHash) { throw 'Creative backup is not byte exact' }
         Send-Key $oriented.MainWindowHandle 27 0x01
-        Post-Input $oriented.MainWindowHandle 0x10 0 0
-        if (!$oriented.WaitForExit(8000)) { throw 'Oriented Creative game did not close' }
-        Start-Sleep 1
+        Close-Game $oriented.MainWindowHandle $oriented
         $oriented = Start-Client $launcher
         Select-World $oriented.MainWindowHandle 1
         Start-Sleep 1
         Assert-HorizontalLog (Save-And-Read $oriented.MainWindowHandle) '0,1,3'
-        Post-Input $oriented.MainWindowHandle 0x10 0 0
-        if (!$oriented.WaitForExit(8000)) { throw 'Reopened Creative game did not close' }
+        Close-Game $oriented.MainWindowHandle $oriented
         Write-Host 'Creative mode placed a Z log from a face click, saved it, and reopened it. Pre-v3 file bytes match.'
         $oldWorld = (Get-FileHash $world).Hash
         Start-Sleep 1
@@ -755,9 +766,7 @@ try {
         }
         $survivalHash = (Get-FileHash $survivalPath).Hash
         Send-Key $sw 27 0x01
-        Post-Input $sw 0x10 0 0
-        if (!$survival.WaitForExit(8000)) { throw 'Survival did not close before reopen' }
-        Start-Sleep 1
+        Close-Game $sw $survival
         $again = Start-Client $launcher
         Select-World $again.MainWindowHandle 2
         Start-Sleep 1
