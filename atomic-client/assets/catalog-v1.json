@@ -294,6 +294,33 @@
       "stack_limit": 64,
       "durability": 0,
       "place": "oak_fence_gate"
+    },
+    {
+      "id": "atomic:coal_block",
+      "java_key": "minecraft:coal_block",
+      "pick_tier": null,
+      "mining_speed_reference": null,
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
+    },
+    {
+      "id": "atomic:iron_block",
+      "java_key": "minecraft:iron_block",
+      "pick_tier": null,
+      "mining_speed_reference": null,
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
+    },
+    {
+      "id": "atomic:raw_iron_block",
+      "java_key": "minecraft:raw_iron_block",
+      "pick_tier": null,
+      "mining_speed_reference": null,
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
     }
   ],
   "recipes": [

@@ -2,6 +2,7 @@ use crate::rules::{LootContext, RuleSet};
 use crate::{
     Cell, Failure, Material, World, WorldDoc, allowed,
     catalog::{Item, PickTier, catalog},
+    crafting_grid::{GRID_RECIPES, GridSource},
     furnace::{Furnace, FurnaceRule, FurnaceSlot},
     preserve_before_state_upgrade, preserve_save_copy, read_existing_save, write_save,
 };
@@ -68,6 +69,7 @@ pub(crate) struct Survival {
     furnaces: BTreeMap<Cell, Furnace>,
     processing_format: bool,
     gate_format: bool,
+    storage_format: bool,
 }
 
 impl Survival {
@@ -81,6 +83,7 @@ impl Survival {
             furnaces: BTreeMap::new(),
             processing_format: false,
             gate_format: false,
+            storage_format: false,
         }
     }
 
@@ -127,6 +130,10 @@ impl Survival {
             None => RuleSet::embedded(),
         }
     }
+    pub(crate) fn has_positional_grid(&self) -> bool {
+        self.practice
+    }
+
     pub fn recipe_visible(&self, index: usize) -> bool {
         catalog()
             .recipes
@@ -330,14 +337,18 @@ impl Survival {
         station: Station,
         output: Item,
     ) -> Result<(), &'static str> {
-        if !self.practice || station != Station::Workbench {
-            return Err("The positional recipes require a workbench in Ore practice");
+        if !self.practice {
+            return Err("The positional recipes are available in Ore practice");
         }
-        let (id, rules) = match output {
-            Item::StonePickaxe => ("minecraft:stone_pickaxe", self.rules()),
-            Item::Furnace => ("minecraft:furnace", RuleSet::embedded_processing()),
-            Item::OakFenceGate => ("minecraft:oak_fence_gate", RuleSet::embedded_gate()),
-            _ => return Err("This recipe is not yet available in the positional grid"),
+        let recipe = GRID_RECIPES
+            .into_iter()
+            .find(|r| r.output == output && r.available_at(station))
+            .ok_or("This recipe is not available at this station")?;
+        let rules = match recipe.source {
+            GridSource::Practice => self.rules(),
+            GridSource::Processing => RuleSet::embedded_processing(),
+            GridSource::Gate => RuleSet::embedded_gate(),
+            GridSource::Storage => RuleSet::embedded_storage(),
         };
         let grid = shape.map(|row| {
             row.map(|maybe| {
@@ -348,14 +359,16 @@ impl Survival {
             })
         });
         let outcome = rules
-            .grid_transaction(id, true, &grid, |key| {
+            .grid_transaction(recipe.rule, station == Station::Workbench, &grid, |key| {
                 catalog()
                     .item_from_java(key)
                     .map(|item| u16::from(catalog().item(item).stack_limit))
             })
             .map_err(|_| "The recipe requires an unverified ingredient or remainder")?
             .ok_or("The pattern does not match the selected recipe")?;
-        if catalog().item(output).java_key != outcome.output.item || outcome.output.count != 1 {
+        if catalog().item(output).java_key != outcome.output.item
+            || outcome.output.count != recipe.count
+        {
             return Err("The selected recipe output changed");
         }
         let mut candidate = self.slots;
@@ -590,8 +603,19 @@ impl Survival {
     }
 
     pub fn save(&self, world: &World, path: &Path) -> Result<(), Failure> {
+        let storage = self.storage_format
+            || self
+                .slots
+                .iter()
+                .flatten()
+                .any(|slot| slot.item.is_compacted());
+        if storage && !self.practice {
+            return Err("Compact storage items are only available in Ore practice".into());
+        }
         let mut next = Save {
-            version: if self.gate_format || world.has_gates() {
+            version: if storage {
+                5
+            } else if self.gate_format || world.has_gates() {
                 4
             } else if self.processing_format {
                 3
@@ -614,7 +638,12 @@ impl Survival {
             let version = previous.world.version;
             let previous_format = previous.version;
             Self::decode(previous, self.practice, None)?;
-            if previous_format == 4 {
+            let upgrading_storage = previous_format < 5 && next.version == 5;
+            if previous_format == 5 {
+                next.version = 5;
+            } else if upgrading_storage {
+                preserve_save_copy(path, &bytes, "pre-storage-v5")?;
+            } else if previous_format == 4 {
                 next.version = 4;
             } else if next.version == 4 {
                 preserve_save_copy(path, &bytes, "pre-gates-v4")?;
@@ -626,7 +655,11 @@ impl Survival {
             // The checked outer v4 migration owns the gate rollback copy.
             // Do not save an already v4 inventory under a rollback filename
             // when the first placed gate later upgrades only the inner world.
-            if next.world.version < 4 {
+            if upgrading_storage {
+                // The exact outer rollback is sufficient even if placement
+                // upgraded the inner version in the same editing session.
+                next.world.version = next.world.version.max(version);
+            } else if next.world.version < 4 {
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
             }
         }
@@ -665,12 +698,13 @@ impl Survival {
         rules: Option<Arc<RuleSet>>,
     ) -> Result<(World, Self), Failure> {
         let valid_version = if practice {
-            matches!(d.version, 2..=4)
+            matches!(d.version, 2..=5)
         } else {
             d.version == 1
         };
         let processing = d.version >= 3 && practice;
-        let gate_format = d.version == 4 && practice;
+        let gate_format = d.version >= 4 && practice;
+        let storage_format = d.version == 5 && practice;
         if !valid_version
             || (!gate_format && d.world.version == 4)
             || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
@@ -679,6 +713,7 @@ impl Survival {
                 (!practice && matches!(s.item, Item::StonePickaxe | Item::Coal | Item::RawIron))
                     || !processing && Self::processing_item(s.item)
                     || !gate_format && s.item == Item::OakFenceGate
+                    || !storage_format && s.item.is_compacted()
                     || s.count == 0
                     || s.count > i.stack_limit
                     || (i.durability == 0 && s.wear != 0
@@ -690,6 +725,7 @@ impl Survival {
                     || d.age > PICKUP_DELAY
                     || !processing && Self::processing_item(d.item)
                     || !gate_format && d.item == Item::OakFenceGate
+                    || d.item.is_compacted()
                     || (!practice
                         && matches!(d.item, Item::Coal | Item::RawIron | Item::StonePickaxe))
             })
@@ -730,6 +766,7 @@ impl Survival {
                 furnaces,
                 processing_format: processing,
                 gate_format,
+                storage_format,
             },
         ))
     }
@@ -1400,3 +1437,7 @@ mod gate_single_backup_regression {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "survival_storage_tests.rs"]
+mod storage_progression_tests;

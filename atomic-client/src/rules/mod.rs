@@ -840,6 +840,14 @@ impl RuleSet {
         })
     }
 
+    pub(crate) fn embedded_storage() -> &'static Self {
+        static RULES: OnceLock<RuleSet> = OnceLock::new();
+        RULES.get_or_init(|| {
+            Self::parse(include_bytes!("../../assets/storage-practice-26.3.json"))
+                .expect("checked Atomic storage rules")
+        })
+    }
+
     pub(crate) fn embedded_processing() -> &'static Self {
         static RULES: OnceLock<RuleSet> = OnceLock::new();
         RULES.get_or_init(|| {

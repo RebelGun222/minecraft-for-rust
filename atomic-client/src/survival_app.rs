@@ -2,6 +2,7 @@ use crate::rules::RuleSet;
 use crate::{
     Axis, Cell, Material, app,
     catalog::{Item, RecipeDef, catalog},
+    crafting_grid::{GRID_RECIPES, GridRecipe, GridSource},
     furnace::{FurnaceRule, FurnaceSlot},
     hit,
     hotbar::{self, BarLayout},
@@ -36,21 +37,57 @@ struct ReservedGrid {
     shape: [[Option<Item>; 3]; 3],
     cursor: usize,
     choice: Item,
+    station: Station,
 }
 
 impl Default for ReservedGrid {
     fn default() -> Self {
-        Self {
-            shape: [[None; 3]; 3],
-            cursor: 0,
-            choice: Item::StonePickaxe,
-        }
+        Self::for_station(Station::Workbench)
     }
 }
 
 impl ReservedGrid {
+    fn for_station(station: Station) -> Self {
+        Self {
+            shape: [[None; 3]; 3],
+            cursor: 0,
+            choice: GRID_RECIPES
+                .into_iter()
+                .find(|r| r.available_at(station))
+                .expect("station has a checked recipe")
+                .output,
+            station,
+        }
+    }
+
+    fn recipe(&self) -> GridRecipe {
+        GRID_RECIPES
+            .into_iter()
+            .find(|r| r.output == self.choice && r.available_at(self.station))
+            .expect("visible recipe is registered for this station")
+    }
+
+    fn side(&self) -> usize {
+        if self.station == Station::Workbench {
+            3
+        } else {
+            2
+        }
+    }
+
+    fn contains_cell(&self, cell: usize) -> bool {
+        cell / 3 < self.side() && cell % 3 < self.side()
+    }
+
+    fn move_cursor(&mut self, step: i32, rows: i32) {
+        let side = self.side() as i32;
+        let i = (self.cursor / 3) as i32 * side + (self.cursor % 3) as i32;
+        let next = (i + step + rows * side).rem_euclid(side * side) as usize;
+        self.cursor = next / self.side() * 3 + next % self.side();
+    }
+
     fn reserve(&mut self, cell: usize, item: Item, owned: u16) -> Result<(), &'static str> {
-        if cell >= 9 {
+        if !self.contains_cell(cell) {
             return Err("Cell outside this grid");
         }
         let other = self
@@ -68,17 +105,21 @@ impl ReservedGrid {
     }
 
     fn clear(&mut self, cell: usize) {
-        if cell < 9 {
+        if self.contains_cell(cell) {
             self.shape[cell / 3][cell % 3] = None;
         }
     }
 
     fn switch_choice(&mut self) {
-        self.choice = match self.choice {
-            Item::StonePickaxe => Item::Furnace,
-            Item::Furnace => Item::OakFenceGate,
-            _ => Item::StonePickaxe,
-        };
+        let current = GRID_RECIPES
+            .iter()
+            .position(|r| r.output == self.choice)
+            .expect("current grid recipe is registered");
+        self.choice = (1..=GRID_RECIPES.len())
+            .map(|offset| GRID_RECIPES[(current + offset) % GRID_RECIPES.len()])
+            .find(|r| r.available_at(self.station))
+            .expect("station has a recipe")
+            .output;
     }
 }
 
@@ -116,6 +157,32 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
                 draw_rectangle(x, y, q * 2.0, q * 0.9, Color::from_rgba(181, 190, 202, 255));
                 draw_rectangle(x, y, q * 2.0, q * 0.24, WHITE);
                 draw_rectangle_lines(x, y, q * 2.0, q * 0.9, 1.0, GRAY);
+            }
+            Item::CoalBlock | Item::IronBlock | Item::RawIronBlock => {
+                let (top, left, right) = match stack.item {
+                    Item::CoalBlock => (
+                        Color::from_hex(0x596275),
+                        Color::from_hex(0x394251),
+                        Color::from_hex(0x252c39),
+                    ),
+                    Item::IronBlock => (
+                        Color::from_hex(0xd3dae5),
+                        Color::from_hex(0xa6b2c3),
+                        Color::from_hex(0x788598),
+                    ),
+                    _ => (
+                        Color::from_hex(0xe4b48a),
+                        Color::from_hex(0xc89368),
+                        Color::from_hex(0x976444),
+                    ),
+                };
+                let at = |x: f32, y: f32| center + vec2(x, y) * q;
+                draw_triangle(at(0., -1.), at(-1., -0.42), at(0., 0.15), top);
+                draw_triangle(at(0., -1.), at(0., 0.15), at(1., -0.42), top);
+                draw_triangle(at(-1., -0.42), at(-1., 0.55), at(0., 0.15), left);
+                draw_triangle(at(-1., 0.55), at(0., 1.1), at(0., 0.15), left);
+                draw_triangle(at(1., -0.42), at(0., 0.15), at(1., 0.55), right);
+                draw_triangle(at(0., 0.15), at(0., 1.1), at(1., 0.55), right);
             }
             Item::Coal | Item::RawIron => {
                 let fill = if stack.item == Item::Coal {
@@ -215,8 +282,9 @@ fn craft_panel(
         Station::Workbench => "Crafting table",
     };
     draw_text(title, x + 12., y + 26., 24., WHITE);
-    if station == Station::Workbench && state.recipe_visible(5) {
-        let picker = Rect::new(x + (w - 137.).max(95.), y + 6., 128., 25.);
+    if state.has_positional_grid() {
+        let width = 128.0_f32.min(w * 0.43);
+        let picker = Rect::new(x + w - width - 9., y + 6., width, 25.);
         let over = picker.contains(pointer);
         draw_rectangle(
             picker.x,
@@ -229,7 +297,12 @@ fn craft_panel(
                 Color::from_rgba(42, 49, 60, 255)
             },
         );
-        draw_text("3x3 grid [G]", picker.x + 7., picker.y + 17., 15., WHITE);
+        let caption = if station == Station::Workbench {
+            "3x3 grid [G]"
+        } else {
+            "2x2 grid [G]"
+        };
+        draw_text(caption, picker.x + 7., picker.y + 17., 15., WHITE);
         *grid_requested = over && click || is_key_pressed(KeyCode::G);
     }
     draw_text(
@@ -349,7 +422,12 @@ fn reserved_panel(
     );
     let x = panel.x + 16. * k;
     let y = panel.y;
-    draw_text("Workbench: 3x3", x, y + 27. * k, 23. * k, WHITE);
+    let title = if grid.station == Station::Workbench {
+        "Workbench: 3x3"
+    } else {
+        "Hand crafting: 2x2"
+    };
+    draw_text(title, x, y + 27. * k, 23. * k, WHITE);
     draw_text(
         "A preview only until Craft. E / Esc closes safely.",
         x,
@@ -375,16 +453,16 @@ fn reserved_panel(
             *selected = i;
         }
         if is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Right) {
-            grid.cursor = (grid.cursor + 1) % 9;
+            grid.move_cursor(1, 0);
         }
         if is_key_pressed(KeyCode::Left) {
-            grid.cursor = (grid.cursor + 8) % 9;
+            grid.move_cursor(-1, 0);
         }
         if is_key_pressed(KeyCode::Down) {
-            grid.cursor = (grid.cursor + 3) % 9;
+            grid.move_cursor(0, 1);
         }
         if is_key_pressed(KeyCode::Up) {
-            grid.cursor = (grid.cursor + 6) % 9;
+            grid.move_cursor(0, -1);
         }
         let left = is_mouse_button_pressed(MouseButton::Left);
         let right = is_mouse_button_pressed(MouseButton::Right);
@@ -392,7 +470,8 @@ fn reserved_panel(
             grid.switch_choice();
             message.clear();
         }
-        let hit = (0..9).find(|i| reserved_cell(panel, k, *i).contains(pointer));
+        let hit = (0..9)
+            .find(|i| grid.contains_cell(*i) && reserved_cell(panel, k, *i).contains(pointer));
         if let Some(i) = hit.filter(|_| left || right) {
             grid.cursor = i;
         }
@@ -410,20 +489,24 @@ fn reserved_panel(
             };
         }
         if is_key_pressed(KeyCode::Enter) || left && confirm.contains(pointer) {
-            *message = match state.craft_reserved_shape(grid.shape, Station::Workbench, grid.choice)
-            {
+            *message = match state.craft_reserved_shape(grid.shape, grid.station, grid.choice) {
                 Ok(()) => {
                     let result = grid.choice.label();
+                    let amount = grid.recipe().count;
                     eprintln!("Atomic crafting grid: crafted {result}");
                     grid.shape = [[None; 3]; 3];
-                    format!("Crafted {result}")
+                    if amount > 1 {
+                        format!("Crafted {result} x{amount}")
+                    } else {
+                        format!("Crafted {result}")
+                    }
                 }
                 Err(e) => e.into(),
             };
         }
     }
 
-    for i in 0..9 {
+    for i in (0..9).filter(|i| grid.contains_cell(*i)) {
         let cell = reserved_cell(panel, k, i);
         draw_rectangle(
             cell.x,
@@ -455,13 +538,24 @@ fn reserved_panel(
         16. * k,
         LIGHTGRAY,
     );
+    let recipe = grid.recipe();
+    let unpack = recipe.source == GridSource::Storage && !recipe.output.is_compacted();
+    let prompt = if unpack {
+        format!("Recipe [K]: {} x{}", recipe.output.label(), recipe.count)
+    } else {
+        format!("Recipe [K]: {}", recipe.output.label())
+    };
+    panel_button(choice, &prompt, pointer, k);
     panel_button(
-        choice,
-        &format!("Recipe [K]: {}", grid.choice.label()),
+        confirm,
+        if unpack {
+            "Unpack [Enter]"
+        } else {
+            "Craft [Enter]"
+        },
         pointer,
         k,
     );
-    panel_button(confirm, "Craft [Enter]", pointer, k);
     draw_text(
         "1-9: choose hotbar ingredient",
         right,
@@ -492,6 +586,14 @@ fn reserved_panel(
     );
     if !message.is_empty() {
         draw_text(message, x, y + 288. * k, 15. * k, WHITE);
+    } else if recipe.source == GridSource::Storage {
+        draw_text(
+            "Storage only: compact stacks are not placeable yet.",
+            x,
+            y + 288. * k,
+            15. * k,
+            LIGHTGRAY,
+        );
     }
 }
 
@@ -848,7 +950,11 @@ pub async fn play_with_art(
                             None => "Step clear before closing the gate".into(),
                         };
                     } else if let Some(cell) = prev {
-                        if state.slots[selected].is_some_and(|s| s.item == Item::OakFenceGate) {
+                        if state.slots[selected].is_some_and(|s| s.item.is_compacted()) {
+                            message = "Storage only: open E / G to unpack".into();
+                        } else if state.slots[selected]
+                            .is_some_and(|s| s.item == Item::OakFenceGate)
+                        {
                             changed = state.place_gate(
                                 &mut world,
                                 cell,
@@ -1016,10 +1122,11 @@ pub async fn play_with_art(
                     &mut open_grid,
                 );
                 if open_grid && !switched {
-                    grid = ReservedGrid::default();
+                    grid = ReservedGrid::for_station(station);
                     menu = Some((Overlay::ReservedGrid, resume));
                     message.clear();
                     eprintln!("Atomic crafting grid: opened");
+                    eprintln!("Atomic crafting grid station: {station:?}");
                 } else if let Some(i) = quick
                     && !switched
                 {
@@ -1106,6 +1213,57 @@ mod tests {
         grid.clear(0);
         grid.reserve(8, Item::Cobblestone, 1).unwrap();
         assert_eq!(grid.shape[2][2], Some(Item::Cobblestone));
+    }
+
+    #[test]
+    fn hand_grid_keeps_focus_inside_two_by_two_and_does_not_expose_workbench_recipes() {
+        let mut grid = ReservedGrid::for_station(Station::Hands);
+        assert_eq!(grid.choice, Item::Coal);
+        for cell in 0..9 {
+            assert_eq!(grid.contains_cell(cell), [0, 1, 3, 4].contains(&cell));
+        }
+        assert!(grid.reserve(2, Item::CoalBlock, 1).is_err());
+        grid.reserve(4, Item::CoalBlock, 1).unwrap();
+        assert_eq!(grid.shape[1][1], Some(Item::CoalBlock));
+        assert!(!grid.contains_cell(33));
+        grid.move_cursor(1, 0);
+        assert_eq!(grid.cursor, 1);
+        grid.move_cursor(1, 0);
+        assert_eq!(grid.cursor, 3);
+        grid.move_cursor(0, -1);
+        assert_eq!(grid.cursor, 0);
+        grid.move_cursor(-1, 0);
+        assert_eq!(grid.cursor, 4);
+        grid.switch_choice();
+        assert_eq!(grid.choice, Item::IronIngot);
+        grid.switch_choice();
+        assert_eq!(grid.choice, Item::RawIron);
+        grid.switch_choice();
+        assert_eq!(grid.choice, Item::Coal);
+    }
+
+    #[test]
+    fn workbench_keeps_old_recipe_order_then_displays_only_registered_storage_routes() {
+        let mut grid = ReservedGrid::default();
+        for expected in [
+            Item::StonePickaxe,
+            Item::Furnace,
+            Item::OakFenceGate,
+            Item::CoalBlock,
+            Item::IronBlock,
+            Item::RawIronBlock,
+            Item::Coal,
+            Item::IronIngot,
+            Item::RawIron,
+        ] {
+            assert_eq!(grid.choice, expected);
+            grid.switch_choice();
+        }
+        assert_eq!(grid.choice, Item::StonePickaxe);
+        grid.move_cursor(-1, 0);
+        assert_eq!(grid.cursor, 8);
+        grid.move_cursor(0, 1);
+        assert_eq!(grid.cursor, 2);
     }
 
     #[test]

@@ -53,6 +53,7 @@ pub fn allowed([x, y, z]: Cell) -> bool {
 
 mod catalog;
 mod client_nav;
+mod crafting_grid;
 pub mod crate_app;
 pub mod crate_practice;
 mod furnace;

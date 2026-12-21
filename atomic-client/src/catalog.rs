@@ -28,6 +28,12 @@ pub(crate) enum Item {
     IronIngot,
     #[serde(rename = "atomic:oak_fence_gate")]
     OakFenceGate,
+    #[serde(rename = "atomic:coal_block")]
+    CoalBlock,
+    #[serde(rename = "atomic:iron_block")]
+    IronBlock,
+    #[serde(rename = "atomic:raw_iron_block")]
+    RawIronBlock,
 }
 impl Item {
     pub fn label(self) -> &'static str {
@@ -44,7 +50,14 @@ impl Item {
             Self::Furnace => "Furnace",
             Self::IronIngot => "Iron ingot",
             Self::OakFenceGate => "Oak fence gate",
+            Self::CoalBlock => "Coal block",
+            Self::IronBlock => "Iron block",
+            Self::RawIronBlock => "Raw iron block",
         }
+    }
+
+    pub(crate) fn is_compacted(self) -> bool {
+        matches!(self, Self::CoalBlock | Self::IronBlock | Self::RawIronBlock)
     }
 }
 
@@ -151,7 +164,13 @@ impl Catalog {
                 || format!("invalid stack or durability {:?}", item.id),
             )?;
         }
-        ensure(items.len() == 12, || "incomplete item catalog".into())?;
+        ensure(items.len() == 15, || "incomplete item catalog".into())?;
+        for item in self.items.iter().filter(|item| item.id.is_compacted()) {
+            ensure(
+                item.stack_limit == 64 && item.place.is_none() && item.durability == 0,
+                || format!("invalid compact storage item {:?}", item.id),
+            )?;
+        }
         for r in &self.recipes {
             ensure(
                 r.id.starts_with("atomic:") && recipes.insert(r.id.as_str()),

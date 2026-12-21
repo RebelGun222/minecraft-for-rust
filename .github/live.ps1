@@ -14,7 +14,7 @@ $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
 $starterPath = Join-Path $root Atomic.exe
 $store = Join-Path $root '.atomic-standalone-updates'
-$active = if ($VerifyUpdate) { Join-Path $store "816-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
+$active = if ($VerifyUpdate) { Join-Path $store "817-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
@@ -216,7 +216,7 @@ function Save-ClientScreenshot([IntPtr]$Window,[string]$Name,[switch]$RequireSyn
             if ($count -lt 15) {throw "Local pack pixels were not visible in the actual game frame: $count witnesses"}
             Write-Host "Synthetic 32px ore texture visible in the game frame: $count magenta samples."
         }
-        $target=Join-Path $env:RUNNER_TEMP 'Atomic-816-menu-shots'
+        $target=Join-Path $env:RUNNER_TEMP 'Atomic-817-menu-shots'
         New-Item -ItemType Directory -Force $target|Out-Null
         $bmp.Save((Join-Path $target "$Name.png"),[Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Captured Windows client $Name"
@@ -238,7 +238,7 @@ function Test-LocalPacks($Game,$Launcher) {
     Open-Resources $mw
     Wait-UpdateLog "$root/start.log" 'Atomic resources: Missing 0/12' ($missing+1)
     if (!(Test-Path $directory -PathType Container)) {throw 'The game did not create its own packs folder'}
-    Save-ClientScreenshot $mw 'Atomic-816-packs-missing-ru'
+    Save-ClientScreenshot $mw 'Atomic-817-packs-missing-ru'
     # Do not let an external Explorer window interfere with repeated Play,
     # package replacement and exact pixel tests. Its real click is below.
     Send-Key $mw 27 0x01
@@ -270,7 +270,7 @@ function Test-LocalPacks($Game,$Launcher) {
     $pw=$partial.MainWindowHandle
     Wait-UpdateLog "$root/start.log" 'Atomic resources: Partial 10/12 rejected=1'
     Open-Resources $pw
-    Save-ClientScreenshot $pw 'Atomic-816-packs-partial-ru'
+    Save-ClientScreenshot $pw 'Atomic-817-packs-partial-ru'
     Send-Key $pw 27 0x01
     Send-Key $pw 27 0x01
     Open-MenuPage $pw 240 163 'Solo'
@@ -282,7 +282,7 @@ function Test-LocalPacks($Game,$Launcher) {
     }
     Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/cobblestone.png / 16x16 / Placeholder'
     Start-Sleep -Milliseconds 750
-    Save-ClientScreenshot $pw 'Atomic-816-synthetic-ore-render' -RequireSyntheticOre
+    Save-ClientScreenshot $pw 'Atomic-817-synthetic-ore-render' -RequireSyntheticOre
     $save=Save-And-Read $pw $fixtureSave
     if ($save.blocks.Count -ne 5 -or $save.materials.Count -ne 4 -or (Get-FileHash $canonical).Hash -ne $partialHash) {
         throw 'Texture rendering altered the covered blocks or source package'
@@ -295,7 +295,7 @@ function Test-LocalPacks($Game,$Launcher) {
     $rw=$ready.MainWindowHandle
     Wait-UpdateLog "$root/start.log" 'Atomic resources: Active 12/12 rejected=0'
     Open-Resources $rw
-    Save-ClientScreenshot $rw 'Atomic-816-packs-active-ru'
+    Save-ClientScreenshot $rw 'Atomic-817-packs-active-ru'
     Send-Key $rw 27 0x01
     Send-Key $rw 27 0x01
     if ((Get-FileHash $world).Hash -ne $worldBefore -or (Get-FileHash $profile).Hash -ne $profileBefore) {
@@ -310,7 +310,7 @@ function Test-NewMenu($Game,$Launcher) {
     if (Test-Path $prefs) {throw 'Opening title wrote game options without consent'}
     if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,1280,720,0x16)) {throw 'Could not size native title'}
     Start-Sleep -Milliseconds 500
-    Save-ClientScreenshot $mw 'Atomic-816-title-ru'
+    Save-ClientScreenshot $mw 'Atomic-817-title-ru'
     $initial=Get-MarkerCount 'Atomic client menu screen:'
     Send-MenuClick $mw 240 237 # visibly disabled Realms
     if ((Get-MarkerCount 'Atomic client menu screen:') -ne $initial) {throw 'Realms unexpectedly navigated'}
@@ -326,7 +326,7 @@ function Test-NewMenu($Game,$Launcher) {
     Open-MenuPage $mw 187 280 'Settings'
     if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,1920,1080,0x16)) {throw 'Could not size native settings'}
     Start-Sleep -Milliseconds 500
-    Save-ClientScreenshot $mw 'Atomic-816-options-en'
+    Save-ClientScreenshot $mw 'Atomic-817-options-en'
     Send-Key $mw 9 0x0f # Tab takes first enabled control, Video
     Send-Key $mw 39 0x14d # Extended Right arrow, not numpad 6
     Send-Key $mw 13 0x1c # Enter opens Sound
@@ -350,7 +350,7 @@ function Test-NewMenu($Game,$Launcher) {
     $hash=(Get-FileHash $prefs).Hash
     if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,550,420,0x16)) {throw 'Could not resize menu'}
     Start-Sleep -Milliseconds 500
-    Save-ClientScreenshot $mw 'Atomic-816-video-small-en'
+    Save-ClientScreenshot $mw 'Atomic-817-video-small-en'
     Send-MenuClick $mw 136 127 115 # disabled VSync
     if ((Get-FileHash $prefs).Hash -ne $hash) {throw 'Disabled VSync updated preferences'}
     Send-MenuClick $mw 240 314 115 # Done remains reachable in small window
@@ -411,7 +411,7 @@ function Test-NewMenu($Game,$Launcher) {
     if ($defaults.language -ne 'ru' -or $defaults.fov -ne 45 -or $defaults.menuScale -ne 100) {throw 'Options did not restore expected defaults'}
     Send-Key $rw 27 0x01
     Send-Key $rw 27 0x01
-    Write-Host 'Native 816 GUI: real title/solo/create/settings clicks, RU/EN persisted, FOV/scale persisted, disabled controls no-op, tab/arrow/enter, nested Done/Esc, named survival creation and reopen, Quit + repeated Play.'
+    Write-Host 'Native 817 GUI: real title/solo/create/settings clicks, RU/EN persisted, FOV/scale persisted, disabled controls no-op, tab/arrow/enter, nested Done/Esc, named survival creation and reopen, Quit + repeated Play.'
     return $reopened
 }
 function Choose-Item([IntPtr]$Window,$Doc,[string]$Id) {
@@ -497,7 +497,7 @@ function Test-NewFurnace($Launcher,[string]$Mine,[string]$MineBefore) {
             throw 'F5 did not capture active, partial raw-iron smelting'
         }
         $burningHash=(Get-FileHash $Mine).Hash
-        Save-ClientScreenshot $sw 'Atomic-816-furnace'
+        Save-ClientScreenshot $sw 'Atomic-817-furnace'
         Close-Game $sw $smelt
         $resume=Start-Client $Launcher
         $rw=$resume.MainWindowHandle
@@ -516,7 +516,7 @@ function Test-NewFurnace($Launcher,[string]$Mine,[string]$MineBefore) {
             throw 'Furnace duplicated output or rewrote the pre-migration backup'
         }
         Close-Game $rw $resume
-        Write-Host 'Native 816 furnace: crafted with 8 cobblestones, placed, loaded via real mouse, partially saved by F5, resumed after ordinary Play, produced and returned one iron ingot; exact legacy bytes retained.'
+        Write-Host 'Native 817 furnace: crafted with 8 cobblestones, placed, loaded via real mouse, partially saved by F5, resumed after ordinary Play, produced and returned one iron ingot; exact legacy bytes retained.'
     } finally {
         [IO.File]::WriteAllBytes($Mine,$original)
         if ((Get-FileHash $Mine).Hash -ne $MineBefore) {throw 'Furnace fixture isolated world restore failed'}
@@ -578,7 +578,7 @@ function Test-ReservedGrid($Launcher,[string]$Mine,[string]$MineBefore) {
         foreach ($c in @(0,1,2,3,4,5,6,7)) { Grid-NativeCell $gw $c }
         Grid-NativeCell $gw 4 -Clear # real opposite-button erase
         Grid-NativeCell $gw 8
-        Save-ClientScreenshot $gw 'Atomic-816-crafting-grid'
+        Save-ClientScreenshot $gw 'Atomic-817-crafting-grid'
         Send-Key $gw 13 0x1c # commit, buttons can also commit through mouse
         Wait-UpdateLog "$root/start.log" 'Atomic crafting grid: crafted Furnace'
         $yes=Save-And-Read $gw $Mine
@@ -589,7 +589,7 @@ function Test-ReservedGrid($Launcher,[string]$Mine,[string]$MineBefore) {
             Where-Object { (Get-FileHash $_.FullName).Hash -eq $fixtureHash })
         if ($backups.Count -lt 1) {throw 'Grid-crafted furnace lacked an exact reversible v2 copy'}
         Close-Game $gw $client
-        Write-Host 'Native 816 grid: opened by real click and keyboard, checked a wrong pattern/overbooking and cancel, erased one cell, then consumed exactly eight cobblestones and saved a furnace.'
+        Write-Host 'Native 817 grid: opened by real click and keyboard, checked a wrong pattern/overbooking and cancel, erased one cell, then consumed exactly eight cobblestones and saved a furnace.'
     } finally {
         [IO.File]::WriteAllBytes($Mine,$original)
         if ((Get-FileHash $Mine).Hash -ne $MineBefore) {throw 'Grid fixture restore failed'}
@@ -642,7 +642,7 @@ function Test-ContainerPractice($Launcher,[switch]$Quick) {
     if (!$occupied.Count) {throw 'Practice chest unexpectedly empty'}
     $stock=Practice-Stock $initial
     if ($stock -notmatch 'minecraft:(bread|iron_ingot|iron_helmet|emerald):') {throw 'No expected Java 26.3 sample item in Atomic'}
-    if (!$Quick) {Save-ClientScreenshot $w 'Atomic-816-practice-chest-ru'}
+    if (!$Quick) {Save-ClientScreenshot $w 'Atomic-817-practice-chest-ru'}
     # Click on an empty cell and verify no new transfer or save difference.
     $nil=Get-MarkerCount 'Atomic crate: took '
     $empty=@(0..26 | Where-Object { !$initial.chest.slots[$_] })[0]
@@ -687,7 +687,7 @@ function Test-ContainerPractice($Launcher,[switch]$Quick) {
         if ($after -ne $untouched[$other]) {throw 'Practice chest changed an unrelated file'}
     }
     Close-Game $w $second
-    Write-Host 'Native 816 chest: real Solo entry, initial E, empty click unchanged, right-click one, F5, repeat Play byte-identical, keyboard/remaining mouse transfers conserved loot, and empty reopen never rerolled.'
+    Write-Host 'Native 817 chest: real Solo entry, initial E, empty click unchanged, right-click one, F5, repeat Play byte-identical, keyboard/remaining mouse transfers conserved loot, and empty reopen never rerolled.'
 }
 
 function Slab-Open([IntPtr]$Window) {
@@ -723,7 +723,7 @@ function Test-SlabPractice($Launcher,[switch]$Quick) {
     if ($first.kind -ne 'atomic:slab_practice' -or $first.version -ne 1 -or $first.slabs.Count -ne 3 -or
         (Slab-State $first '0,1,2') -ne 'bottom' -or (Slab-State $first '-2,1,2') -ne 'top' -or
         (Slab-State $first '2,1,2') -ne 'double') {throw 'Slab scene has the wrong starting shapes'}
-    if (!$Quick) {Save-ClientScreenshot $w 'Atomic-816-practice-slabs-ru'}
+    if (!$Quick) {Save-ClientScreenshot $w 'Atomic-817-practice-slabs-ru'}
     Send-Key $w 13 0x1c # focus the game as an ordinary player
     $n=Get-MarkerCount 'Atomic slabs: placed double at [0, 1, 2]'
     Slab-Click $w -Right
@@ -756,7 +756,7 @@ function Test-SlabPractice($Launcher,[switch]$Quick) {
         $current=if (Test-Path $p) {(Get-FileHash $p).Hash} else {$null}
         if ($current -ne $snap[$p]) {throw 'Slab practice changed an unrelated file'}
     }
-    Write-Host 'Native 816 slabs: actual Solo footer click, no save on entry, initial three forms, real right-click merge and left-click break, F5, exact bytes after repeated Play, pause return and unrelated files unchanged.'
+    Write-Host 'Native 817 slabs: actual Solo footer click, no save on entry, initial three forms, real right-click merge and left-click break, F5, exact bytes after repeated Play, pause return and unrelated files unchanged.'
 }
 
 function Stair-Open([IntPtr]$Window) {
@@ -787,7 +787,7 @@ function Test-StairPractice($Launcher,[switch]$Quick) {
     if ($start.kind -ne 'atomic:stair_practice' -or $start.version -ne 1 -or $start.stairs.Count -ne 3 -or
         (Stair-State $start '0,1,3').half -ne 'bottom' -or (Stair-State $start '-1,1,2').corner -ne 'inner_left' -or
         (Stair-State $start '1,1,2').corner -ne 'outer_right') {throw 'Wrong actual initial staircase scene'}
-    if (!$Quick) {Save-ClientScreenshot $w 'Atomic-816-practice-stairs-ru'}
+    if (!$Quick) {Save-ClientScreenshot $w 'Atomic-817-practice-stairs-ru'}
     Send-Key $w 13 0x1c
     $n=Get-MarkerCount 'Atomic stairs: placed North Top at [0, 1, 4]'
     Slab-Click $w -Right # common viewport-center click
@@ -831,7 +831,7 @@ function Test-StairPractice($Launcher,[switch]$Quick) {
         $current=if (Test-Path $p) {(Get-FileHash $p).Hash} else {$null}
         if ($current -ne $snap[$p]) {throw 'Stair practice changed an unrelated file'}
     }
-    Write-Host 'Native 816 stairs: in-game click, initial compound shapes, exact real mouse top placement/removal, F5 and repeated Play with original bytes, actual W without jumping raised feet to 1.5 and 2.0, pause return and old files intact.'
+    Write-Host 'Native 817 stairs: in-game click, initial compound shapes, exact real mouse top placement/removal, F5 and repeated Play with original bytes, actual W without jumping raised feet to 1.5 and 2.0, pause return and old files intact.'
 }
 
 function Gate-State($Doc,[string]$Cell) {
@@ -869,7 +869,7 @@ function Test-GateReaderFixture {
         try {$null=Gate-State ($case[0] | ConvertFrom-Json) $cell} catch {$caught=$_.Exception.Message}
         if ($caught -ne $case[1]) {throw 'Malformed or duplicate gate did not fail as intended'}
     }
-    Write-Host 'Native 816 harness: omitted/empty gates are valid; tested real JSON nested-array parsing and rejection of malformed and duplicate states.'
+    Write-Host 'Native 817 harness: omitted/empty gates are valid; tested real JSON nested-array parsing and rejection of malformed and duplicate states.'
 }
 
 function Gate-SavePose([IntPtr]$Window,[string]$Path) {
@@ -896,7 +896,7 @@ function Write-GateFixture([string]$Mine) {
     [IO.File]::WriteAllText($Mine,$fixture)
 }
 
-function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior815Digest) {
+function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick) {
     $existed=Test-Path $Mine -PathType Leaf
     [byte[]]$original=@()
     if ($existed) {$original=[IO.File]::ReadAllBytes($Mine)}
@@ -908,13 +908,7 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
     try {
         # Controlled 815-compatible fixture: genuinely own ingredients, no gate
         # item or gate block. An ordinary Mine initial camera is not overridden.
-        if ($Prior815Digest) {
-            if (!$existed -or $before -ne $Prior815Digest) {
-                throw 'The Mine file exercised in 815 is missing or changed across the update'
-            }
-        } else {
-            Write-GateFixture $Mine
-        }
+        Write-GateFixture $Mine
         $fixtureHash=(Get-FileHash $Mine).Hash
         $client=Start-Client $Launcher
         $w=$client.MainWindowHandle
@@ -938,7 +932,7 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
         foreach ($i in @(2,3,5)) {Grid-NativeCell $w $i}
         Send-Key $w 50 0x03 # slot 2 is planks
         foreach ($i in @(1,4)) {Grid-NativeCell $w $i}
-        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-816-gate-craft'}
+        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-817-gate-craft'}
         $marker='Atomic crafting grid: crafted Oak fence gate'
         $count=Get-MarkerCount $marker
         Grid-NativeAction $w 390 152
@@ -976,7 +970,7 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
         if (!$g -or $g.facing -ne 'north' -or $g.open -or $p.doc.world.version -ne 4) {
             throw 'Placement did not produce the closed north-facing state'
         }
-        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-816-gate-closed'}
+        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-817-gate-closed'}
         Hold-Key $w 87 0x11 1020 # real W, no jump
         $closed=Gate-SavePose $w $Mine
         if ([Math]::Abs($closed.z-3.925) -gt .045) {throw "Closed gate failed to stop W at its physical edge: $($closed.z)"}
@@ -996,7 +990,7 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
         $p=Gate-SavePose $w $Mine
         $g=Gate-State $p.doc $loc
         if (!$g -or !$g.open) {throw 'Right click did not open gate'}
-        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-816-gate-open'}
+        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-817-gate-open'}
         Hold-Key $w 87 0x11 1020 # same real W action; now go through gate and reach workbench
         $p=Gate-SavePose $w $Mine
         if ([Math]::Abs($p.z-3.3) -gt .045) {throw "Opening the gate did not permit real movement all the way through: $($p.z)"}
@@ -1043,7 +1037,7 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
             throw 'Gate pickup lost state or created another apparent rollback copy'
         }
         Close-Game $w $replay
-        Write-Host 'Native 816 gate: ordinary Mine, verified grid failed without consumption, crafted with actual buttons, placed, blocked W at 3.925 when closed and reached 3.3 after actual open, F5 and restart preserved state and exactly one old backup, closed, broke with LMB and picked up one gate.'
+        Write-Host 'Native 817 gate: ordinary Mine, verified grid failed without consumption, crafted with actual buttons, placed, blocked W at 3.925 when closed and reached 3.3 after actual open, F5 and restart preserved state and exactly one old backup, closed, broke with LMB and picked up one gate.'
     } finally {
         if ($existed) {
             [IO.File]::WriteAllBytes($Mine,$original)
@@ -1058,6 +1052,137 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
     }
 }
 
+function Write-StorageFixture([string]$Mine) {
+    # Exact 816 Mine shape: owned inputs, flat supported side lanes, old open
+    # gate well away from the workbench, no crafted compact items.
+    $fixture='{"version":4,"world":{"version":4,"blocks":[[0,0,1],[0,0,2],[0,0,3],[0,0,4],[0,0,5],[0,1,2],[1,0,1],[1,0,2],[1,0,3],[1,0,4],[1,0,5],[2,0,1],[2,0,2],[2,0,3],[2,0,4],[2,0,5],[3,0,1],[3,0,2],[3,0,3],[3,0,4],[3,0,5],[3,1,2]],"materials":[[[0,1,2],"crafting_table"],[[3,1,2],"oak_fence_gate"]],"gates":[[[3,1,2],{"facing":"north","open":true}]]},"slots":[{"item":"atomic:coal","count":9,"wear":0},{"item":"atomic:iron_ingot","count":9,"wear":0},{"item":"atomic:raw_iron","count":9,"wear":0},null,null,null,null,null,null],"drops":[]}'
+    [IO.File]::WriteAllText($Mine,$fixture)
+}
+
+function Test-StoragePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$PriorDigest) {
+    $existed=Test-Path $Mine -PathType Leaf
+    [byte[]]$original=@()
+    if ($existed) {$original=[IO.File]::ReadAllBytes($Mine)}
+    $oldDigest=if ($existed) {(Get-FileHash $Mine).Hash} else {$null}
+    $protected=@($world,$profile,(Join-Path (Split-Path $Mine) 'survival.json'))
+    $old=@{}
+    foreach ($p in $protected) {$old[$p]=if (Test-Path $p) {(Get-FileHash $p).Hash} else {$null}}
+    try {
+        if ($PriorDigest) {
+            if (!$existed -or $oldDigest -ne $PriorDigest) {throw 'Exact 816 Mine before storage did not survive update'}
+        } else {
+            Write-StorageFixture $Mine
+        }
+        $fixtureHash=(Get-FileHash $Mine).Hash
+        $initial=Get-Content -Raw $Mine | ConvertFrom-Json
+        $oldNested=$initial.world | ConvertTo-Json -Depth 20 -Compress
+        $mineDir=Split-Path $Mine
+        $units=@('coal','iron_ingot','raw_iron')
+        $packs=@('coal_block','iron_block','raw_iron_block')
+        $packedLabels=@('Coal block','Iron block','Raw iron block')
+        $unitLabels=@('Coal','Iron ingot','Raw iron')
+        $game=Start-Client $Launcher
+        $w=$game.MainWindowHandle
+        Select-World $w 3
+        $m='Atomic crafting grid station: Workbench'
+        $n=Get-MarkerCount $m
+        Send-Key $w 69 0x12
+        Send-Key $w 71 0x22
+        Wait-UpdateLog "$root/start.log" $m ($n+1)
+        Send-Key $w 75 0x25
+        Send-Key $w 75 0x25
+        Grid-NativeAction $w 392 105 # original Stone/Furnace/Gate precede the new Coal recipe
+        Choose-Item $w $initial 'atomic:iron_ingot'
+        Grid-NativeCell $w 0
+        Grid-NativeAction $w 390 152
+        $check=Save-And-Read $w $Mine
+        if ($check.version -ne 4 -or (Get-FileHash $Mine).Hash -ne $fixtureHash -or
+            @(Get-ChildItem $mineDir -Filter 'mine-practice.pre-storage-v5*.json').Count) {
+            throw 'Wrong storage material consumed resources or migrated the world'
+        }
+        for ($i=0; $i -lt 3; $i++) {
+            if ($i -gt 0) {Send-Key $w 75 0x25}
+            Choose-Item $w $check ('atomic:'+$units[$i])
+            foreach ($cell in 0..8) {Grid-NativeCell $w $cell}
+            if (!$Quick -and $i -eq 0) {Save-ClientScreenshot $w 'Atomic-817-storage-pack'}
+            $m='Atomic crafting grid: crafted '+$packedLabels[$i]
+            $n=Get-MarkerCount $m
+            Grid-NativeAction $w 390 152
+            Wait-UpdateLog "$root/start.log" $m ($n+1)
+            $check=Save-And-Read $w $Mine
+            Assert-Count $check ('atomic:'+$units[$i]) 0
+            Assert-Count $check ('atomic:'+$packs[$i]) 1
+            if ($check.version -ne 5 -or ($check.world | ConvertTo-Json -Depth 20 -Compress) -ne $oldNested) {
+                throw 'Compact item failed to use outer version 5 or changed world geometry'
+            }
+        }
+        $allPackedHash=(Get-FileHash $Mine).Hash
+        $rollback=@(Get-ChildItem $mineDir -Filter 'mine-practice.pre-storage-v5*.json')
+        if ($rollback.Count -ne 1 -or (Get-FileHash $rollback[0].FullName).Hash -ne $fixtureHash) {
+            throw 'Storage did not keep precisely one byte-identical old Mine rollback'
+        }
+        Close-Game $w $game
+
+        $game=Start-Client $Launcher
+        $w=$game.MainWindowHandle
+        Select-World $w 3
+        if ((Get-FileHash $Mine).Hash -ne $allPackedHash) {throw 'Reopening reset compacted resources'}
+        Send-Key $w 13 0x1c # capture before selecting a world slot using the real key
+        Choose-Item $w $check 'atomic:coal_block'
+        Slab-Click $w -Right
+        $same=Save-And-Read $w $Mine
+        if ((Get-FileHash $Mine).Hash -ne $allPackedHash) {throw 'Inventory-only compact item was placed or consumed'}
+        Hold-Key $w 68 0x20 450 # actual D onto the supported side lane, away from the workbench aim
+        $m='Atomic crafting grid station: Hands'
+        $n=Get-MarkerCount $m
+        Send-Key $w 69 0x12
+        Send-Key $w 71 0x22
+        Wait-UpdateLog "$root/start.log" $m ($n+1)
+        Choose-Item $w $same 'atomic:coal_block'
+        Grid-NativeCell $w 2 # outside the manual 2x2, should never reserve a stack
+        Grid-NativeAction $w 390 152
+        $check=Save-And-Read $w $Mine
+        if ((Get-FileHash $Mine).Hash -ne $allPackedHash) {throw 'Third hand-grid column unexpectedly changed inventory'}
+        for ($i=0; $i -lt 3; $i++) {
+            if ($i -gt 0) {Send-Key $w 75 0x25}
+            Choose-Item $w $check ('atomic:'+$packs[$i])
+            Grid-NativeCell $w 4
+            if (!$Quick -and $i -eq 0) {Save-ClientScreenshot $w 'Atomic-817-storage-unpack'}
+            $m='Atomic crafting grid: crafted '+$unitLabels[$i]
+            $n=Get-MarkerCount $m
+            Grid-NativeAction $w 390 152
+            Wait-UpdateLog "$root/start.log" $m ($n+1)
+            $check=Save-And-Read $w $Mine
+            Assert-Count $check ('atomic:'+$units[$i]) 9
+            Assert-Count $check ('atomic:'+$packs[$i]) 0
+        }
+        $unpackedHash=(Get-FileHash $Mine).Hash
+        if ($check.version -ne 5 -or ($check.world | ConvertTo-Json -Depth 20 -Compress) -ne $oldNested -or
+            @(Get-ChildItem $mineDir -Filter 'mine-practice.pre-storage-v5*.json').Count -ne 1 -or
+            (Get-FileHash $rollback[0].FullName).Hash -ne $fixtureHash) {
+            throw 'Unpacking altered world geometry, lost version 5 or made another rollback'
+        }
+        Close-Game $w $game
+        $game=Start-Client $Launcher
+        $w=$game.MainWindowHandle
+        Select-World $w 3
+        $again=Save-And-Read $w $Mine
+        if ((Get-FileHash $Mine).Hash -ne $unpackedHash) {throw 'F5 after normal repeat Play changed the unpacked storage save'}
+        foreach ($u in $units) {Assert-Count $again ('atomic:'+$u) 9}
+        Close-Game $w $game
+        Write-Host 'Native 817 storage: three real Workbench 3x3 9-to-1 recipes, wrong grid rejected, single exact old v4 rollback, existing gate and nested world unchanged, no placement, real D to Hands, dead third column, three real 2x2 1-to-9 recipes and F5/Play preserved version 5 and all 27 units.'
+    } finally {
+        if ($existed) {
+            [IO.File]::WriteAllBytes($Mine,$original)
+            if ((Get-FileHash $Mine).Hash -ne $oldDigest) {throw 'Storage test changed the original fixture file'}
+        } elseif (Test-Path $Mine -PathType Leaf) {Remove-Item -LiteralPath $Mine}
+        foreach ($p in $protected) {
+            $now=if (Test-Path $p) {(Get-FileHash $p).Hash} else {$null}
+            if ($now -ne $old[$p]) {throw "Storage exercise touched unrelated profile or world $p"}
+        }
+    }
+}
+
 function Assert-HorizontalLog($Doc,[string]$Cell) {
     $axes = @($Doc.wood_axes | Where-Object { ($_[0] -join ',') -eq $Cell -and $_[1] -eq 'z' })
     if ($Doc.version -ne 3 -or $axes.Count -ne 1) {
@@ -1068,9 +1193,9 @@ function Assert-HorizontalLog($Doc,[string]$Cell) {
 try {
     Test-GateReaderFixture
     if ($VerifyUpdate) {
-        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-815/Atomic.exe'
-        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '24a0e2c65280609dc3a8c24aae8f33bc71b5cd26e569903fe4ed36c40ada36fc') {
-            throw 'The previously published 815 EXE failed verification'
+        curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-816/Atomic.exe'
+        if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '9ff1a0e64f5679a192e3fa26c8636a7616927676ae8f1e51f49bb194274e8133') {
+            throw 'The previously published 816 EXE failed verification'
         }
     } else {
         Copy-Item $env:ATOMIC_TEST_EXE $starterPath
@@ -1099,9 +1224,9 @@ try {
         $retainedHash=(Get-FileHash $retainedPack).Hash
 
         $legacyMine=Join-Path (Split-Path $world) 'mine-practice.json'
-        Write-GateFixture $legacyMine
+        Write-StorageFixture $legacyMine
         $originalMineDigest=(Get-FileHash $legacyMine).Hash
-        # Open the actual digest-verified 815 game before the update and
+        # Open the actual digest-verified 816 game before the update and
         # exercise its own title, Mine route and F5 on this identical file.
         $candidatePath=$active
         $active=[IO.Path]::GetFullPath($starterPath)
@@ -1110,23 +1235,23 @@ try {
             $oldGame=Wait-AtomicWindow 'Atomic Client · Main menu'
             Select-World $oldGame.MainWindowHandle 3
             $oldMine=Save-And-Read $oldGame.MainWindowHandle $legacyMine
-            Assert-Count $oldMine 'atomic:stick' 4
-            Assert-Count $oldMine 'atomic:planks' 2
-            $prior815MineDigest=(Get-FileHash $legacyMine).Hash
-            if ($oldMine.version -ne 2 -or $prior815MineDigest -ne $originalMineDigest) {
-                throw '815 did not preserve the original Mine data'
+            foreach ($unit in @('coal','iron_ingot','raw_iron')) {Assert-Count $oldMine ('atomic:'+$unit) 9}
+            $gate=Gate-State $oldMine '3,1,2'
+            $prior816MineDigest=(Get-FileHash $legacyMine).Hash
+            if ($oldMine.version -ne 4 -or !$gate -or !$gate.open -or $prior816MineDigest -ne $originalMineDigest) {
+                throw '816 did not preserve the original Mine data with its open gate'
             }
             Post-Input $oldGame.MainWindowHandle 0x10 0 0
-            if (!$oldGame.WaitForExit(8000)) {throw 'Original 815 game did not close before the live update'}
-            Write-Host 'The exact public 815 opened its Title and Mine using real input and saved the unchanged Mine file before downloading 816.'
+            if (!$oldGame.WaitForExit(8000)) {throw 'Original 816 game did not close before the live update'}
+            Write-Host 'The exact public 816 opened its Title and Mine using real input and saved the unchanged Mine file before downloading 817.'
         } finally {
             $active=$candidatePath
         }
     }
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.16 #816'
+    $launcher = Wait-AtomicWindow 'Atomic 0.8.17 #817'
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
-    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 816) {
+    if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 817) {
         throw 'Running update was not selected'
     }
     Start-Sleep 3
@@ -1136,6 +1261,10 @@ try {
     Send-Key $game.MainWindowHandle 116 0x3f
     if ((Get-Item $world).LastWriteTimeUtc -ne $priorStamp) { throw 'Play opened or wrote a world before selection' }
     if (!$VerifyUpdate) {
+        # Fail fast on the new native feature and still run every old check on this EXE.
+        Close-Game $game.MainWindowHandle $game
+        Test-StoragePractice $launcher (Join-Path (Split-Path $world) 'mine-practice.json')
+        $game=Start-Client $launcher
         $game=Test-NewMenu $game $launcher
         $game=Test-LocalPacks $game $launcher
     } else {
@@ -1157,12 +1286,13 @@ try {
         }
         if ((Get-FileHash $retainedPack).Hash -ne $retainedHash) {throw 'Live update rewrote the synthetic user pack'}
         Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 32x32 / LocalPack'
-        Write-Host 'The exact released 815 EXE downloaded 816, restarted, and played the existing world twice. Existing world, profile and local synthetic pack bytes match; the new game opened the pack automatically.'
+        Write-Host 'The exact released 816 EXE downloaded 817, restarted, and played the existing world twice. Existing world, profile and local synthetic pack bytes match; the new game opened the pack automatically.'
         Close-Game $afterUpdate.MainWindowHandle $afterUpdate
         Test-ContainerPractice $launcher -Quick
         Test-SlabPractice $launcher -Quick
         Test-StairPractice $launcher -Quick
-        Test-GatePractice $launcher $legacyMine -Quick -Prior815Digest $prior815MineDigest
+        Test-StoragePractice $launcher $legacyMine -Quick -PriorDigest $prior816MineDigest
+        Test-GatePractice $launcher $legacyMine -Quick
 
     } else {
         $window = $game.MainWindowHandle
@@ -1572,7 +1702,7 @@ try {
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = $noproxy
         }
-        $offline = Wait-AtomicWindow 'Atomic 0.8.16 #816'
+        $offline = Wait-AtomicWindow 'Atomic 0.8.17 #817'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
         # The window title can exist before the first rendered frame.
         Start-Sleep -Seconds 3
