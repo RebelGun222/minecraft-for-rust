@@ -179,6 +179,25 @@
       "pick_ticks": 54,
       "needs_pick": true,
       "drop": "atomic:furnace"
+    },
+    {
+      "id": "atomic:oak_fence_gate",
+      "state": "default",
+      "textures": [
+        "wood-end",
+        "wood-end",
+        "wood-end"
+      ],
+      "hand_ticks": 60,
+      "pick_ticks": 60,
+      "drop": null,
+      "needs_pick": false,
+      "fallback": true,
+      "recipe": null,
+      "java_key": "minecraft:oak_fence_gate",
+      "loot_table": "minecraft:blocks/oak_fence_gate",
+      "hardness_reference": 2.0,
+      "blast_resistance_reference": 3.0
     }
   ],
   "items": [
@@ -266,6 +285,15 @@
       "stack_limit": 64,
       "durability": 0,
       "place": null
+    },
+    {
+      "id": "atomic:oak_fence_gate",
+      "java_key": "minecraft:oak_fence_gate",
+      "pick_tier": null,
+      "mining_speed_reference": null,
+      "stack_limit": 64,
+      "durability": 0,
+      "place": "oak_fence_gate"
     }
   ],
   "recipes": [

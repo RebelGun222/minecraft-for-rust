@@ -56,6 +56,7 @@ mod client_nav;
 pub mod crate_app;
 pub mod crate_practice;
 mod furnace;
+mod gate;
 pub mod geometry;
 pub use client_nav::{ClientView, ReturnChoice};
 mod hotbar;
@@ -71,7 +72,8 @@ mod stair_practice_view;
 pub use slab_practice_view::play_slab_practice;
 pub use stair_practice_view::play_stair_practice;
 mod survival;
-use geometry::{Aabb, SlabKind};
+use gate::{Gate, MAX_GATES};
+use geometry::{Aabb, SlabKind, thin::Channel};
 pub use materials::{Material, Tile};
 
 #[derive(Serialize, Deserialize)]
@@ -83,6 +85,8 @@ struct WorldDoc {
     materials: Vec<(Cell, Material)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     wood_axes: Vec<(Cell, Axis)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gates: Vec<(Cell, Gate)>,
 }
 
 pub struct World {
@@ -91,11 +95,13 @@ pub struct World {
     wood_axes: BTreeMap<Cell, Axis>,
     slabs: BTreeMap<Cell, SlabKind>,
     stairs: BTreeMap<Cell, stair_practice::State>,
+    gates: BTreeMap<Cell, Gate>,
 }
 
 impl World {
     pub fn starter() -> Self {
         Self {
+            gates: BTreeMap::new(),
             blocks: (-16..16)
                 .flat_map(|x| (-16..16).map(move |z| [x, 0, z]))
                 .collect(),
@@ -114,8 +120,10 @@ impl World {
     }
 
     fn from_document(doc: WorldDoc) -> Result<Self, Failure> {
-        if !matches!(doc.version, 1..=3)
-            || (doc.version != 3 && !doc.wood_axes.is_empty())
+        if !matches!(doc.version, 1..=4)
+            || (doc.version < 3 && !doc.wood_axes.is_empty())
+            || doc.gates.len() > MAX_GATES
+            || (doc.version < 4 && !doc.gates.is_empty())
             || (doc.version == 1 && !doc.materials.is_empty())
             || doc.blocks.iter().any(|&cell| !allowed(cell))
         {
@@ -136,7 +144,23 @@ impl World {
                 return Err("Invalid or duplicate log axis in world save".into());
             }
         }
+        let mut gates = BTreeMap::new();
+        for (c, g) in doc.gates {
+            if c[1] < 1
+                || materials.get(&c) != Some(&Material::OakFenceGate)
+                || gates.insert(c, g).is_some()
+            {
+                return Err("Invalid or duplicate gate state in world save".into());
+            }
+        }
+        if materials
+            .iter()
+            .any(|(c, m)| *m == Material::OakFenceGate && !gates.contains_key(c))
+        {
+            return Err("Missing gate state in world save".into());
+        }
         Ok(Self {
+            gates,
             blocks: doc.blocks,
             materials,
             wood_axes,
@@ -147,7 +171,9 @@ impl World {
 
     fn document(&self) -> WorldDoc {
         WorldDoc {
-            version: if !self.wood_axes.is_empty() {
+            version: if !self.gates.is_empty() {
+                4
+            } else if !self.wood_axes.is_empty() {
                 3
             } else if self.materials.is_empty() {
                 1
@@ -159,6 +185,7 @@ impl World {
                 .iter()
                 .map(|(&cell, &axis)| (cell, axis))
                 .collect(),
+            gates: self.gates.iter().map(|(&c, &g)| (c, g)).collect(),
             blocks: self.blocks.clone(),
             materials: self
                 .materials
@@ -177,7 +204,7 @@ impl World {
             let previous: WorldDoc = serde_json::from_slice(&bytes)?;
             let version = previous.version;
             Self::from_document(previous)?;
-            preserve_before_v3(path, &bytes, version, &mut next)?;
+            preserve_before_state_upgrade(path, &bytes, version, &mut next)?;
         }
         write_save(path, &next)
     }
@@ -193,6 +220,7 @@ impl World {
         self.materials.remove(&cell);
         self.slabs.remove(&cell);
         self.stairs.remove(&cell);
+        self.gates.remove(&cell);
         self.wood_axes.remove(&cell);
         self.blocks.remove(&cell)
     }
@@ -207,6 +235,13 @@ impl World {
     }
 
     pub fn place(&mut self, cell: Cell, kind: Material) -> bool {
+        if kind == Material::OakFenceGate {
+            return false;
+        }
+        self.place_base(cell, kind)
+    }
+
+    fn place_base(&mut self, cell: Cell, kind: Material) -> bool {
         if !allowed(cell) || !self.blocks.insert(cell) {
             return false;
         }
@@ -228,11 +263,47 @@ impl World {
         }
         true
     }
+    pub(crate) fn gate(&self, cell: Cell) -> Option<Gate> {
+        self.gates.get(&cell).copied()
+    }
+
+    pub(crate) fn gates(&self) -> impl Iterator<Item = (Cell, Gate)> + '_ {
+        self.gates.iter().map(|(&c, &g)| (c, g))
+    }
+
+    pub(crate) fn has_gates(&self) -> bool {
+        !self.gates.is_empty()
+    }
+
+    pub(crate) fn put_gate(&mut self, cell: Cell, gate: Gate) -> bool {
+        if cell[1] < 1
+            || self.gates.len() >= MAX_GATES
+            || !self.place_base(cell, Material::OakFenceGate)
+        {
+            return false;
+        }
+        self.gates.insert(cell, gate);
+        true
+    }
+
+    pub(crate) fn use_gate(&mut self, cell: Cell, actor: Option<Aabb>) -> Option<bool> {
+        let new = self.gate(cell)?.toggled(cell, actor)?;
+        self.gates.insert(cell, new);
+        Some(new.open)
+    }
+
     pub(crate) fn slab(&self, cell: Cell) -> Option<SlabKind> {
         self.slabs.get(&cell).copied()
     }
 
     pub(crate) fn shape(&self, cell: Cell) -> Option<Aabb> {
+        if let Some(gate) = self.gate(cell) {
+            return gate
+                .shape()
+                .boxes(Channel::Selection)
+                .next()
+                .map(|b| b.at(cell));
+        }
         self.solid(cell).then(|| {
             self.slab(cell)
                 .map(SlabKind::shape)
@@ -285,7 +356,13 @@ impl World {
 
     pub(crate) fn collision_boxes(&self, cell: Cell) -> [Option<Aabb>; 4] {
         let mut a = [None; 4];
-        if let Some(s) = self.stair(cell) {
+        if let Some(gate) = self.gate(cell) {
+            a[0] = gate
+                .shape()
+                .boxes(Channel::Collision)
+                .next()
+                .map(|b| b.at(cell));
+        } else if let Some(s) = self.stair(cell) {
             for (dest, shape) in a.iter_mut().zip(s.pieces()) {
                 *dest = Some(shape.at(cell));
             }
@@ -329,12 +406,19 @@ fn read_existing_save(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, Failur
     Ok(Some(bytes))
 }
 
-fn preserve_before_v3(
+fn preserve_before_state_upgrade(
     path: &Path,
     original: &[u8],
     old_version: u8,
     next: &mut WorldDoc,
 ) -> Result<(), Failure> {
+    if old_version == 4 {
+        next.version = 4;
+        return Ok(());
+    }
+    if next.version == 4 {
+        return preserve_save_copy(path, original, "pre-gates-v4");
+    }
     if old_version == 3 {
         next.version = 3;
         return Ok(());
@@ -423,7 +507,21 @@ pub fn hit(world: &World, origin: [f32; 3], direction: [f32; 3], reach: f32) -> 
         delta[i] = d.abs().recip();
     }
     for _ in 0..4096 {
-        if world.solid(cell) {
+        if let Some(gate) = world.gate(cell) {
+            if let Some(hit) = gate.shape().select(
+                cell,
+                origin.map(f64::from),
+                direction.map(f64::from),
+                f64::from(reach),
+            ) {
+                let neighbor = hit.face.map(|f| {
+                    let mut b = cell;
+                    b[f.axis] += if f.positive { 1 } else { -1 };
+                    b
+                });
+                return Some((cell, neighbor));
+            }
+        } else if world.solid(cell) {
             return Some((cell, previous));
         }
         let axis = (0..3).min_by(|&a, &b| next[a].total_cmp(&next[b]))?;
@@ -557,7 +655,7 @@ mod orientation_tests {
     fn rejects_unknown_duplicate_or_wrong_block_states_without_overwriting() {
         let tmp = tempfile::tempdir().unwrap();
         let bad = [
-            r#"{"version":4,"blocks":[]}"#,
+            r#"{"version":5,"blocks":[]}"#,
             r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"wood"]],"wood_axes":[[[1,0,1],"w"]]}"#,
             r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"wood"]],"wood_axes":[[[1,0,1],"x"],[[1,0,1],"z"]]}"#,
             r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"stone"]],"wood_axes":[[[1,0,1],"z"]]}"#,

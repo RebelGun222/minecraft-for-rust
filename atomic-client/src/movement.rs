@@ -17,12 +17,25 @@ impl Player {
         // Prefer the original column, then the closest surviving platform.
         let floor = world
             .cells()
+            .filter(|&cell| world.gate(cell).is_none_or(|gate| !gate.open))
             .min_by_key(|&[x, y, z]| (x * x + (z - 5).pow(2), -y));
         let feet = match floor {
             Some(cell @ [x, y, z]) => {
-                let top = world
-                    .shape(cell)
-                    .map_or(f64::from(y + 1), |bounds| bounds.endpoints()[1][1]);
+                let top = if world.gate(cell).is_some() {
+                    // A closed gate rises above its selection box. Spawn on
+                    // collision support, not half a block inside its body.
+                    world
+                        .collision_boxes(cell)
+                        .into_iter()
+                        .flatten()
+                        .map(|b| b.endpoints()[1][1])
+                        .reduce(f64::max)
+                        .expect("a closed gate has support")
+                } else {
+                    world
+                        .shape(cell)
+                        .map_or(f64::from(y + 1), |bounds| bounds.endpoints()[1][1])
+                };
                 vec3(x as f32 + 0.5, top as f32, z as f32 + 0.5)
             }
             None => vec3(0.5, 3.5 - EYE, 5.5),
@@ -72,10 +85,15 @@ impl Player {
         let hi = (self.feet + HIGH - EPS).floor().as_ivec3();
         let body = self.body()?;
         let mut face: Option<f32> = None;
+        // Candidate gates can protrude half a block into the layer above.
+        let min_y = lo.y - i32::from(world.has_gates());
         for x in lo.x..=hi.x {
-            for y in lo.y..=hi.y {
+            for y in min_y..=hi.y {
                 for z in lo.z..=hi.z {
                     let cell = [x, y, z];
+                    if y < lo.y && world.gate(cell).is_none() {
+                        continue;
+                    }
                     for shape in world
                         .collision_boxes(cell)
                         .into_iter()
@@ -263,5 +281,74 @@ mod tests {
         let mut w = World::starter();
         w.blocks.clear();
         assert!(Player::spawn(&w).flying);
+    }
+}
+
+#[cfg(test)]
+mod gate_movement_tests {
+    use super::*;
+    use crate::{Material, gate::Gate, geometry::stairs::Facing};
+
+    #[test]
+    fn gate_blocks_from_one_cell_below_until_opened() {
+        let mut w = World::starter();
+        let c = [0, 1, 3];
+        assert!(w.put_gate(c, Gate::closed(Facing::North)));
+        let mut p = Player {
+            feet: vec3(0.5, 2.1, 4.2),
+            speed_y: 0.,
+            flying: false,
+        };
+        assert!(p.slide(&w, 2, -0.5));
+        assert!((p.feet.z - 3.925).abs() < 2. * EPS);
+        assert_eq!(w.use_gate(c, None), Some(true));
+        assert!(!p.slide(&w, 2, -0.5));
+        assert!(p.feet.z < 3.6);
+    }
+
+    #[test]
+    fn closed_gate_stops_walk_in_native_test_corridor_and_open_gate_allows_passage() {
+        let mut w = World::starter();
+        let c = [0, 1, 3];
+        assert!(w.put_gate(c, Gate::closed(Facing::North)));
+        assert!(w.place([0, 1, 2], Material::CraftingTable));
+        let traverse = |w: &World| {
+            let mut p = Player::spawn(w);
+            for _ in 0..60 {
+                p.tick(w, Vec3::NEG_Z, false, 1. / 60.);
+            }
+            p.feet.z
+        };
+        assert!((traverse(&w) - 3.925).abs() < 2. * EPS);
+        assert_eq!(w.use_gate(c, None), Some(true));
+        assert!((traverse(&w) - 3.3).abs() < 2. * EPS);
+    }
+}
+
+#[cfg(test)]
+mod gate_spawn_migration_tests {
+    use super::*;
+    use crate::{gate::Gate, geometry::stairs::Facing};
+
+    #[test]
+    fn gate_at_saved_spawn_never_embeds_or_provides_phantom_support() {
+        let c = [0, 1, 5];
+        for (open, expected) in [(false, 2.5), (true, 1.)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("gate-spawn.json");
+            let mut w = World::starter();
+            assert!(w.put_gate(
+                c,
+                Gate {
+                    facing: Facing::North,
+                    open
+                }
+            ));
+            w.save(&path).unwrap();
+            let restored = World::open(&path).unwrap();
+            let player = Player::spawn(&restored);
+            assert_eq!(player.feet, vec3(0.5, expected, 5.5));
+            assert_eq!(player.contact(&restored, 1, false), None);
+        }
     }
 }

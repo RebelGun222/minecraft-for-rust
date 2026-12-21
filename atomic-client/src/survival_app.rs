@@ -74,10 +74,10 @@ impl ReservedGrid {
     }
 
     fn switch_choice(&mut self) {
-        self.choice = if self.choice == Item::Furnace {
-            Item::StonePickaxe
-        } else {
-            Item::Furnace
+        self.choice = match self.choice {
+            Item::StonePickaxe => Item::Furnace,
+            Item::Furnace => Item::OakFenceGate,
+            _ => Item::StonePickaxe,
         };
     }
 }
@@ -828,18 +828,47 @@ pub async fn play_with_art(
                 message = e;
                 (false, 0.)
             }
-            Mining::Idle => (
-                captured
-                    && !switched
-                    && is_mouse_button_pressed(MouseButton::Right)
-                    && target.is_some_and(|(anchor, prev)| {
-                        prev.is_some_and(|cell| {
-                            player.can_place(cell)
-                                && state.place_against(&mut world, cell, anchor, selected)
-                        })
-                    }),
-                0.,
-            ),
+            Mining::Idle => {
+                let click = captured && !switched && is_mouse_button_pressed(MouseButton::Right);
+                let mut changed = false;
+                if click && let Some((anchor, prev)) = target {
+                    if world.gate(anchor).is_some() {
+                        message = match world.use_gate(anchor, player.body()) {
+                            Some(open) => {
+                                eprintln!(
+                                    "Atomic gate: {} at {anchor:?}",
+                                    if open { "open" } else { "closed" }
+                                );
+                                if open {
+                                    "Gate open".into()
+                                } else {
+                                    "Gate closed".into()
+                                }
+                            }
+                            None => "Step clear before closing the gate".into(),
+                        };
+                    } else if let Some(cell) = prev {
+                        if state.slots[selected].is_some_and(|s| s.item == Item::OakFenceGate) {
+                            changed = state.place_gate(
+                                &mut world,
+                                cell,
+                                anchor,
+                                selected,
+                                look.to_array(),
+                                player.body(),
+                            );
+                            if changed {
+                                eprintln!("Atomic gate: placed at {cell:?}");
+                                message = "Gate placed; right click to open".into();
+                            }
+                        } else {
+                            changed = player.can_place(cell)
+                                && state.place_against(&mut world, cell, anchor, selected);
+                        }
+                    }
+                }
+                (changed, 0.)
+            }
         };
         if edited {
             geometry = app::mesh(&world, &textures);
@@ -855,7 +884,13 @@ pub async fn play_with_art(
         }
         if is_key_pressed(KeyCode::F5) {
             message = match state.save(&world, &path) {
-                Ok(()) => "Survival saved".into(),
+                Ok(()) => {
+                    if world.has_gates() {
+                        let p = player.position();
+                        eprintln!("Atomic gate: saved feet {:.4},{:.4},{:.4}", p.x, p.y, p.z);
+                    }
+                    "Survival saved".into()
+                }
                 Err(e) => format!("Save failed: {e}"),
             };
         }
@@ -865,6 +900,7 @@ pub async fn play_with_art(
         for m in &geometry {
             draw_mesh(m);
         }
+        app::draw_gates(&world, &textures);
         for d in &state.drops {
             let pos = Vec3::from_array(d.cell.map(|v| v as f32 + 0.5));
             let (material, color) = match d.item {
@@ -882,14 +918,8 @@ pub async fn play_with_art(
                 color,
             );
         }
-        if let Some((cell, _)) = target
-            && world.solid(cell)
-        {
-            draw_cube_wires(
-                Vec3::from_array(cell.map(|v| v as f32 + 0.5)),
-                Vec3::splat(1.005),
-                BLACK,
-            );
+        if let Some((cell, _)) = target {
+            app::draw_target_outline(&world, cell);
         }
         set_default_camera();
         let center = vec2(screen_width() / 2., screen_height() / 2.);

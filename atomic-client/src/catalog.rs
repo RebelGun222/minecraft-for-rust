@@ -26,6 +26,8 @@ pub(crate) enum Item {
     Furnace,
     #[serde(rename = "atomic:iron_ingot")]
     IronIngot,
+    #[serde(rename = "atomic:oak_fence_gate")]
+    OakFenceGate,
 }
 impl Item {
     pub fn label(self) -> &'static str {
@@ -41,6 +43,7 @@ impl Item {
             Self::RawIron => "Raw iron",
             Self::Furnace => "Furnace",
             Self::IronIngot => "Iron ingot",
+            Self::OakFenceGate => "Oak fence gate",
         }
     }
 }
@@ -148,7 +151,7 @@ impl Catalog {
                 || format!("invalid stack or durability {:?}", item.id),
             )?;
         }
-        ensure(items.len() == 11, || "incomplete item catalog".into())?;
+        ensure(items.len() == 12, || "incomplete item catalog".into())?;
         for r in &self.recipes {
             ensure(
                 r.id.starts_with("atomic:") && recipes.insert(r.id.as_str()),
@@ -212,7 +215,9 @@ impl Catalog {
                     && b.loot_table.as_ref().is_none_or(|id| {
                         id.starts_with("minecraft:blocks/")
                             && b.drop.is_none()
-                            && b.needs_pick
+                            && (b.needs_pick
+                                || (kind == Material::OakFenceGate
+                                    && id == "minecraft:blocks/oak_fence_gate"))
                             && b.hardness_reference
                                 .is_some_and(|v| v >= 0. && v.is_finite())
                             && b.blast_resistance_reference
@@ -283,7 +288,15 @@ mod tests {
     fn published_catalog_recognizes_each_block_id_and_wood_axis_alias() {
         let c = Catalog::load();
         c.validate().unwrap();
-        assert_eq!(c.blocks.len(), 10);
+        assert_eq!(c.blocks.len(), 11);
+        let gate = c.state("atomic:oak_fence_gate", "default").unwrap();
+        assert_eq!(gate.java_key, "minecraft:oak_fence_gate");
+        assert_eq!(
+            (gate.hardness_reference, gate.blast_resistance_reference),
+            (Some(2.), Some(3.))
+        );
+        assert!(!gate.needs_pick);
+        assert!(c.state("atomic:oak_fence_gate", "axis=x").is_none());
         assert!(c.state("atomic:stone", "default").is_some());
         assert!(c.state("atomic:stone", "axis=y").is_none());
         let wood = c.state("atomic:wood", "default").unwrap();
@@ -293,7 +306,7 @@ mod tests {
         assert!(c.state("atomic:wood", "axis=w").is_none());
         assert_eq!(
             c.blocks.iter().map(|b| b.axes.len().max(1)).sum::<usize>(),
-            12
+            13
         );
         let furnace = c.state("atomic:furnace", "default").unwrap();
         assert!(furnace.fallback && furnace.axes.is_empty());

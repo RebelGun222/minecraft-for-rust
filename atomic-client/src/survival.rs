@@ -3,7 +3,7 @@ use crate::{
     Cell, Failure, Material, World, WorldDoc, allowed,
     catalog::{Item, PickTier, catalog},
     furnace::{Furnace, FurnaceRule, FurnaceSlot},
-    preserve_before_v3, preserve_save_copy, read_existing_save, write_save,
+    preserve_before_state_upgrade, preserve_save_copy, read_existing_save, write_save,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
@@ -67,6 +67,7 @@ pub(crate) struct Survival {
     rules: Option<Arc<RuleSet>>,
     furnaces: BTreeMap<Cell, Furnace>,
     processing_format: bool,
+    gate_format: bool,
 }
 
 impl Survival {
@@ -79,6 +80,7 @@ impl Survival {
             rules: None,
             furnaces: BTreeMap::new(),
             processing_format: false,
+            gate_format: false,
         }
     }
 
@@ -334,6 +336,7 @@ impl Survival {
         let (id, rules) = match output {
             Item::StonePickaxe => ("minecraft:stone_pickaxe", self.rules()),
             Item::Furnace => ("minecraft:furnace", RuleSet::embedded_processing()),
+            Item::OakFenceGate => ("minecraft:oak_fence_gate", RuleSet::embedded_gate()),
             _ => return Err("This recipe is not yet available in the positional grid"),
         };
         let grid = shape.map(|row| {
@@ -379,7 +382,48 @@ impl Survival {
         }
         self.slots = candidate;
         self.processing_format |= output == Item::Furnace;
+        self.gate_format |= output == Item::OakFenceGate;
         Ok(())
+    }
+
+    pub(crate) fn place_gate(
+        &mut self,
+        world: &mut World,
+        cell: Cell,
+        anchor: Cell,
+        selected: usize,
+        look: [f32; 3],
+        actor: Option<crate::geometry::Aabb>,
+    ) -> bool {
+        if !self.practice || !world.solid(anchor) || crate::Axis::from_hit(anchor, cell).is_none() {
+            return false;
+        }
+        let Some(gate) = crate::gate::Gate::from_look(look) else {
+            return false;
+        };
+        let Some(slot) = self.slots.get_mut(selected) else {
+            return false;
+        };
+        let Some(s) = slot.as_mut() else {
+            return false;
+        };
+        if s.item != Item::OakFenceGate
+            || s.count == 0
+            || actor.is_some_and(|body| {
+                gate.shape()
+                    .boxes(crate::geometry::thin::Channel::Collision)
+                    .any(|b| body.overlaps(b.at(cell)))
+            })
+            || !world.put_gate(cell, gate)
+        {
+            return false;
+        }
+        s.count -= 1;
+        if s.count == 0 {
+            *slot = None;
+        }
+        self.gate_format = true;
+        true
     }
 
     pub fn place_against(
@@ -476,7 +520,12 @@ impl Survival {
             let seed = cell
                 .iter()
                 .fold(0_u64, |s, v| s.rotate_left(21) ^ u64::from(*v as u32));
-            match self.rules().roll(table, &ctx, seed) {
+            let rules = if block == Material::OakFenceGate {
+                RuleSet::embedded_gate()
+            } else {
+                self.rules()
+            };
+            match rules.roll(table, &ctx, seed) {
                 Ok(ref q) if q.is_empty() => None,
                 Ok(ref q) if q.len() == 1 && q[0].count == 1 && q[0].is_plain() => {
                     match catalog().item_from_java(&q[0].item) {
@@ -542,7 +591,9 @@ impl Survival {
 
     pub fn save(&self, world: &World, path: &Path) -> Result<(), Failure> {
         let mut next = Save {
-            version: if self.processing_format {
+            version: if self.gate_format || world.has_gates() {
+                4
+            } else if self.processing_format {
                 3
             } else if self.practice {
                 2
@@ -563,12 +614,21 @@ impl Survival {
             let version = previous.world.version;
             let previous_format = previous.version;
             Self::decode(previous, self.practice, None)?;
-            if previous_format == 3 {
+            if previous_format == 4 {
+                next.version = 4;
+            } else if next.version == 4 {
+                preserve_save_copy(path, &bytes, "pre-gates-v4")?;
+            } else if previous_format == 3 {
                 next.version = 3;
             } else if next.version == 3 {
                 preserve_save_copy(path, &bytes, "pre-furnace-v3")?;
             }
-            preserve_before_v3(path, &bytes, version, &mut next.world)?;
+            // The checked outer v4 migration owns the gate rollback copy.
+            // Do not save an already v4 inventory under a rollback filename
+            // when the first placed gate later upgrades only the inner world.
+            if next.world.version < 4 {
+                preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
+            }
         }
         write_save(path, &next)
     }
@@ -605,17 +665,20 @@ impl Survival {
         rules: Option<Arc<RuleSet>>,
     ) -> Result<(World, Self), Failure> {
         let valid_version = if practice {
-            matches!(d.version, 2 | 3)
+            matches!(d.version, 2..=4)
         } else {
             d.version == 1
         };
-        let processing = d.version == 3 && practice;
+        let processing = d.version >= 3 && practice;
+        let gate_format = d.version == 4 && practice;
         if !valid_version
+            || (!gate_format && d.world.version == 4)
             || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
             || d.slots.iter().flatten().any(|s| {
                 let i = catalog().item(s.item);
                 (!practice && matches!(s.item, Item::StonePickaxe | Item::Coal | Item::RawIron))
                     || !processing && Self::processing_item(s.item)
+                    || !gate_format && s.item == Item::OakFenceGate
                     || s.count == 0
                     || s.count > i.stack_limit
                     || (i.durability == 0 && s.wear != 0
@@ -626,6 +689,7 @@ impl Survival {
                 !allowed(d.cell)
                     || d.age > PICKUP_DELAY
                     || !processing && Self::processing_item(d.item)
+                    || !gate_format && d.item == Item::OakFenceGate
                     || (!practice
                         && matches!(d.item, Item::Coal | Item::RawIron | Item::StonePickaxe))
             })
@@ -665,6 +729,7 @@ impl Survival {
                 rules,
                 furnaces,
                 processing_format: processing,
+                gate_format,
             },
         ))
     }
@@ -1145,5 +1210,193 @@ mod practice_tests {
         assert!(!w.solid([1, 0, 1]));
         assert_eq!(loaded.slots, p.slots);
         assert_eq!(loaded.drops, p.drops);
+    }
+}
+
+#[cfg(test)]
+mod gate_progression_tests {
+    use super::*;
+    use crate::{gate::Gate, geometry::Aabb};
+
+    const G: Option<Item> = Some(Item::OakFenceGate);
+    const S: Option<Item> = Some(Item::Stick);
+    const P: Option<Item> = Some(Item::Planks);
+    const RECIPE: [[Option<Item>; 3]; 3] = [[S, P, S], [S, P, S], [None; 3]];
+
+    fn starter() -> Survival {
+        let mut s = Survival::new();
+        s.practice = true;
+        s.slots[0] = Some(Stack {
+            item: Item::Stick,
+            count: 4,
+            wear: 0,
+        });
+        s.slots[1] = Some(Stack {
+            item: Item::Planks,
+            count: 2,
+            wear: 0,
+        });
+        s
+    }
+
+    #[test]
+    fn exact_gate_recipe_is_atomic_and_uses_verified_block_drop() {
+        let mut s = starter();
+        let initial = s.slots;
+        let mut bad = RECIPE;
+        bad[1].swap(1, 2);
+        assert!(
+            s.craft_reserved_shape(bad, Station::Workbench, Item::OakFenceGate)
+                .is_err()
+        );
+        assert_eq!(s.slots, initial);
+        assert!(
+            s.craft_reserved_shape(RECIPE, Station::Hands, Item::OakFenceGate)
+                .is_err()
+        );
+        assert_eq!(s.slots, initial);
+        s.craft_reserved_shape(RECIPE, Station::Workbench, Item::OakFenceGate)
+            .unwrap();
+        assert_eq!(
+            (
+                s.count(Item::Stick),
+                s.count(Item::Planks),
+                s.count(Item::OakFenceGate)
+            ),
+            (0, 0, 1)
+        );
+        let index = s
+            .slots
+            .iter()
+            .position(|v| v.map(|it| it.item) == G)
+            .unwrap();
+        let mut w = World::starter();
+        let c = [0, 1, 1];
+        let actor = Aabb::new([0.1, 2.1, 1.42], [0.8, 2.7, 1.59]).unwrap();
+        assert!(!s.place_gate(&mut w, c, [0, 0, 1], index, [0., 0., -1.], Some(actor)));
+        assert_eq!(s.count(Item::OakFenceGate), 1);
+        assert!(s.place_gate(&mut w, c, [0, 0, 1], index, [0., 0., -1.], None));
+        assert_eq!(s.count(Item::OakFenceGate), 0);
+        assert_eq!(w.gate(c), Gate::from_look([0., 0., -1.]));
+        assert_eq!(s.mine(&mut w, Some(c), true, index, 100), Mining::Broken);
+        assert!(w.gate(c).is_none());
+        assert_eq!(s.drops.len(), 1);
+        assert_eq!(s.drops[0].item, Item::OakFenceGate);
+        assert_eq!(s.pickup([0.5, 1.5, 1.5], u16::MAX), 1);
+        assert_eq!(s.count(Item::OakFenceGate), 1);
+    }
+
+    #[test]
+    fn no_room_does_not_consume_or_bump_save_format() {
+        let mut s = starter();
+        s.slots[0].as_mut().unwrap().count = 6;
+        s.slots[1].as_mut().unwrap().count = 3;
+        for slot in &mut s.slots[2..] {
+            *slot = Some(Stack {
+                item: Item::Cobblestone,
+                count: 64,
+                wear: 0,
+            })
+        }
+        let initial = s.slots;
+        assert!(
+            s.craft_reserved_shape(RECIPE, Station::Workbench, Item::OakFenceGate)
+                .is_err()
+        );
+        assert_eq!(s.slots, initial);
+        assert!(!s.gate_format);
+    }
+
+    #[test]
+    fn previous_mine_save_is_preserved_once_when_gate_ownership_first_requires_migration() {
+        let s = starter();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mine-practice.json");
+        let w = World::starter();
+        s.save(&w, &path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let (_, mut p) = Survival::open_mode(&path, true, None).unwrap();
+        p.save(&w, &path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        p.craft_reserved_shape(RECIPE, Station::Workbench, Item::OakFenceGate)
+            .unwrap();
+        p.save(&w, &path).unwrap();
+        let decoded: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let backup = dir.path().join("mine-practice.pre-gates-v4.json");
+        assert_eq!(std::fs::read(backup).unwrap(), before);
+        assert_eq!(decoded["version"], 4);
+        let (_, loaded) = Survival::open_mode(&path, true, None).unwrap();
+        assert_eq!(loaded.count(Item::OakFenceGate), 1);
+        assert!(loaded.gate_format);
+        let mut bad = decoded;
+        bad["version"] = serde_json::json!(3);
+        let v = bad.to_string();
+        std::fs::write(&path, &v).unwrap();
+        assert!(Survival::open_mode(&path, true, None).is_err());
+        assert!(p.save(&w, &path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), v);
+    }
+}
+
+#[cfg(test)]
+mod gate_single_backup_regression {
+    use super::*;
+
+    #[test]
+    fn gate_craft_followed_by_first_placement_makes_one_genuine_815_rollback_copy() {
+        let mut world = World::starter();
+        let mut p = Survival::new();
+        p.practice = true;
+        p.slots[0] = Some(Stack {
+            item: Item::Stick,
+            count: 4,
+            wear: 0,
+        });
+        p.slots[1] = Some(Stack {
+            item: Item::Planks,
+            count: 2,
+            wear: 0,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mine-practice.json");
+        p.save(&world, &path).unwrap();
+        let expected = std::fs::read(&path).unwrap();
+        let row = [Some(Item::Stick), Some(Item::Planks), Some(Item::Stick)];
+        p.craft_reserved_shape(
+            [row, row, [None; 3]],
+            Station::Workbench,
+            Item::OakFenceGate,
+        )
+        .unwrap();
+        p.save(&world, &path).unwrap();
+        assert!(p.place_gate(&mut world, [0, 1, 0], [0, 0, 0], 0, [0., 0., -1.], None));
+        p.save(&world, &path).unwrap();
+        assert_eq!(world.use_gate([0, 1, 0], None), Some(true));
+        p.save(&world, &path).unwrap();
+        let copies = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|f| {
+                f.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("pre-gates-v4")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            copies.len(),
+            1,
+            "expected one backup that the prior version can open"
+        );
+        assert_eq!(std::fs::read(&copies[0]).unwrap(), expected);
+        assert!(
+            Survival::open_mode(&path, true, None)
+                .unwrap()
+                .0
+                .gate([0, 1, 0])
+                .unwrap()
+                .open
+        );
     }
 }

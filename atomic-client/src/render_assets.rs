@@ -65,7 +65,7 @@ pub fn face_key(material: Material, normal: Cell, axis: Axis) -> Key {
                 OakLog
             }
         }
-        Material::Planks => OakPlanks,
+        Material::Planks | Material::OakFenceGate => OakPlanks,
         Material::Cobblestone | Material::Furnace => Cobblestone,
         Material::CraftingTable => match normal[1] {
             1 => WorkbenchTop,

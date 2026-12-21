@@ -16,12 +16,14 @@ pub enum Material {
     #[serde(rename = "iron_ore")]
     IronOre,
     Furnace,
+    #[serde(rename = "oak_fence_gate")]
+    OakFenceGate,
 }
 
 impl Material {
     pub const ALL: [Self; 4] = [Self::Grass, Self::Dirt, Self::Stone, Self::Wood];
 
-    pub(crate) const CATALOG: [Self; 10] = [
+    pub(crate) const CATALOG: [Self; 11] = [
         Self::Grass,
         Self::Dirt,
         Self::Stone,
@@ -32,6 +34,7 @@ impl Material {
         Self::CoalOre,
         Self::IronOre,
         Self::Furnace,
+        Self::OakFenceGate,
     ];
 
     pub(crate) fn catalog_id(self) -> &'static str {
@@ -46,6 +49,7 @@ impl Material {
             Self::CoalOre => "atomic:coal_ore",
             Self::IronOre => "atomic:iron_ore",
             Self::Furnace => "atomic:furnace",
+            Self::OakFenceGate => "atomic:oak_fence_gate",
         }
     }
 
@@ -61,6 +65,7 @@ impl Material {
             Self::CoalOre => "Coal ore",
             Self::IronOre => "Iron ore",
             Self::Furnace => "Furnace",
+            Self::OakFenceGate => "Oak fence gate",
         }
     }
 
@@ -95,7 +100,9 @@ impl Material {
                 _,
             ) => Tile::Stone,
             (Self::Wood | Self::CraftingTable, 0) => Tile::Bark,
-            (Self::Wood | Self::CraftingTable | Self::Planks, _) => Tile::WoodEnd,
+            (Self::Wood | Self::CraftingTable | Self::Planks | Self::OakFenceGate, _) => {
+                Tile::WoodEnd
+            }
         }
     }
 }

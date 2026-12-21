@@ -832,6 +832,14 @@ impl RuleSet {
                 .expect("checked embedded rules")
         })
     }
+    pub(crate) fn embedded_gate() -> &'static Self {
+        static RULES: OnceLock<RuleSet> = OnceLock::new();
+        RULES.get_or_init(|| {
+            Self::parse(include_bytes!("../../assets/gate-practice-26.3.json"))
+                .expect("checked gated Atomic practice rules")
+        })
+    }
+
     pub(crate) fn embedded_processing() -> &'static Self {
         static RULES: OnceLock<RuleSet> = OnceLock::new();
         RULES.get_or_init(|| {

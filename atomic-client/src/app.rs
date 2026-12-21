@@ -30,7 +30,7 @@ fn visible_face_spans(
 ) -> [Option<[f32; 2]>; 2] {
     let own @ [low, high] = vertical_span(world, cell);
     let next = std::array::from_fn(|i| cell[i] + normal[i]);
-    if !world.solid(next) {
+    if !world.solid(next) || world.gate(next).is_some() {
         return [Some(own), None];
     }
     let [a, b] = vertical_span(world, next);
@@ -42,6 +42,40 @@ fn visible_face_spans(
             (b.max(low) < high).then_some([b.max(low), high]),
         ],
         _ => [Some(own), None],
+    }
+}
+
+pub(crate) fn draw_gates(world: &World, textures: &GpuArt) {
+    let (_, tile, _) = textures.face(crate::Material::OakFenceGate, [0, 0, 1], crate::Axis::Y);
+    for (cell, state) in world.gates() {
+        for b in state.model() {
+            let [lo, hi] = b
+                .at(cell)
+                .endpoints()
+                .map(|p| Vec3::from_array(p.map(|x| x as f32)));
+            draw_cube((lo + hi) * 0.5, hi - lo, Some(tile), WHITE);
+        }
+    }
+}
+
+pub(crate) fn draw_target_outline(world: &World, cell: crate::Cell) {
+    if let Some(gate) = world.gate(cell) {
+        for b in gate
+            .shape()
+            .boxes(crate::geometry::thin::Channel::Selection)
+        {
+            let [lo, hi] = b
+                .at(cell)
+                .endpoints()
+                .map(|p| Vec3::from_array(p.map(|x| x as f32)));
+            draw_cube_wires((lo + hi) * 0.5, (hi - lo) + Vec3::splat(0.005), BLACK);
+        }
+    } else {
+        draw_cube_wires(
+            Vec3::from_array(cell.map(|x| x as f32 + 0.5)),
+            Vec3::splat(1.005),
+            BLACK,
+        );
     }
 }
 
@@ -87,6 +121,9 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
     ];
     for [x, y, z] in world.cells() {
         let kind = world.material([x, y, z]).expect("mesh cell is occupied");
+        if kind == crate::Material::OakFenceGate {
+            continue;
+        }
         let axis = world.wood_axis([x, y, z]).unwrap_or_default();
         let along = axis.component();
         for (dir, corners, light) in faces {
@@ -306,14 +343,9 @@ pub async fn play_with_art(
         for m in &geometry {
             draw_mesh(m);
         }
-        if let Some(([x, y, z], _)) = target
-            && world.solid([x, y, z])
-        {
-            draw_cube_wires(
-                vec3(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5),
-                Vec3::splat(1.005),
-                BLACK,
-            );
+        draw_gates(&world, &textures);
+        if let Some((cell, _)) = target {
+            draw_target_outline(&world, cell);
         }
         set_default_camera();
         let (x, y) = (screen_width() / 2., screen_height() / 2.);
