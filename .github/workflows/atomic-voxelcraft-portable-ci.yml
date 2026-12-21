@@ -29,7 +29,7 @@ jobs:
           cargo +1.100.0 build --release --locked
           if ($LASTEXITCODE) { throw 'Atomic build failed' }
           Get-FileHash target/release/Atomic.exe -Algorithm SHA256
-      - name: Drive actual Atomic Download and Play on a clean Windows profile
+      - name: Verify stock launch diagnostics, direct comparison and portable actions
         shell: powershell
         run: |
           # Windows CI Hyper-V's desktop lacks the launcher's required WGL.
@@ -50,12 +50,12 @@ jobs:
           Copy-Item -LiteralPath $candidate -Destination $copy
           $expected = (Get-FileHash -LiteralPath $candidate).Hash
           if ((Get-FileHash -LiteralPath $copy).Hash -ne $expected) { throw 'Smoke binary differs from candidate' }
-          & .\ci\test-portable-gui.ps1 -AtomicExe $copy
+          & .\ci\test-crash-gui.ps1 -AtomicExe $copy
           if ((Get-FileHash -LiteralPath $copy).Hash -ne $expected) { throw 'Smoke binary was modified' }
       - name: Retain verified launcher-only Windows CI artifact (not a release)
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Atomic-0.9.1-Preview-Windows-x64
+          name: Atomic-0.9.2-Preview-Windows-x64
           path: official-voxelcraft-launcher/target/release/Atomic.exe
           if-no-files-found: error
           retention-days: 7
@@ -63,7 +63,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Atomic-portable-Windows-test-evidence
+          name: Atomic-launch-diagnostics-Windows-evidence
           path: |
             ${{ runner.temp }}/atomic-gui-diagnostics/*.png
             ${{ runner.temp }}/atomic-gui-diagnostics/*.txt

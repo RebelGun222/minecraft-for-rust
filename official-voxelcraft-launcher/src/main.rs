@@ -87,12 +87,10 @@ async fn run(){
     loop{
         updates.poll();
         if let Some(p)=game.as_mut() {
-            match p.child.try_wait(){
-                Ok(Some(exit))=>{game=None; status=if exit.success(){
-                    "Игра закрыта. Можно снова нажать «Играть».".into()
-                }else{format!("Игра завершилась с ошибкой: {exit}")};},
-                Ok(None)=>{},
-                Err(e)=>status=format!("Не удалось получить состояние игры: {e}"),
+            match p.poll() {
+                Ok(Some(message)) => { game = None; status = message; },
+                Ok(None) => (),
+                Err(e) => status = format!("Не удалось получить состояние игры: {e}"),
             }
         }
         let mut finish = None;
@@ -211,6 +209,14 @@ async fn run(){
                         },
                         Ok(None)=>"Выбор установки отменён.".into(),
                         Err(e)=>format!("{e:#}"),
+                    };
+                }
+            }
+            if button(&f,"Журнал запуска",Rect::new(787.,408.,244.,42.),false,profile.is_ok()) {
+                if let Ok(p)=&profile {
+                    status = match p.open_launch_report() {
+                        Ok(_) => "Открывается локальный atomic-last-launch.log.".into(),
+                        Err(e) => format!("{e:#}"),
                     };
                 }
             }

@@ -4,15 +4,15 @@
 use anyhow::{Context,Result,ensure};
 #[cfg(not(windows))]
 use anyhow::bail;
+mod diagnostics;
 mod portable;
 pub use portable::{DownloadProgress, PortableReady, download_portable};
 use sha2::{Digest,Sha256};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self,Read,Write};
 use std::path::{Component,Path,PathBuf};
-use std::process::{Child,Command};
-#[cfg(windows)]
-use std::process::Stdio;
+use std::process::{Child,Command,ExitStatus,Stdio};
+use std::time::{Duration,Instant};
 
 const MARKER:&str="Atomic/Official-VoxelCraft/profile-v1\nupstream=VoxelCraft/1.11.0 (windows x64)\n";
 const COMPONENT:&str="VoxelCraft-1.11.0";
@@ -22,7 +22,35 @@ const MAX_GAME:u64=64*1024*1024;
 const GAME_HASH:&str="97301a5d7f4ca98a185ddc2771cbe59d4887f5df7e23c9897b49a9e98b72bf2c";
 #[derive(Clone,Debug)]
 pub struct Profile { pub root:PathBuf, pub data:PathBuf, standard_game:PathBuf }
-pub struct Playing { pub child:Child, _lease: File }
+pub struct Playing {
+    child: Child,
+    capture: diagnostics::Capture,
+    data: PathBuf,
+    managed: bool,
+    started: Instant,
+    exited: Option<(ExitStatus, Instant)>,
+    _lease: File,
+}
+impl Playing {
+    pub fn poll(&mut self) -> Result<Option<String>> {
+        if self.exited.is_none() {
+            if let Some(status) = self.child.try_wait()? {
+                self.exited = Some((status, Instant::now()));
+            }
+        }
+        let Some((status, when)) = self.exited else { return Ok(None); };
+        // Do not block the UI or wait indefinitely if another process kept
+        // a child-pipe handle open. The read threads still drain both pipes.
+        if !self.capture.ready() && when.elapsed() < Duration::from_millis(750) {
+            return Ok(None);
+        }
+        let (report, mut message) = self.capture.render(status, when.duration_since(self.started), self.managed);
+        if diagnostics::persist(&self.data, &report).is_err() {
+            message.push_str(" Журнал записать не удалось.");
+        }
+        Ok(Some(message))
+    }
+}
 
 fn links(m:&Metadata)->bool {
     if m.file_type().is_symlink(){return true}
@@ -126,20 +154,50 @@ impl Profile {
         let lease=self.lock()?;
         let exe=self.game_path();
         let managed = self.runtime().join(GAME_NAME);
-        let mut command = if exe == managed {
+        let (mut command, managed) = if exe == managed {
             portable::verified_runtime(&self.runtime()).context("Файлы игры неполны или изменились. Нажми «Проверить файлы».")?;
-            game_command(&exe, &self.data, true)?
+            (game_command(&exe, &self.data, true)?, true)
         } else {
             // An explicit legacy path remains useful. If it is broken but we
             // have our own checked copy, open the same stock game from there.
-            game_command(&exe, &self.data, false).or_else(|earlier| {
+            game_command(&exe, &self.data, false).map(|cmd| (cmd,false)).or_else(|earlier| {
                 if !self.has_runtime() { return Err(earlier); }
                 portable::verified_runtime(&self.runtime()).context("Файлы игры неполны или изменились. Нажми «Проверить файлы».")?;
-                game_command(&managed, &self.data, true)
+                Ok((game_command(&managed, &self.data, true)?, true))
             })?
         };
-        let child=command.spawn().context("Windows не запустила официальный VoxelCraft.")?;
-        Ok(Playing{child,_lease:lease})
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(windows)] {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let started = Instant::now();
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                let report = diagnostics::spawn_error(&error, managed);
+                let note = if diagnostics::persist(&self.data,&report).is_ok() { "Открой «Журнал запуска»." }
+                    else { "Журнал запуска записать не удалось." };
+                return Err(error).with_context(|| format!("Windows не запустила официальный VoxelCraft. {note}"));
+            }
+        };
+        let capture = diagnostics::Capture::attach(&mut child);
+        Ok(Playing { child, capture, data: self.data.clone(), managed, started, exited: None, _lease: lease })
+    }
+    pub fn open_launch_report(&self) -> Result<Child> {
+        let path = diagnostics::path_for_open(&self.data)?;
+        #[cfg(windows)] {
+            let windows = PathBuf::from(std::env::var_os("SystemRoot").context("Не найдена папка Windows.")?);
+            check_absolute(&windows)?;
+            let system_notepad = windows.join("System32").join("notepad.exe");
+            let editor = if system_notepad.is_file() { system_notepad } else { windows.join("notepad.exe") };
+            return Command::new(editor).arg(path).spawn()
+                .context("Не удалось открыть журнал в Блокноте. Он находится в папке игры.");
+        }
+        #[cfg(not(windows))] {
+            let _ = path;
+            bail!("Открытие журнала поддерживается в Windows.")
+        }
     }
     pub fn open_folder(&self)->Result<Child> {
         ancestry(&self.data)?;

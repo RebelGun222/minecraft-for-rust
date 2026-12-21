@@ -41,5 +41,22 @@ saved custom paths and the older stable launcher are not migrated or replaced.
   The extractor and installer container are temporary and not part of the
   launcher artifact.
 
+## Diagnose a game that closes at launch
+
+Click «Журнал запуска» after the game exits. This opens a local diagnostic
+summary saved as atomic-last-launch.log in the game data folder. It contains
+the child exit code and recognized startup facts from separate stdout and
+stderr, not command lines, environment, paths, or arbitrary game text.
+Nothing is uploaded. The game also writes its own more detailed voxelcraft.log.
+For an unclassified crash, open «Открыть папку игры», review voxelcraft.log,
+and share only the GPU line and the first error plus the next ten lines.
+Remove your local profile path or player names before sharing. Atomic never
+writes or deletes either upstream log; VoxelCraft rotates its own previous log.
+
+The stock Windows VoxelCraft 1.11.0 executable only includes the DX12 backend;
+this Atomic preview does not attempt unsupported renderer overrides or patch
+the game. The generic Windows exit code alone is not a diagnosis. FXC X3500
+is shown only if that specific compiler error was seen in this launch.
+
 No game binary, Setup container, extractor binary, textures, game data
 or user worlds are included in Atomic.exe or our source tree.
