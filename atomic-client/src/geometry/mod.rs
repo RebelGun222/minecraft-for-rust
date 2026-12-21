@@ -2,6 +2,7 @@
 //! a nonempty model or occupied cell is not in itself a physical barrier.
 use serde::{Deserialize, Serialize};
 pub mod stairs;
+pub mod micro;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
