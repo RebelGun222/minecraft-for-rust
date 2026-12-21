@@ -35,6 +35,7 @@ pub(super) async fn enter(mode: Mode, back: bool, local: Option<Arc<RuleSet>>) {
                 local,
                 ClientView::default(),
                 art,
+                None,
             )
             .await
         }
@@ -49,6 +50,7 @@ async fn enter_at(
     local: Option<Arc<RuleSet>>,
     view: ClientView,
     art: ArtInput,
+    ui_font: Option<&Font>,
 ) {
     let ready = (|| {
         paths.prepare()?;
@@ -60,7 +62,10 @@ async fn enter_at(
         Ok((paths, _lock, texture)) => {
             eprintln!("Atomic client world: {mode:?}");
             match mode {
-                Mode::Creative => app::play_with_art(paths.world, texture, back, view, art).await,
+                Mode::Creative => {
+                    app::play_with_art_and_font(paths.world, texture, back, view, art, ui_font)
+                        .await
+                }
                 Mode::Survival => {
                     survival_app::play_with_art(paths.world, texture, back, false, local, view, art)
                         .await
@@ -623,7 +628,7 @@ pub(super) async fn run() {
                 Mode::MinePractice => local.clone(),
                 _ => None,
             };
-            enter_at(p, mode, true, rules, view, art).await;
+            enter_at(p, mode, true, rules, view, art, Some(&fonts.ui)).await;
             set_cursor_grab(false);
             show_mouse(true);
             eprintln!("Atomic client menu: returned");

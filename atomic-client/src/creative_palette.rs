@@ -298,12 +298,32 @@ impl Palette {
         self.slots[slot] = Some(Selection::Shared(cube));
         Event::Chosen(slot)
     }
-    pub(crate) fn draw(&self, layout: &Layout, hover: Vec2, textures: &GpuArt, russian: bool) {
+    pub(crate) fn draw(
+        &self,
+        layout: &Layout,
+        hover: Vec2,
+        textures: &GpuArt,
+        russian: bool,
+        font: Option<&Font>,
+    ) {
         if !self.open || layout.scale <= 0. {
             return;
         }
         let r = layout.panel;
         let s = layout.scale;
+        let draw_label = |text: &str, x: f32, y: f32, size: f32, color: Color| {
+            draw_text_ex(
+                text,
+                x,
+                y,
+                TextParams {
+                    font,
+                    font_size: size.round().max(1.) as u16,
+                    color,
+                    ..Default::default()
+                },
+            );
+        };
         let focused = layout
             .at(hover)
             .filter(|&i| i < self.rows.len())
@@ -332,7 +352,7 @@ impl Palette {
             2. * s,
             Color::from_rgba(116, 105, 144, 255),
         );
-        draw_text(
+        draw_label(
             if russian {
                 "Инвентарь творчества"
             } else {
@@ -343,7 +363,7 @@ impl Palette {
             23. * s,
             WHITE,
         );
-        draw_text(
+        draw_label(
             if russian {
                 "Бетон и керамика · 33 блока"
             } else {
@@ -387,7 +407,7 @@ impl Palette {
                 _ if russian => "Временная текстура",
                 _ => "Placeholder texture",
             };
-            draw_text(
+            draw_label(
                 &format!("{label} · {provenance}"),
                 r.x + 36. * s,
                 r.y + 390. * s,
@@ -395,7 +415,7 @@ impl Palette {
                 WHITE,
             );
         }
-        draw_text(
+        draw_label(
             if russian {
                 "Щелчок: в панель   E / Esc: закрыть"
             } else {

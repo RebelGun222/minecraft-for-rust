@@ -87,6 +87,7 @@ impl BarLayout {
         selected: usize,
         cursor: Option<Vec2>,
         tooltip: Option<&str>,
+        tooltip_font: Option<&Font>,
         tooltip_alpha: f32,
         mut draw_slot: impl FnMut(usize, Vec2, f32),
     ) {
@@ -157,24 +158,23 @@ impl BarLayout {
             draw_slot(i, slot.center(), 14. * s);
         }
         if let Some(label) = tooltip.filter(|_| tooltip_alpha > 0. && s >= 1.) {
-            let font = (8. * s) as u16;
-            let info = measure_text(label, None, font, 1.);
+            let size = (8. * s) as u16;
+            let info = measure_text(label, tooltip_font, size, 1.);
             let x = (b.center().x - info.width / 2.).floor();
             let y = b.y - 5. * s;
-            draw_text(
-                label,
-                x + s,
-                y + s,
-                font as f32,
-                Color::new(0., 0., 0., tooltip_alpha),
-            );
-            draw_text(
-                label,
-                x,
-                y,
-                font as f32,
-                Color::new(1., 1., 1., tooltip_alpha),
-            );
+            for (shift, ink) in [(s, 0.), (0., 1.)] {
+                draw_text_ex(
+                    label,
+                    x + shift,
+                    y + shift,
+                    TextParams {
+                        font: tooltip_font,
+                        font_size: size,
+                        color: Color::new(ink, ink, ink, tooltip_alpha),
+                        ..Default::default()
+                    },
+                );
+            }
         }
     }
 }

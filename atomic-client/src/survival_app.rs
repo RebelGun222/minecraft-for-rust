@@ -1298,6 +1298,7 @@ pub async fn play_with_art(
             selected,
             (!captured && menu.is_none()).then_some(pointer),
             label,
+            None,
             alpha,
             |i, p, size| {
                 if let Some(stack) = state.slots[i] {

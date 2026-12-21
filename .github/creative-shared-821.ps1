@@ -20,7 +20,7 @@ function Test-CreativeShared821 {
     param(
         [Parameter(Mandatory)]$Launcher,
         [scriptblock]$ChooseAndClose={param($h) Select-CreativeFirstCube821 $h},
-        [string]$PaletteOpenMarker='Atomic creative: palette open',
+        [string]$PaletteOpenMarker='Atomic creative: palette open (ru / bundled UI font)',
         [string]$PoseMarker='Atomic creative: saved feet ',
         [string]$RejectMarker='Atomic creative: world rejected: ',
         [string]$CubeKey='atomic:black_concrete',
@@ -65,7 +65,7 @@ function Test-CreativeShared821 {
         $opened=Get-MarkerCount $PaletteOpenMarker
         Send-Key $w 69 0x12 # E opens palette while captured
         Wait-UpdateLog "$root/start.log" $PaletteOpenMarker ($opened+1)
-        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-821-creative-palette'}
+        if (!$Quick) {Save-ClientScreenshot $w 'Atomic-821-creative-palette' -RequireCreativeText}
         Slab-Click $w -Right # inside modal; must not place legacy slot 1 behind it
         & $ChooseAndClose $w
         $picked=Save-And-Read $w $world

@@ -281,6 +281,20 @@ pub async fn play_with_art(
     view: crate::ClientView,
     art: ArtInput,
 ) {
+    play_with_art_and_font(path, texture, return_to_client, view, art, None).await;
+}
+
+pub async fn play_with_art_and_font(
+    path: PathBuf,
+    texture: Option<PathBuf>,
+    return_to_client: bool,
+    view: crate::ClientView,
+    art: ArtInput,
+    ui_font: Option<&Font>,
+) {
+    // Legacy standalone callers without the installed UI face use the
+    // English fallback instead of drawing unsupported glyphs as boxes.
+    let russian = view.russian && ui_font.is_some();
     let mut world = match World::open_creative(&path) {
         Ok(world) => world,
         Err(e) => {
@@ -332,7 +346,12 @@ pub async fn play_with_art(
             PaletteEvent::Opened => {
                 set_cursor_grab(false);
                 show_mouse(true);
-                eprintln!("Atomic creative: palette open");
+                let label = if russian {
+                    "ru / bundled UI font"
+                } else {
+                    "en"
+                };
+                eprintln!("Atomic creative: palette open ({label})");
             }
             PaletteEvent::Closed => {
                 set_cursor_grab(captured);
@@ -481,11 +500,12 @@ pub async fn play_with_art(
         let alpha = last_selection.map_or(0., |time| {
             ((1.65 - (get_time() - time)) / 0.25).clamp(0., 1.) as f32
         });
-        let tooltip = palette.slots[selected].map(|s| s.label(view.russian));
+        let tooltip = palette.slots[selected].map(|s| s.label(russian));
         hotbar.draw_contents(
             selected,
             (!captured && !palette.is_open()).then_some(pointer),
             tooltip.as_deref(),
+            ui_font,
             alpha,
             |i, p, size| match palette.slots[i] {
                 Some(Selection::Legacy(kind)) => {
@@ -497,7 +517,7 @@ pub async fn play_with_art(
                 None => {}
             },
         );
-        palette.draw(&layout, pointer, &textures, view.russian);
+        palette.draw(&layout, pointer, &textures, russian, ui_font);
         next_frame().await;
     }
 }

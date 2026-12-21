@@ -176,13 +176,13 @@ function Close-Game([IntPtr]$Window,$Game,[switch]$QuitButton,[int]$Scale=100) {
     # The event precedes the next presentation of the enabled launcher button.
     Start-Sleep -Milliseconds 350
 }
-function Save-ClientScreenshot([IntPtr]$Window,[string]$Name,[switch]$RequireSyntheticOre,[switch]$RequireSyntheticCube) {
+function Save-ClientScreenshot([IntPtr]$Window,[string]$Name,[switch]$RequireSyntheticOre,[switch]$RequireSyntheticCube,[switch]$RequireCreativeText) {
     $bmp=$null; $gfx=$null
     try {
         Add-Type -AssemblyName System.Drawing
         $r=[AtomicInput+Rect]::new()
         if (![AtomicInput]::GetClientRect($Window,[ref]$r) -or $r.Right -lt 100 -or $r.Bottom -lt 100) {
-            if ($RequireSyntheticOre -or $RequireSyntheticCube) {throw 'Could not read the render witness window dimensions'}
+            if ($RequireSyntheticOre -or $RequireSyntheticCube -or $RequireCreativeText) {throw 'Could not read the render witness window dimensions'}
             return
         }
         $bmp=[Drawing.Bitmap]::new($r.Right,$r.Bottom)
@@ -199,7 +199,7 @@ function Save-ClientScreenshot([IntPtr]$Window,[string]$Name,[switch]$RequireSyn
             }
         }
         if (!$painted -or ($palette.Count -lt 14 -and !$RequireSyntheticCube)) {
-            if ($RequireSyntheticOre -or $RequireSyntheticCube) {throw 'Could not read a real frame for synthetic texture'}
+            if ($RequireSyntheticOre -or $RequireSyntheticCube -or $RequireCreativeText) {throw 'Could not read an authentic client frame'}
             Write-Host "Windows captured no useful pixels for $Name; GUI action tests still run."
             return
         }
@@ -229,12 +229,51 @@ function Save-ClientScreenshot([IntPtr]$Window,[string]$Name,[switch]$RequireSyn
             if ($count -lt 15) {throw "Shared cube pixels were not visible in the real world frame: $count witnesses"}
             Write-Host "Synthetic shared cube visible: $count cyan world samples."
         }
+        if ($RequireCreativeText) {
+            # Native Russian heading witness. The rejected candidate's missing
+            # glyphs had 10 identical-height ink columns/groups; the known
+            # Cyrillic face has real ascenders and short glyphs. The paired
+            # predicate proves this visible heading is not a row of tofu.
+            if ($bmp.Width -ne 1000 -or $bmp.Height -ne 680) {throw 'Unexpected Russian heading witness dimensions'}
+            $s=[Math]::Min(2.0,[Math]::Min($bmp.Width/416.0,$bmp.Height/464.0))
+            $x=($bmp.Width-384.0*$s)/2.0
+            $y=($bmp.Height-432.0*$s)/2.0
+            $left=[int][Math]::Floor($x+34.0*$s)
+            $right=[int][Math]::Floor($x+354.0*$s)
+            $top=[int][Math]::Floor($y+6.0*$s)
+            $bottom=[int][Math]::Floor($y+34.0*$s)
+            $inkGroups=[System.Collections.Generic.List[int]]::new()
+            $first=$bottom; $last=-1
+            for ($ix=$left;$ix -le $right;$ix++) {
+                $has=$false
+                if ($ix -lt $right) {
+                    for ($iy=$top;$iy -lt $bottom;$iy++) {
+                        $c=$bmp.GetPixel($ix,$iy)
+                        if ($c.R -gt 170 -and $c.G -gt 170 -and $c.B -gt 170) {
+                            $has=$true
+                            $first=[Math]::Min($first,$iy)
+                            $last=[Math]::Max($last,$iy)
+                        }
+                    }
+                }
+                if (!$has -and $last -ge $first) {
+                    $inkGroups.Add($last-$first+1)
+                    $first=$bottom; $last=-1
+                }
+            }
+            $range=($inkGroups | Measure-Object -Minimum -Maximum)
+            $spread=$range.Maximum-$range.Minimum
+            if ($inkGroups.Count -lt 12 -or $spread -lt 4) {
+                throw "Unreadable Creative heading (missing glyphs): $($inkGroups.Count) distinct ink groups, height spread $spread px"
+            }
+            Write-Host "Russian Creative heading rendered with varied glyphs: $($inkGroups.Count) ink groups, height spread $spread px."
+        }
         $target=Join-Path $env:RUNNER_TEMP 'Atomic-821-menu-shots'
         New-Item -ItemType Directory -Force $target|Out-Null
         $bmp.Save((Join-Path $target "$Name.png"),[Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Captured Windows client $Name"
     } catch {
-        if ($RequireSyntheticOre -or $RequireSyntheticCube) {throw}
+        if ($RequireSyntheticOre -or $RequireSyntheticCube -or $RequireCreativeText) {throw}
         Write-Host "Optional native screenshot unavailable for ${Name}: $($_.Exception.Message)"
     }
     finally {if ($gfx) {$gfx.Dispose()}; if ($bmp) {$bmp.Dispose()}}
@@ -1568,7 +1607,7 @@ function Test-NormalStoneSave($Launcher,[switch]$Quick) {
         }
         Close-Game $w $game
         $game=$null
-        Write-Host 'Native 821: opened affected 820 save unchanged, crafted another stone pickaxe in ordinary 3x3, saved via pause, both IDs and wear 37/0 round-tripped across Play, exact geometry intact.'
+        Write-Host 'Native 821: opened the historical 819 stone-pickaxe fixture unchanged, crafted another stone pickaxe in ordinary 3x3, saved via pause, both IDs and wear 37/0 round-tripped across Play, exact geometry intact.'
     } finally {
         if ($game -and !$game.HasExited) {Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue}
         if ($null -ne $original) {[IO.File]::WriteAllBytes($path,[byte[]]$original)}
