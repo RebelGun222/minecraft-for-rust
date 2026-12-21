@@ -7,6 +7,8 @@ use std::{
 };
 mod grid;
 pub use grid::{GridStack, GridTransaction};
+mod loot_crate;
+pub use loot_crate::LootCrate;
 mod roll;
 mod strict;
 #[cfg(test)]
@@ -149,6 +151,7 @@ pub enum ContextKind {
     Block,
     Entity,
     Fishing,
+    Container,
 }
 
 #[derive(Clone, Debug, Default)]

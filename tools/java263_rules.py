@@ -259,13 +259,13 @@ def entry(d,preds):
 
 
 def loot(d,preds):
-    t=ty(d); need(t in ('block','entity','fishing'),'loot context '+t)
+    t=ty(d); need(t in ('block','entity','fishing','chest'),'loot context '+t)
     check(d,'type pools modifier random_sequence','loot table'); pools=[]
     for p in d.get('pools',[]):
         check(p,'rolls bonus_rolls entries condition modifier','loot pool')
         pools.append(dict(rolls=provider(p['rolls']),bonus_rolls=provider(p.get('bonus_rolls',0)),
             conditions=conditions(p,preds),functions=modifiers(p,preds),entries=[entry(e,preds) for e in p['entries']]))
-    return {'context':t,'pools':pools,'functions':modifiers(d,preds),'random_sequence':d.get('random_sequence')}
+    return {'context':'container' if t=='chest' else t,'pools':pools,'functions':modifiers(d,preds),'random_sequence':d.get('random_sequence')}
 
 
 def verify_options(r,items,tags):

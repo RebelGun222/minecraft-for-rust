@@ -3,7 +3,8 @@
 
 use super::{Check, Product, RuleSet, require};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GridStack {
     pub item: String,
     pub count: u16,
@@ -19,7 +20,11 @@ pub struct GridTransaction {
 }
 
 impl RuleSet {
-    fn checked_grid_limit(&self, id: &str, limit: &impl Fn(&str) -> Option<u16>) -> Check<u16> {
+    pub(super) fn checked_grid_limit(
+        &self,
+        id: &str,
+        limit: &impl Fn(&str) -> Option<u16>,
+    ) -> Check<u16> {
         require(self.items.iter().any(|key| key == id), || {
             format!("unknown grid item {id}")
         })?;

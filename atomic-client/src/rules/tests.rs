@@ -276,3 +276,80 @@ fn embedded_furnace_and_iron_shapes_match_the_exact_263_offline_reference() {
         );
     }
 }
+
+#[test]
+fn containers_use_own_context_and_seeded_weighted_nested_choices() {
+    let pick = serde_json::json!({"rolls":{"op":"constant","value":1},
+    "bonus_rolls":{"op":"constant","value":0},"conditions":[],"functions":[],"entries":[
+    {"kind":"table","table":"minecraft:barrels/part","weight":4,"quality":0,"conditions":[],"functions":[]},
+    {"kind":"empty","weight":1,"quality":0,"conditions":[],"functions":[]}
+    ]});
+    let part = serde_json::json!({"rolls":{"op":"constant","value":1},
+    "bonus_rolls":{"op":"constant","value":0},"conditions":[],"functions":[],"entries":[
+    {"kind":"item","item":"minecraft:coal","weight":1,"quality":0,"conditions":[],
+     "functions":[{"op":"set_count","count":{"op":"constant","value":2},"add":false,"conditions":[]}]}
+    ]});
+    let mut doc = serde_json::json!({"schema":1,"target":"26.3","provenance":"Atomic synthetic container",
+        "items":["minecraft:coal"],"item_tags":{},"enchantment_tags":{},"recipes":{},
+        "loot":{"minecraft:chests/test":{"context":"container","pools":[pick],"functions":[],"random_sequence":null},
+                "minecraft:barrels/part":{"context":"container","pools":[part],"functions":[],"random_sequence":null}}
+    });
+    let r = RuleSet::parse(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let container = LootContext::empty(ContextKind::Container);
+    let id = "minecraft:chests/test";
+    assert!(
+        r.roll(id, &LootContext::empty(ContextKind::Fishing), 1)
+            .is_err()
+    );
+    assert!(
+        r.roll(id, &LootContext::block("minecraft:coal"), 1)
+            .is_err()
+    );
+    let seq = || {
+        (0..4096)
+            .map(|seed| r.roll(id, &container, seed).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let runs = seq();
+    assert_eq!(runs, seq());
+    let found = runs.iter().filter(|drops| !drops.is_empty()).count();
+    assert!((3080..3460).contains(&found), "{found}");
+    assert!(
+        runs.iter()
+            .flatten()
+            .all(|p| p.item == "minecraft:coal" && p.count == 2)
+    );
+    doc["loot"]["minecraft:barrels/part"]["context"] = serde_json::json!("block");
+    assert!(RuleSet::parse(&serde_json::to_vec(&doc).unwrap()).is_err());
+}
+
+#[test]
+fn explicit_pinned_container_packet_keeps_its_context_and_allowed_output_types() {
+    let Some(path) = std::env::var_os("ATOMIC_TEST_CONTAINER_RULES") else {
+        return;
+    };
+    let r = RuleSet::load_path(std::path::Path::new(&path)).unwrap();
+    assert_eq!(r.counts(), (0, 32));
+    let context = LootContext::empty(ContextKind::Container);
+    let id = "minecraft:chests/village/village_armorer";
+    let seed_roll = |seed| r.roll(id, &context, seed).unwrap();
+    assert_eq!(seed_roll(8), seed_roll(8));
+    let allowed = [
+        "minecraft:bread",
+        "minecraft:emerald",
+        "minecraft:iron_helmet",
+        "minecraft:iron_ingot",
+    ];
+    let items = (0..256_u64)
+        .flat_map(seed_roll)
+        .map(|p| {
+            assert!(allowed.contains(&p.item.as_str()) && p.count > 0);
+            p.item
+        })
+        .collect::<BTreeSet<_>>();
+    assert_eq!(items.len(), allowed.len());
+    assert!(
+        r.roll(id, &LootContext::empty(ContextKind::Fishing), 8)
+            .is_err()
+    );
+}
