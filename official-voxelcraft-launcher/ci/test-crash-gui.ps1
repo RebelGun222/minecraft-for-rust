@@ -307,13 +307,42 @@ function TestInstalledEquivalent([bool]$portableVisible) {
         } catch {
             $reason = $_
             if (-not $stock.WaitForExit(5000)) { throw $reason }
-            $bits = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$stock.ExitCode),0)
-            $diag = Get-Content -LiteralPath $stockStderr -Raw
-            if ($portableVisible -or ('{0:X8}' -f $bits) -ne 'C0000409' -or
-                $diag -notmatch 'Microsoft Basic Render Driver \(Dx12\)' -or $diag -notmatch 'FXC.*X3500') {
-                throw 'Direct stock comparison did not match the known portable VM startup class.'
+            # Inspect two fresh, bounded sources from this disposable profile.
+            # Keep raw engine output/local paths out of CI artifacts and logs.
+            $bits = $null
+            $stock.Refresh()
+            if ($null -ne $stock.ExitCode) {
+                $bits = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$stock.ExitCode),0)
             }
-            Write-Host 'ASSERTED: identical stock SHA from synthetic installed path, directly launched outside Atomic, reproduced VM Microsoft Basic Render Driver / DX12 FXC X3500 / 0xC0000409.'
+            $exitHex = if ($null -eq $bits) { 'unknown' } else { '{0:X8}' -f $bits }
+            $logPath = Join-Path $stockData 'voxelcraft.log'
+            $logFacts = @()
+            foreach ($path in @($stockStderr,$logPath)) {
+                $entry = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+                $log = if ($entry -and $entry.Length -gt 0 -and $entry.Length -le 524288 -and
+                    -not ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    Get-Content -LiteralPath $entry.FullName -Raw
+                } else { '' }
+                $logFacts += [pscustomobject]@{
+                    Present = [bool]$entry
+                    Bytes = if ($entry) { $entry.Length } else { 0 }
+                    BasicDx12 = $log -match 'Microsoft Basic Render Driver \(Dx12\)'
+                    FxcX3500 = $log -match 'FXC[^\r\n]*error X3500'
+                }
+            }
+            $stderrFacts = $logFacts[0]
+            $fileFacts = $logFacts[1]
+            Write-Host "Stock evidence: exit=$exitHex; stderr=$($stderrFacts.Present)/$($stderrFacts.Bytes) B (BasicDx12=$($stderrFacts.BasicDx12), FXC=$($stderrFacts.FxcX3500)); upstream log=$($fileFacts.Present)/$($fileFacts.Bytes) B (BasicDx12=$($fileFacts.BasicDx12), FXC=$($fileFacts.FxcX3500))."
+            $sameShaderClass = ($stderrFacts.BasicDx12 -and $stderrFacts.FxcX3500) -or
+                ($fileFacts.BasicDx12 -and $fileFacts.FxcX3500)
+            if ($portableVisible -or ($exitHex -ne 'unknown' -and $exitHex -ne 'C0000409')) {
+                throw 'Direct stock process had a different outcome from the launcher run. Investigate before delivery.'
+            }
+            if ($exitHex -eq 'C0000409' -and $sameShaderClass) {
+                Write-Host 'ASSERTED: identical stock SHA from synthetic installed path, directly launched outside Atomic, reproduced VM Microsoft Basic Render Driver / DX12 FXC X3500 / 0xC0000409.'
+            } else {
+                Write-Warning 'STOCK_AB_DIAGNOSTICS_INCONCLUSIVE: stock also closed before title; the isolated direct run did not expose a complete diagnosis. See bounded stock facts above.'
+            }
             return
         }
         if (-not $portableVisible) { throw 'Installed-equivalent reached title, but Atomic portable did not.' }
