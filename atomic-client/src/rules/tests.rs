@@ -1351,3 +1351,19 @@ fn exact_final_block_tables_carry_known_hive_and_inert_head_fields() {
     c.head.as_mut().unwrap().profile = Some(ObservedHeadProfile::DynamicOrRich);
     assert!(r.roll(key, &c, 0).unwrap_err().contains("dynamic or rich"));
 }
+
+#[test]
+fn a_structural_reference_cannot_be_loaded_as_executable_loot() {
+    let pure = serde_json::json!({"schema":"atomic_loot_reference_v1","purpose":"offline_reference_not_a_runtime_rule_packet",
+                                 "runtime_loadable":false,"domains":{}});
+    assert!(RuleSet::parse(pure.to_string().as_bytes()).is_err());
+    if let Some(path) = std::env::var_os("ATOMIC_TEST_STRUCTURAL_LOOT") {
+        let b = std::fs::read(path).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(value["domains"]["containers"]["parsed"], 63);
+        assert_eq!(value["domains"]["containers"]["runtime_definitions"], 34);
+        assert_eq!(value["domains"]["fishing"]["parsed"], 4);
+        assert_eq!(value["domains"]["fishing"]["runtime_definitions"], 2);
+        assert!(RuleSet::parse(&b).is_err());
+    }
+}

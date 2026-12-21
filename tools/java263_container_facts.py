@@ -14,7 +14,7 @@ from java263_rules import SOURCE, Unsupported, entries, expand_tags, indexed, lo
 DIRECTORIES = ("chests", "barrels", "dispensers", "pots")
 
 
-def normalise_containers(raw, items, tags, predicates):
+def normalise_containers(raw, items, tags, predicates, on_unavailable=None):
     require(isinstance(raw, dict) and len(raw) <= 1024, "unbounded container table cohort")
     accepted, directory, unsupported = {}, {}, {}
     for key, data in sorted(raw.items()):
@@ -23,7 +23,7 @@ def normalise_containers(raw, items, tags, predicates):
         require(family in DIRECTORIES, "outside the supported container source groups")
         directory[key] = family
         try:
-            tab = loot(data, predicates)
+            tab = loot(data, predicates, on_unavailable)
             need(tab["context"] == "container", f"context is not container for {key}")
             for e in entries(tab):
                 if e["kind"] == "item":

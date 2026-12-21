@@ -268,7 +268,7 @@ def conditions(o,preds):
     return [condition(x,preds) for x in seq(o['condition'])] if 'condition' in o else []
 
 
-def modifier(m,preds):
+def modifier(m,preds,on_unavailable=None):
     t=ty(m); out={'op':t,'conditions':conditions(m,preds)}; common='type condition '
     if t=='set_count':
         check(m,common+'count add',t); out.update(count=provider(m['count']),add=boo(m.get('add',False),t))
@@ -335,21 +335,23 @@ def modifier(m,preds):
         finite_int(amp); out['amplifier']=amp
     elif t=='set_damage':
         check(m,common+'damage add',t); out.update(damage=provider(m['damage']),add=boo(m.get('add',False),t))
+    elif on_unavailable is not None:
+        return on_unavailable(m,preds)
     else:
         raise Unsupported('loot modifier '+t)
     return out
 
 
-def modifiers(o,preds):
-    return [modifier(x,preds) for x in seq(o['modifier'])] if 'modifier' in o else []
+def modifiers(o,preds,on_unavailable=None):
+    return [modifier(x,preds,on_unavailable) for x in seq(o['modifier'])] if 'modifier' in o else []
 
 
-def entry(d,preds):
-    t=ty(d); common='type condition modifier '; out=dict(conditions=conditions(d,preds),functions=modifiers(d,preds))
+def entry(d,preds,on_unavailable=None):
+    t=ty(d); common='type condition modifier '; out=dict(conditions=conditions(d,preds),functions=modifiers(d,preds,on_unavailable))
     if t in ('alternatives','group','sequence'):
         check(d,common+'children',t)
         need(not out['functions'],f'functions on composite entry {t}')
-        children=[entry(x,preds) for x in d['children']]; need(children,'empty composite')
+        children=[entry(x,preds,on_unavailable) for x in d['children']]; need(children,'empty composite')
         return dict(out,kind=t,children=children)
     common+='weight quality '
     out.update(weight=integer(d.get('weight',1),'entry weight',1,1000000),quality=integer(d.get('quality',0),'entry quality',-1000,1000))
@@ -369,14 +371,14 @@ def entry(d,preds):
     raise Unsupported('loot entry '+t)
 
 
-def loot(d,preds):
+def loot(d,preds,on_unavailable=None):
     t=ty(d); need(t in ('block','entity','fishing','chest'),'loot context '+t)
     check(d,'type pools modifier random_sequence','loot table'); pools=[]
     for p in d.get('pools',[]):
         check(p,'rolls bonus_rolls entries condition modifier','loot pool')
         pools.append(dict(rolls=provider(p['rolls']),bonus_rolls=provider(p.get('bonus_rolls',0)),
-            conditions=conditions(p,preds),functions=modifiers(p,preds),entries=[entry(e,preds) for e in p['entries']]))
-    return {'context':'container' if t=='chest' else t,'pools':pools,'functions':modifiers(d,preds),'random_sequence':d.get('random_sequence')}
+            conditions=conditions(p,preds),functions=modifiers(p,preds,on_unavailable),entries=[entry(e,preds,on_unavailable) for e in p['entries']]))
+    return {'context':'container' if t=='chest' else t,'pools':pools,'functions':modifiers(d,preds,on_unavailable),'random_sequence':d.get('random_sequence')}
 
 
 def verify_options(r,items,tags):
@@ -402,7 +404,7 @@ def shared_static_fish(from_context, name, child):
                     for e in p['entries']))
 
 
-def normalise(path, registry, known_remainders=None):
+def normalise(path, registry, known_remainders=None, on_unavailable=None):
     ref=read_json((path/'version.json').read_bytes())
     need((ref['id'],ref['protocol_version'],ref['data_version'])==(VERSION,777,5023),'wrong source version')
     root=path/'data'/'minecraft'
@@ -440,7 +442,7 @@ def normalise(path, registry, known_remainders=None):
             cat='fishing' if name=='gameplay' else 'block' if name=='blocks' else 'entity'
             loot_paths[n]=cat
             try:
-                tab=loot(d,preds)
+                tab=loot(d,preds,on_unavailable)
                 need(tab['context']==cat,'loot category mismatch')
                 for e in entries(tab):
                     if e['kind']=='item': verify_options([e['item']],items,tags)
