@@ -38,6 +38,9 @@ pub enum Key {
     RawIron,
     WoodenPickaxe,
     StonePickaxe,
+    CoalBlock,
+    IronBlock,
+    RawIronBlock,
 }
 impl Key {
     pub const SUPPORTED_FROM_PACK: [Self; 12] = [
@@ -54,6 +57,10 @@ impl Key {
         Self::WoodenPickaxe,
         Self::StonePickaxe,
     ];
+    /// These additional cubes must not lower the prior core pack coverage.
+    pub const SUPPLEMENTAL_FROM_PACK: [Self; 3] =
+        [Self::CoalBlock, Self::IronBlock, Self::RawIronBlock];
+
     pub const fn relative_path(self) -> &'static str {
         match self {
             Self::GrassTop => "block/grass_block_top.png",
@@ -74,6 +81,9 @@ impl Key {
             Self::RawIron => "item/raw_iron.png",
             Self::WoodenPickaxe => "item/wooden_pickaxe.png",
             Self::StonePickaxe => "item/stone_pickaxe.png",
+            Self::CoalBlock => "block/coal_block.png",
+            Self::IronBlock => "block/iron_block.png",
+            Self::RawIronBlock => "block/raw_iron_block.png",
         }
     }
 }
@@ -127,7 +137,10 @@ impl LocalPack {
         let name = path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
         match open(&path) {
             Ok((images, rejected)) => Self {
-                status: if images.len() == Key::SUPPORTED_FROM_PACK.len() {
+                status: if Key::SUPPORTED_FROM_PACK
+                    .iter()
+                    .all(|key| images.contains_key(key))
+                {
                     PackStatus::Active
                 } else {
                     PackStatus::Partial
@@ -144,7 +157,16 @@ impl LocalPack {
         self.images.get(&key)
     }
     pub fn loaded(&self) -> usize {
-        self.images.len()
+        Key::SUPPORTED_FROM_PACK
+            .iter()
+            .filter(|key| self.images.contains_key(key))
+            .count()
+    }
+    pub fn supplemental_loaded(&self) -> usize {
+        Key::SUPPLEMENTAL_FROM_PACK
+            .iter()
+            .filter(|key| self.images.contains_key(key))
+            .count()
     }
 }
 
@@ -325,9 +347,13 @@ fn open(path: &Path) -> Result<(HashMap<Key, RgbaImage>, usize), Problem> {
     if !value["pack"].is_object() {
         return Err(Problem::Metadata);
     }
-    let mut images = HashMap::with_capacity(Key::SUPPORTED_FROM_PACK.len());
+    let mut images =
+        HashMap::with_capacity(Key::SUPPORTED_FROM_PACK.len() + Key::SUPPLEMENTAL_FROM_PACK.len());
     let mut rejected = 0;
-    for key in Key::SUPPORTED_FROM_PACK {
+    for key in Key::SUPPORTED_FROM_PACK
+        .into_iter()
+        .chain(Key::SUPPLEMENTAL_FROM_PACK)
+    {
         let name = format!("assets/minecraft/textures/{}", key.relative_path());
         match read_member(&mut zip, &name, MAX_PNG_BYTES) {
             Ok(None) => {}

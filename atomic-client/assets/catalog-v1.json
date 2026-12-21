@@ -198,6 +198,57 @@
       "loot_table": "minecraft:blocks/oak_fence_gate",
       "hardness_reference": 2.0,
       "blast_resistance_reference": 3.0
+    },
+    {
+      "id": "atomic:coal_block",
+      "state": "default",
+      "textures": ["stone", "stone", "stone"],
+      "hand_ticks": 150,
+      "pick_ticks": 40,
+      "stone_pick_ticks": 25,
+      "drop": null,
+      "needs_pick": true,
+      "min_pick_tier": "wood",
+      "fallback": true,
+      "recipe": null,
+      "java_key": "minecraft:coal_block",
+      "hardness_reference": 5.0,
+      "blast_resistance_reference": 6.0,
+      "loot_table": "minecraft:blocks/coal_block"
+    },
+    {
+      "id": "atomic:iron_block",
+      "state": "default",
+      "textures": ["stone", "stone", "stone"],
+      "hand_ticks": 150,
+      "pick_ticks": 40,
+      "stone_pick_ticks": 25,
+      "drop": null,
+      "needs_pick": true,
+      "min_pick_tier": "stone",
+      "fallback": true,
+      "recipe": null,
+      "java_key": "minecraft:iron_block",
+      "hardness_reference": 5.0,
+      "blast_resistance_reference": 6.0,
+      "loot_table": "minecraft:blocks/iron_block"
+    },
+    {
+      "id": "atomic:raw_iron_block",
+      "state": "default",
+      "textures": ["stone", "stone", "stone"],
+      "hand_ticks": 150,
+      "pick_ticks": 40,
+      "stone_pick_ticks": 25,
+      "drop": null,
+      "needs_pick": true,
+      "min_pick_tier": "stone",
+      "fallback": true,
+      "recipe": null,
+      "java_key": "minecraft:raw_iron_block",
+      "hardness_reference": 5.0,
+      "blast_resistance_reference": 6.0,
+      "loot_table": "minecraft:blocks/raw_iron_block"
     }
   ],
   "items": [
@@ -302,7 +353,7 @@
       "mining_speed_reference": null,
       "stack_limit": 64,
       "durability": 0,
-      "place": null
+      "place": "coal_block"
     },
     {
       "id": "atomic:iron_block",
@@ -311,7 +362,7 @@
       "mining_speed_reference": null,
       "stack_limit": 64,
       "durability": 0,
-      "place": null
+      "place": "iron_block"
     },
     {
       "id": "atomic:raw_iron_block",
@@ -320,7 +371,7 @@
       "mining_speed_reference": null,
       "stack_limit": 64,
       "durability": 0,
-      "place": null
+      "place": "raw_iron_block"
     }
   ],
   "recipes": [

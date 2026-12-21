@@ -121,7 +121,16 @@ impl World {
     }
 
     fn from_document(doc: WorldDoc) -> Result<Self, Failure> {
-        if !matches!(doc.version, 1..=4)
+        Self::decode_document(doc, false)
+    }
+
+    fn from_mine_document(doc: WorldDoc) -> Result<Self, Failure> {
+        Self::decode_document(doc, true)
+    }
+
+    fn decode_document(doc: WorldDoc, mine: bool) -> Result<Self, Failure> {
+        let supported = matches!(doc.version, 1..=4) || (mine && doc.version == 5);
+        if !supported
             || (doc.version < 3 && !doc.wood_axes.is_empty())
             || doc.gates.len() > MAX_GATES
             || (doc.version < 4 && !doc.gates.is_empty())
@@ -132,7 +141,10 @@ impl World {
         }
         let mut materials = BTreeMap::new();
         for (cell, kind) in doc.materials {
-            if !doc.blocks.contains(&cell) || materials.insert(cell, kind).is_some() {
+            if !doc.blocks.contains(&cell)
+                || (!(mine && doc.version == 5) && kind.is_mineral_cube())
+                || materials.insert(cell, kind).is_some()
+            {
                 return Err("Invalid material in world save".into());
             }
         }
@@ -170,9 +182,15 @@ impl World {
         })
     }
 
+    fn has_minerals(&self) -> bool {
+        self.materials.values().any(|m| m.is_mineral_cube())
+    }
+
     fn document(&self) -> WorldDoc {
         WorldDoc {
-            version: if !self.gates.is_empty() {
+            version: if self.has_minerals() {
+                5
+            } else if !self.gates.is_empty() {
                 4
             } else if !self.wood_axes.is_empty() {
                 3
@@ -197,6 +215,9 @@ impl World {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
+        if self.has_minerals() {
+            return Err("use the Ore practice save for mineral cubes".into());
+        }
         if !self.slabs.is_empty() || !self.stairs.is_empty() {
             return Err("use the dedicated practice save for shape states".into());
         }
@@ -236,7 +257,7 @@ impl World {
     }
 
     pub fn place(&mut self, cell: Cell, kind: Material) -> bool {
-        if kind == Material::OakFenceGate {
+        if kind == Material::OakFenceGate || kind.is_mineral_cube() {
             return false;
         }
         self.place_base(cell, kind)
@@ -250,6 +271,13 @@ impl World {
             self.materials.insert(cell, kind);
         }
         true
+    }
+
+    fn place_mineral_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
+        kind.is_mineral_cube()
+            && Axis::from_hit(against, cell).is_some()
+            && self.solid(against)
+            && self.place_base(cell, kind)
     }
 
     pub fn place_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
@@ -656,7 +684,7 @@ mod orientation_tests {
     fn rejects_unknown_duplicate_or_wrong_block_states_without_overwriting() {
         let tmp = tempfile::tempdir().unwrap();
         let bad = [
-            r#"{"version":5,"blocks":[]}"#,
+            r#"{"version":6,"blocks":[]}"#,
             r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"wood"]],"wood_axes":[[[1,0,1],"w"]]}"#,
             r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"wood"]],"wood_axes":[[[1,0,1],"x"],[[1,0,1],"z"]]}"#,
             r#"{"version":3,"blocks":[[1,0,1]],"materials":[[[1,0,1],"stone"]],"wood_axes":[[[1,0,1],"z"]]}"#,

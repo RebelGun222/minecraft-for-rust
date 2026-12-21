@@ -8,7 +8,7 @@ use crate::{
     hotbar::{self, BarLayout},
     movement::Player,
     read_texture,
-    render_assets::{ArtInput, GpuArt},
+    render_assets::{ArtInput, GpuArt, face_tint},
     survival::{Mining, Stack, Station, Survival},
 };
 use macroquad::prelude::*;
@@ -157,32 +157,6 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
                 draw_rectangle(x, y, q * 2.0, q * 0.9, Color::from_rgba(181, 190, 202, 255));
                 draw_rectangle(x, y, q * 2.0, q * 0.24, WHITE);
                 draw_rectangle_lines(x, y, q * 2.0, q * 0.9, 1.0, GRAY);
-            }
-            Item::CoalBlock | Item::IronBlock | Item::RawIronBlock => {
-                let (top, left, right) = match stack.item {
-                    Item::CoalBlock => (
-                        Color::from_hex(0x596275),
-                        Color::from_hex(0x394251),
-                        Color::from_hex(0x252c39),
-                    ),
-                    Item::IronBlock => (
-                        Color::from_hex(0xd3dae5),
-                        Color::from_hex(0xa6b2c3),
-                        Color::from_hex(0x788598),
-                    ),
-                    _ => (
-                        Color::from_hex(0xe4b48a),
-                        Color::from_hex(0xc89368),
-                        Color::from_hex(0x976444),
-                    ),
-                };
-                let at = |x: f32, y: f32| center + vec2(x, y) * q;
-                draw_triangle(at(0., -1.), at(-1., -0.42), at(0., 0.15), top);
-                draw_triangle(at(0., -1.), at(0., 0.15), at(1., -0.42), top);
-                draw_triangle(at(-1., -0.42), at(-1., 0.55), at(0., 0.15), left);
-                draw_triangle(at(-1., 0.55), at(0., 1.1), at(0., 0.15), left);
-                draw_triangle(at(1., -0.42), at(0., 0.15), at(1., 0.55), right);
-                draw_triangle(at(0., 0.15), at(0., 1.1), at(1., 0.55), right);
             }
             Item::Coal | Item::RawIron => {
                 let fill = if stack.item == Item::Coal {
@@ -588,7 +562,7 @@ fn reserved_panel(
         draw_text(message, x, y + 288. * k, 15. * k, WHITE);
     } else if recipe.source == GridSource::Storage {
         draw_text(
-            "Storage only: compact stacks are not placeable yet.",
+            "Workbench packs. Crafting grids unpack.",
             x,
             y + 288. * k,
             15. * k,
@@ -950,11 +924,7 @@ pub async fn play_with_art(
                             None => "Step clear before closing the gate".into(),
                         };
                     } else if let Some(cell) = prev {
-                        if state.slots[selected].is_some_and(|s| s.item.is_compacted()) {
-                            message = "Storage only: open E / G to unpack".into();
-                        } else if state.slots[selected]
-                            .is_some_and(|s| s.item == Item::OakFenceGate)
-                        {
+                        if state.slots[selected].is_some_and(|s| s.item == Item::OakFenceGate) {
                             changed = state.place_gate(
                                 &mut world,
                                 cell,
@@ -1017,12 +987,14 @@ pub async fn play_with_art(
                     WHITE,
                 ),
             };
-            draw_cube(
-                pos,
-                Vec3::splat(0.23),
-                Some(textures.face(material, [0, 0, 1], Axis::Y).1),
-                color,
-            );
+            let (_, texture, source) = textures.face(material, [0, 0, 1], Axis::Y);
+            let color = if d.item.is_compacted() {
+                let [r, g, b] = face_tint(material, source);
+                Color::new(r, g, b, 1.)
+            } else {
+                color
+            };
+            draw_cube(pos, Vec3::splat(0.23), Some(texture), color);
         }
         if let Some((cell, _)) = target {
             app::draw_target_outline(&world, cell);

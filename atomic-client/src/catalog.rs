@@ -56,8 +56,17 @@ impl Item {
         }
     }
 
+    pub(crate) fn compacted_material(self) -> Option<Material> {
+        match self {
+            Self::CoalBlock => Some(Material::CoalBlock),
+            Self::IronBlock => Some(Material::IronBlock),
+            Self::RawIronBlock => Some(Material::RawIronBlock),
+            _ => None,
+        }
+    }
+
     pub(crate) fn is_compacted(self) -> bool {
-        matches!(self, Self::CoalBlock | Self::IronBlock | Self::RawIronBlock)
+        self.compacted_material().is_some()
     }
 }
 
@@ -167,7 +176,9 @@ impl Catalog {
         ensure(items.len() == 15, || "incomplete item catalog".into())?;
         for item in self.items.iter().filter(|item| item.id.is_compacted()) {
             ensure(
-                item.stack_limit == 64 && item.place.is_none() && item.durability == 0,
+                item.stack_limit == 64
+                    && item.place == item.id.compacted_material()
+                    && item.durability == 0,
                 || format!("invalid compact storage item {:?}", item.id),
             )?;
         }
@@ -307,7 +318,7 @@ mod tests {
     fn published_catalog_recognizes_each_block_id_and_wood_axis_alias() {
         let c = Catalog::load();
         c.validate().unwrap();
-        assert_eq!(c.blocks.len(), 11);
+        assert_eq!(c.blocks.len(), 14);
         let gate = c.state("atomic:oak_fence_gate", "default").unwrap();
         assert_eq!(gate.java_key, "minecraft:oak_fence_gate");
         assert_eq!(
@@ -325,7 +336,7 @@ mod tests {
         assert!(c.state("atomic:wood", "axis=w").is_none());
         assert_eq!(
             c.blocks.iter().map(|b| b.axes.len().max(1)).sum::<usize>(),
-            13
+            16
         );
         let furnace = c.state("atomic:furnace", "default").unwrap();
         assert!(furnace.fallback && furnace.axes.is_empty());

@@ -25,6 +25,11 @@ CONTENTS = {
     "item/wooden_pickaxe": (240, 160, 35),
     "item/stone_pickaxe": (236, 177, 69),
 }
+MINERAL_CONTENTS = {
+    "block/coal_block": (215, 54, 70),
+    "block/iron_block": (232, 34, 111),
+    "block/raw_iron_block": (67, 159, 249),
+}
 PREFIX = "assets/minecraft/textures/"
 
 
@@ -52,7 +57,7 @@ def image(color: tuple[int, int, int]) -> bytes:
     )
 
 
-def _write(path: Path, partial: bool, alternate: bool) -> None:
+def _write(path: Path, partial: bool, alternate: bool, minerals: bool = False) -> None:
     with zipfile.ZipFile(path, "w", allowZip64=False) as out:
         def entry(name: str, data: bytes) -> None:
             row = zipfile.ZipInfo(name)
@@ -68,14 +73,17 @@ def _write(path: Path, partial: bool, alternate: bool) -> None:
             else:
                 rgb = (247, 241, 23) if alternate else color
                 entry(PREFIX + key + ".png", image(rgb))
+        if minerals:
+            for key, color in MINERAL_CONTENTS.items():
+                entry(PREFIX + key + ".png", image(color))
         # Deliberately unrelated PNG: even if present, it cannot replace the menu.
         entry(PREFIX + "gui/logo.png", image((251, 1, 21)))
 
 
-def generate(directory: Path, mode: str) -> str:
+def generate(directory: Path, mode: str, minerals: bool = False) -> str:
     directory.mkdir(parents=True, exist_ok=True)
     primary = directory / CANONICAL
-    _write(primary, partial=mode == "partial", alternate=False)
+    _write(primary, partial=mode == "partial", alternate=False, minerals=minerals)
     _write(directory / DUPLICATE, partial=False, alternate=True)
     return sha256(primary.read_bytes()).hexdigest()
 
@@ -84,8 +92,9 @@ def main() -> None:
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("directory", type=Path)
     args.add_argument("mode", choices=("partial", "full"))
+    args.add_argument("--minerals", action="store_true", help="add three optional Atomic synthetic block PNGs")
     ns = args.parse_args()
-    print(generate(ns.directory, ns.mode))
+    print(generate(ns.directory, ns.mode, ns.minerals))
 
 
 if __name__ == "__main__":

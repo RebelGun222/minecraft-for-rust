@@ -9,7 +9,7 @@ use image::RgbaImage;
 use macroquad::prelude::*;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
-const SURFACES: [Key; 13] = [
+const SURFACES: [Key; 16] = [
     Key::GrassTop,
     Key::GrassSide,
     Key::Dirt,
@@ -23,6 +23,9 @@ const SURFACES: [Key; 13] = [
     Key::WorkbenchSide,
     Key::CoalOre,
     Key::IronOre,
+    Key::CoalBlock,
+    Key::IronBlock,
+    Key::RawIronBlock,
 ];
 const ICONS: [Key; 5] = [
     Key::Stick,
@@ -77,6 +80,9 @@ pub fn face_key(material: Material, normal: Cell, axis: Axis) -> Key {
         },
         Material::CoalOre => CoalOre,
         Material::IronOre => IronOre,
+        Material::CoalBlock => CoalBlock,
+        Material::IronBlock => IronBlock,
+        Material::RawIronBlock => RawIronBlock,
     }
 }
 

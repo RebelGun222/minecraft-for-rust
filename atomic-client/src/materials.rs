@@ -18,12 +18,18 @@ pub enum Material {
     Furnace,
     #[serde(rename = "oak_fence_gate")]
     OakFenceGate,
+    #[serde(rename = "coal_block")]
+    CoalBlock,
+    #[serde(rename = "iron_block")]
+    IronBlock,
+    #[serde(rename = "raw_iron_block")]
+    RawIronBlock,
 }
 
 impl Material {
     pub const ALL: [Self; 4] = [Self::Grass, Self::Dirt, Self::Stone, Self::Wood];
 
-    pub(crate) const CATALOG: [Self; 11] = [
+    pub(crate) const CATALOG: [Self; 14] = [
         Self::Grass,
         Self::Dirt,
         Self::Stone,
@@ -35,7 +41,14 @@ impl Material {
         Self::IronOre,
         Self::Furnace,
         Self::OakFenceGate,
+        Self::CoalBlock,
+        Self::IronBlock,
+        Self::RawIronBlock,
     ];
+
+    pub(crate) fn is_mineral_cube(self) -> bool {
+        matches!(self, Self::CoalBlock | Self::IronBlock | Self::RawIronBlock)
+    }
 
     pub(crate) fn catalog_id(self) -> &'static str {
         match self {
@@ -50,6 +63,9 @@ impl Material {
             Self::IronOre => "atomic:iron_ore",
             Self::Furnace => "atomic:furnace",
             Self::OakFenceGate => "atomic:oak_fence_gate",
+            Self::CoalBlock => "atomic:coal_block",
+            Self::IronBlock => "atomic:iron_block",
+            Self::RawIronBlock => "atomic:raw_iron_block",
         }
     }
 
@@ -66,6 +82,9 @@ impl Material {
             Self::IronOre => "Iron ore",
             Self::Furnace => "Furnace",
             Self::OakFenceGate => "Oak fence gate",
+            Self::CoalBlock => "Coal block",
+            Self::IronBlock => "Iron block",
+            Self::RawIronBlock => "Raw iron block",
         }
     }
 
@@ -74,6 +93,9 @@ impl Material {
         match self {
             Self::CoalOre => [0.45, 0.49, 0.61],
             Self::IronOre => [0.98, 0.73, 0.57],
+            Self::CoalBlock => [0.42, 0.46, 0.56],
+            Self::IronBlock => [0.86, 0.91, 1.0],
+            Self::RawIronBlock => [0.95, 0.74, 0.54],
             _ => [1.; 3],
         }
     }
@@ -96,7 +118,14 @@ impl Material {
             (Self::Grass, -1) | (Self::Dirt, _) => Tile::Dirt,
             (Self::Grass, _) => Tile::GrassSide,
             (
-                Self::Stone | Self::Cobblestone | Self::CoalOre | Self::IronOre | Self::Furnace,
+                Self::Stone
+                | Self::Cobblestone
+                | Self::CoalOre
+                | Self::IronOre
+                | Self::Furnace
+                | Self::CoalBlock
+                | Self::IronBlock
+                | Self::RawIronBlock,
                 _,
             ) => Tile::Stone,
             (Self::Wood | Self::CraftingTable, 0) => Tile::Bark,

@@ -39,6 +39,12 @@ impl PackPanel {
             Key::SUPPORTED_FROM_PACK.len(),
             pack.rejected
         );
+        if pack.supplemental_loaded() > 0 {
+            eprintln!(
+                "Atomic resources: supplemental mineral PNGs {}",
+                pack.supplemental_loaded()
+            );
+        }
         self.pack = Arc::new(pack);
     }
 
@@ -60,7 +66,7 @@ impl PackPanel {
                 .to_owned(),
             PackStatus::Partial | PackStatus::Active => {
                 let name = pack.name.as_deref().unwrap_or(ARCHIVE_NAME);
-                let label = if pack.loaded() == 0 {
+                let label = if pack.loaded() == 0 && pack.supplemental_loaded() == 0 {
                     l.text("Нет подходящих PNG", "No compatible PNGs")
                 } else if pack.status == PackStatus::Partial {
                     l.text("Применён частично", "Partially active")
@@ -94,14 +100,21 @@ impl PackPanel {
                     .as_ref()
                     .map_or_else(|| why.to_owned(), |name| format!("{name} · {why}"))
             }
-            _ => format!(
-                "{} {}/{} · {} {}",
-                l.text("Сопоставлено PNG:", "Matched PNGs:"),
-                pack.loaded(),
-                Key::SUPPORTED_FROM_PACK.len(),
-                l.text("отклонено:", "rejected:"),
-                pack.rejected
-            ),
+            _ => {
+                let mut status = format!(
+                    "{} {}/{} · {} {}",
+                    l.text("Сопоставлено PNG:", "Matched PNGs:"),
+                    pack.loaded(),
+                    Key::SUPPORTED_FROM_PACK.len(),
+                    l.text("отклонено:", "rejected:"),
+                    pack.rejected
+                );
+                let extra = pack.supplemental_loaded();
+                if extra > 0 {
+                    status.push_str(&format!(" · +{extra} {}", l.text("доп.", "optional")));
+                }
+                status
+            }
         };
         [
             title,

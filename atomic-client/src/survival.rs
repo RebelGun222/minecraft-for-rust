@@ -70,6 +70,7 @@ pub(crate) struct Survival {
     processing_format: bool,
     gate_format: bool,
     storage_format: bool,
+    mineral_format: bool,
 }
 
 impl Survival {
@@ -84,6 +85,7 @@ impl Survival {
             processing_format: false,
             gate_format: false,
             storage_format: false,
+            mineral_format: false,
         }
     }
 
@@ -455,6 +457,9 @@ impl Survival {
         let Some(kind) = catalog().item(s.item).place else {
             return false;
         };
+        if kind.is_mineral_cube() && !self.practice {
+            return false;
+        }
         if kind == Material::Furnace
             && (!self.practice
                 || self.furnaces.len() >= MAX_FURNACES
@@ -462,7 +467,12 @@ impl Survival {
         {
             return false;
         }
-        if !world.place_against(cell, against, kind) {
+        let placed = if kind.is_mineral_cube() {
+            world.place_mineral_against(cell, against, kind)
+        } else {
+            world.place_against(cell, against, kind)
+        };
+        if !placed {
             return false;
         }
         if kind == Material::Furnace {
@@ -535,6 +545,8 @@ impl Survival {
                 .fold(0_u64, |s, v| s.rotate_left(21) ^ u64::from(*v as u32));
             let rules = if block == Material::OakFenceGate {
                 RuleSet::embedded_gate()
+            } else if block.is_mineral_cube() {
+                RuleSet::embedded_minerals()
             } else {
                 self.rules()
             };
@@ -609,11 +621,18 @@ impl Survival {
                 .iter()
                 .flatten()
                 .any(|slot| slot.item.is_compacted());
-        if storage && !self.practice {
-            return Err("Compact storage items are only available in Ore practice".into());
+        let minerals = self.mineral_format
+            || world.has_minerals()
+            || self.drops.iter().any(|drop| drop.item.is_compacted());
+        if (storage || minerals) && !self.practice {
+            return Err(
+                "Compact mineral items and cubes are only available in Ore practice".into(),
+            );
         }
         let mut next = Save {
-            version: if storage {
+            version: if minerals {
+                6
+            } else if storage {
                 5
             } else if self.gate_format || world.has_gates() {
                 4
@@ -639,7 +658,12 @@ impl Survival {
             let previous_format = previous.version;
             Self::decode(previous, self.practice, None)?;
             let upgrading_storage = previous_format < 5 && next.version == 5;
-            if previous_format == 5 {
+            let upgrading_minerals = previous_format < 6 && next.version == 6;
+            if previous_format == 6 {
+                next.version = 6;
+            } else if upgrading_minerals {
+                preserve_save_copy(path, &bytes, "pre-minerals-v6")?;
+            } else if previous_format == 5 {
                 next.version = 5;
             } else if upgrading_storage {
                 preserve_save_copy(path, &bytes, "pre-storage-v5")?;
@@ -655,9 +679,9 @@ impl Survival {
             // The checked outer v4 migration owns the gate rollback copy.
             // Do not save an already v4 inventory under a rollback filename
             // when the first placed gate later upgrades only the inner world.
-            if upgrading_storage {
-                // The exact outer rollback is sufficient even if placement
-                // upgraded the inner version in the same editing session.
+            if upgrading_storage || upgrading_minerals || next.world.version == 5 || version == 5 {
+                // The checked outer format owns rollback for mineral placement;
+                // retain the new inner format after removing its last cube.
                 next.world.version = next.world.version.max(version);
             } else if next.world.version < 4 {
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
@@ -698,15 +722,17 @@ impl Survival {
         rules: Option<Arc<RuleSet>>,
     ) -> Result<(World, Self), Failure> {
         let valid_version = if practice {
-            matches!(d.version, 2..=5)
+            matches!(d.version, 2..=6)
         } else {
             d.version == 1
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
-        let storage_format = d.version == 5 && practice;
+        let storage_format = d.version >= 5 && practice;
+        let mineral_format = d.version == 6 && practice;
         if !valid_version
             || (!gate_format && d.world.version == 4)
+            || (!mineral_format && d.world.version == 5)
             || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
             || d.slots.iter().flatten().any(|s| {
                 let i = catalog().item(s.item);
@@ -725,7 +751,7 @@ impl Survival {
                     || d.age > PICKUP_DELAY
                     || !processing && Self::processing_item(d.item)
                     || !gate_format && d.item == Item::OakFenceGate
-                    || d.item.is_compacted()
+                    || (!mineral_format && d.item.is_compacted())
                     || (!practice
                         && matches!(d.item, Item::Coal | Item::RawIron | Item::StonePickaxe))
             })
@@ -737,7 +763,11 @@ impl Survival {
         {
             return Err("Unsupported survival save version or inventory".into());
         }
-        let world = World::from_document(d.world)?;
+        let world = if practice {
+            World::from_mine_document(d.world)?
+        } else {
+            World::from_document(d.world)?
+        };
         let mut furnaces = BTreeMap::new();
         if processing {
             let rule = FurnaceRule::practice();
@@ -767,6 +797,7 @@ impl Survival {
                 processing_format: processing,
                 gate_format,
                 storage_format,
+                mineral_format,
             },
         ))
     }
@@ -1441,3 +1472,7 @@ mod gate_single_backup_regression {
 #[cfg(test)]
 #[path = "survival_storage_tests.rs"]
 mod storage_progression_tests;
+
+#[cfg(test)]
+#[path = "survival_mineral_tests.rs"]
+mod mineral_world_tests;

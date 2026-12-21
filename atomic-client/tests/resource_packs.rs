@@ -328,3 +328,74 @@ fn resourcepack_folder_and_zip_symlinks_are_not_followed() {
         Some(Problem::Archive)
     );
 }
+
+#[test]
+fn supplemental_mineral_pngs_keep_base_coverage_and_exact_32px_priority() {
+    use atomic_client::{
+        Axis, Material,
+        render_assets::{ArtInput, Source, block_pixels, face_key, face_tint},
+    };
+    let t = tempfile::tempdir().unwrap();
+    let archive_path = t.path().join(ARCHIVE_NAME);
+    let all_base: Vec<_> = Key::SUPPORTED_FROM_PACK
+        .into_iter()
+        .map(|k| {
+            (
+                format!("assets/minecraft/textures/{}", k.relative_path()),
+                png(32, 32, 55),
+            )
+        })
+        .collect();
+    let mut entries: Vec<(&str, &[u8])> = all_base
+        .iter()
+        .map(|(name, data)| (name.as_str(), data.as_slice()))
+        .collect();
+    entries.push((META, PACK));
+    let coal = png(32, 32, 231);
+    let invalid = png(16, 32, 123);
+    let coal_path = "assets/minecraft/textures/block/coal_block.png";
+    entries.push((coal_path, &coal));
+    entries.push((
+        "assets/minecraft/textures/block/raw_iron_block.png",
+        &invalid,
+    ));
+    entries.push(("assets/unverified/textures/block/iron_block.png", &coal));
+    archive(&archive_path, &entries);
+    let original = std::fs::read(&archive_path).unwrap();
+    let pack = LocalPack::scan(t.path());
+    assert_eq!(pack.status, PackStatus::Active);
+    assert_eq!(pack.loaded(), Key::SUPPORTED_FROM_PACK.len());
+    assert_eq!(pack.supplemental_loaded(), 1);
+    assert_eq!(pack.rejected, 1);
+    let art = ArtInput {
+        root: Some(t.path().into()),
+        pack: pack.into(),
+    };
+    assert_eq!(
+        face_key(Material::CoalBlock, [0, 1, 0], Axis::Y),
+        Key::CoalBlock
+    );
+    let local = block_pixels(&art, None, Key::CoalBlock);
+    assert_eq!(local.source, Source::LocalPack);
+    assert_eq!(local.rgba, pixels(32, 32, 231));
+    assert_eq!(face_tint(Material::CoalBlock, local.source), [1.0; 3]);
+    assert_eq!(
+        block_pixels(&art, None, Key::IronBlock).source,
+        Source::Placeholder
+    );
+    assert_eq!(
+        block_pixels(&art, None, Key::RawIronBlock).source,
+        Source::Placeholder
+    );
+    let path = t.path().join("textures/block/coal_block.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, png(16, 16, 41)).unwrap();
+    let exact = block_pixels(&art, None, Key::CoalBlock);
+    assert_eq!(exact.source, Source::Own);
+    assert_eq!(exact.rgba, pixels(16, 16, 41));
+    assert_eq!(std::fs::read(&archive_path).unwrap(), original);
+    archive(&archive_path, &[(META, PACK), (coal_path, &coal)]);
+    let only = LocalPack::scan(t.path());
+    assert_eq!(only.status, PackStatus::Partial);
+    assert_eq!((only.loaded(), only.supplemental_loaded()), (0, 1));
+}

@@ -20,7 +20,7 @@ fn one_grid_authority_crafts_all_three_pairs_with_exact_quantities_and_stations(
     let temp = tempfile::tempdir().unwrap();
     for (unit, compact) in PAIRS {
         let path = temp.path().join(unit.label());
-        let (mut w, mut s) = Survival::open_practice(&path).unwrap();
+        let (w, mut s) = Survival::open_practice(&path).unwrap();
         let frozen_world = serde_json::to_value(w.document()).unwrap();
         let forward = [[Some(unit); 3]; 3];
         assert_eq!(s.add(unit, 9), 0);
@@ -38,12 +38,6 @@ fn one_grid_authority_crafts_all_three_pairs_with_exact_quantities_and_stations(
         s.craft_reserved_shape(forward, Station::Workbench, compact)
             .unwrap();
         assert_eq!((s.count(unit), s.count(compact)), (0, 1));
-        let slot = s
-            .slots
-            .iter()
-            .position(|v| v.is_some_and(|x| x.item == compact))
-            .unwrap();
-        assert!(!s.place_against(&mut w, [1, 1, 2], [1, 0, 2], slot));
         assert_eq!(serde_json::to_value(w.document()).unwrap(), frozen_world);
         assert!(
             s.craft_reserved_shape(one(compact, 2, 0), Station::Hands, unit)
@@ -198,7 +192,7 @@ fn v4_mine_bytes_preserved_once_v5_keeps_nested_world_and_unknown_data_is_not_re
         .position(|slot| slot["item"] == "atomic:raw_iron_block")
         .unwrap();
     let mut invalid = Vec::new();
-    for unsupported in [4, 6] {
+    for unsupported in [4, 7] {
         let mut bad = packed.clone();
         bad["version"] = serde_json::json!(unsupported);
         invalid.push(bad);

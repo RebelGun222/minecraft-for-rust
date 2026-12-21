@@ -840,6 +840,14 @@ impl RuleSet {
         })
     }
 
+    pub(crate) fn embedded_minerals() -> &'static Self {
+        static RULES: OnceLock<RuleSet> = OnceLock::new();
+        RULES.get_or_init(|| {
+            Self::parse(include_bytes!("../../assets/mineral-cubes-26.3.json"))
+                .expect("checked Atomic mineral cube drop rules")
+        })
+    }
+
     pub(crate) fn embedded_storage() -> &'static Self {
         static RULES: OnceLock<RuleSet> = OnceLock::new();
         RULES.get_or_init(|| {
