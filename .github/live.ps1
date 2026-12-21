@@ -914,9 +914,19 @@ function Test-GatePractice($Launcher,[string]$Mine,[switch]$Quick,[string]$Prior
         if ($crafted.version -ne 4 -or $backups.Count -lt 1) {
             throw 'The available gate did not create an intact previous-version backup'
         }
-        Send-Key $w 27 0x01
+        # Reopen the ordinary Mine with the crafted gate still in the hotbar.
+        # In a free-cursor world only the mouse selects slots; enable captured
+        # game controls before using the actual numeric slot shortcut.
+        $craftedHash=(Get-FileHash $Mine).Hash
+        Close-Game $w $client
+        $oldPid=$client.Id
+        $client=Start-Client $Launcher
+        if ($client.Id -eq $oldPid) {throw 'Crafted gate did not survive a fresh Play'}
+        $w=$client.MainWindowHandle
+        Select-World $w 3
+        if ((Get-FileHash $Mine).Hash -ne $craftedHash) {throw 'Reopening reset the crafted gate save'}
+        Send-Key $w 13 0x1c
         Choose-Item $w $crafted 'atomic:oak_fence_gate'
-        Send-Key $w 13 0x1c # real world cursor capture
         $loc='0,1,3'
         $marker='Atomic gate: placed at [0, 1, 3]'
         $count=Get-MarkerCount $marker
