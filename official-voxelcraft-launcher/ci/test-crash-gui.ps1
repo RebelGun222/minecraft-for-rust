@@ -257,6 +257,8 @@ function ReadCurrentLaunchReport([string]$mode) {
         $report.IndexOf($root,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
         throw 'Invalid or unsanitized Atomic launch report.'
     }
+    Set-Content -LiteralPath (Join-Path $Diagnostics "safe-launch-report-$($atomic.Id).txt") `
+        -Value $report -Encoding UTF8
     $report
 }
 function TestGameTitle($app) {

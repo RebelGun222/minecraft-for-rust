@@ -28,22 +28,40 @@ impl StreamFacts {
     fn observe(&mut self, line: &[u8]) {
         let line = String::from_utf8_lossy(line).to_ascii_lowercase();
         let line = line.trim();
-        let render = line.contains("voxelcraft::render] gpu: ");
-        let upstream_wgpu = line.starts_with("[error wgpu") || line.starts_with("[warn wgpu");
-        let upstream_panic = line.starts_with("[error voxelcraft::data] panicked")
-            || line.starts_with("thread 'main'") && line.contains("panicked at");
-        if render && line.starts_with("[info voxelcraft::render]") && line.ends_with("(dx12)") {
-            self.adapter = if line.contains("microsoft basic render driver") {
-                Some("Microsoft Basic Render Driver (Dx12)")
-            } else if line.contains("nvidia") {
-                Some("NVIDIA (Dx12)")
-            } else if line.contains("amd") || line.contains("radeon") {
-                Some("AMD (Dx12)")
-            } else if line.contains("intel") {
-                Some("Intel (Dx12)")
-            } else {
-                Some("Other adapter (Dx12)")
-            };
+        let mut header = line
+            .strip_prefix('[')
+            .and_then(|message| message.split_once(']'))
+            .map(|(header, message)| (header.split_ascii_whitespace(), message.trim_start()));
+        let mut upstream_wgpu = false;
+        let mut upstream_panic = line.starts_with("thread 'main'") && line.contains("panicked at");
+        if let Some((fields, message)) = header.as_mut() {
+            match (fields.next(), fields.next(), fields.next()) {
+                (Some("info"), Some("voxelcraft::render"), None) => {
+                    if let Some(adapter) = message.strip_prefix("gpu: ") {
+                        if adapter.ends_with("(dx12)") {
+                            self.adapter = if adapter.contains("microsoft basic render driver") {
+                                Some("Microsoft Basic Render Driver (Dx12)")
+                            } else if adapter.contains("nvidia") {
+                                Some("NVIDIA (Dx12)")
+                            } else if adapter.contains("amd") || adapter.contains("radeon") {
+                                Some("AMD (Dx12)")
+                            } else if adapter.contains("intel") {
+                                Some("Intel (Dx12)")
+                            } else {
+                                Some("Other adapter (Dx12)")
+                            };
+                        }
+                    }
+                }
+                (Some("error"), Some("voxelcraft::data"), None) => {
+                    upstream_panic |= message.starts_with("panicked");
+                }
+                (Some("error" | "warn"), Some(module), None) => {
+                    upstream_wgpu = module == "wgpu" || module.starts_with("wgpu_")
+                        || module.starts_with("wgpu::");
+                }
+                _ => {}
+            }
         }
         self.panic |= upstream_panic;
         if upstream_wgpu || upstream_panic {
@@ -214,7 +232,7 @@ mod tests {
     use super::*;
     #[test]
     fn distinguishes_a_logged_fxc_failure_from_a_fast_fail_code() {
-        let dump = b"[INFO voxelcraft::render] GPU: Microsoft Basic Render Driver (Dx12)\n\
+        let dump = b"[INFO  voxelcraft::render] GPU: Microsoft Basic Render Driver (Dx12)\n\
             [ERROR wgpu_core::device::resource] Shader translation error: FXC D3DCompile error: shader(630,13): error X3500\n\
             [ERROR voxelcraft::data] panicked at src/render.rs\n";
         let f = read_facts(&dump[..]);
