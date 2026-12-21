@@ -4,7 +4,9 @@ on:
     branches: [atomic/standalone-client]
 permissions:
   contents: read
-concurrency: atomic-standalone-release
+concurrency:
+  group: atomic-standalone-release
+  cancel-in-progress: true
 jobs:
   build:
     if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/standalone-client'
