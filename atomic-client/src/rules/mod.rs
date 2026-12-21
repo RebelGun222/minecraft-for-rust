@@ -13,6 +13,11 @@ pub use grid::{GridStack, GridTransaction};
 mod loot_crate;
 pub use loot_crate::LootCrate;
 mod roll;
+mod shulker;
+pub use shulker::{
+    ObservedShulkerSlot, ShulkerComponents, ShulkerContents, ShulkerLock, ShulkerObservation,
+    ShulkerSlot, UnresolvedLoot,
+};
 mod strict;
 #[cfg(test)]
 mod tests;
@@ -72,6 +77,8 @@ pub struct Product {
     pub pot_decorations: Option<[String; 4]>,
     #[serde(skip)]
     pub banner: Option<BannerComponents>,
+    #[serde(skip)]
+    pub shulker: Option<ShulkerComponents>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -85,6 +92,7 @@ impl Product {
             copper_pose: None,
             pot_decorations: None,
             banner: None,
+            shulker: None,
         }
     }
     pub(crate) fn is_plain(&self) -> bool {
@@ -95,6 +103,7 @@ impl Product {
             && self.copper_pose.is_none()
             && self.pot_decorations.is_none()
             && self.banner.is_none()
+            && self.shulker.is_none()
     }
 }
 
@@ -327,6 +336,7 @@ pub struct LootContext {
     /// Four independently observed components, including explicit bricks.
     pub pot_parts: Option<[String; 4]>,
     pub banner: Option<BannerObservation>,
+    pub shulker: Option<ShulkerObservation>,
 }
 impl LootContext {
     pub fn empty(kind: ContextKind) -> Self {
@@ -348,6 +358,7 @@ impl LootContext {
             neighbors_y: BTreeMap::new(),
             pot_parts: None,
             banner: None,
+            shulker: None,
         }
     }
     pub fn block(k: &str) -> Self {
@@ -617,6 +628,9 @@ enum Action {
         block: String,
         conditions: Vec<Condition>,
     },
+    CopyShulker {
+        conditions: Vec<Condition>,
+    },
     CopyBanner {
         conditions: Vec<Condition>,
     },
@@ -645,6 +659,7 @@ impl Action {
             | Self::SetPotion { conditions, .. }
             | Self::CopyBlockName { conditions }
             | Self::CopyBanner { conditions }
+            | Self::CopyShulker { conditions }
             | Self::CopyPotDecorations { conditions }
             | Self::CopyStatuePose { conditions, .. }
             | Self::SetOminousBottleAmplifier { conditions, .. }

@@ -149,6 +149,14 @@ class RuleImportTest(unittest.TestCase):
             with self.assertRaises(rules.Unsupported):
                 rules.modifier(dict(raw,include=include),{})
 
+    def test_shulker_copy_checks_exactly_name_container_lock_and_loot(self):
+        keys=['minecraft:custom_name','minecraft:container','minecraft:lock','minecraft:container_loot']
+        raw={'type':'minecraft:copy_components','source':'block_entity','include':keys}
+        self.assertEqual(rules.modifier(raw,{}),{'op':'copy_shulker','conditions':[]})
+        for include in (keys+['minecraft:profile'],keys+keys[0:1],keys[1:]):
+            with self.assertRaises(rules.Unsupported):
+                rules.modifier(dict(raw,include=include),{})
+
     def test_reference_cycle_unknown_and_unsupported_are_not_silently_removed(self):
         self.assertEqual(rules.expand_tags({'minecraft:tools':['minecraft:stick']}, {'minecraft:stick'}),
                          {'minecraft:tools':['minecraft:stick']})

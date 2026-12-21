@@ -304,6 +304,10 @@ def modifier(m,preds):
         if m.get('source')=='block_entity' and isinstance(includes,list) and len(includes)==len(banner_fields) \
                 and all(isinstance(k,str) for k in includes) and set(includes)==set(banner_fields):
             return dict(out,op='copy_banner')
+        shulker_fields=('minecraft:custom_name','minecraft:container','minecraft:lock','minecraft:container_loot')
+        if m.get('source')=='block_entity' and isinstance(includes,list) and len(includes)==len(shulker_fields) \
+                and all(isinstance(k,str) for k in includes) and set(includes)==set(shulker_fields):
+            return dict(out,op='copy_shulker')
         if m.get('source')=='block_entity' and m.get('include')==['minecraft:pot_decorations']:
             return dict(out,op='copy_pot_decorations')
         need(m.get('source')=='block_entity' and m.get('include')==['minecraft:custom_name'],

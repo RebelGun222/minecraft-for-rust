@@ -1083,3 +1083,150 @@ fn exact_sixteen_banner_tables_keep_order_visibility_and_observed_names() {
         assert!(r.roll(&key, &c, 0).unwrap_err().contains("rich block name"));
     }
 }
+
+#[test]
+fn a_shulker_copy_never_guesses_an_empty_unobserved_container() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let old = "minecraft:gameplay/fishing";
+    let key = "minecraft:blocks/shulker_box";
+    let id = "minecraft:shulker_box";
+    raw["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!(id));
+    let mut tab = raw["loot"].as_object_mut().unwrap().remove(old).unwrap();
+    tab["context"] = serde_json::json!("block");
+    tab["pools"][0]["entries"] = serde_json::json!([{
+        "kind":"item","item":id,"weight":1,"quality":0,"conditions":[],
+        "functions":[{"op":"copy_shulker","conditions":[]}]
+    }]);
+    raw["loot"][key] = tab;
+    let rule = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    let c = LootContext::block(id);
+    assert!(
+        rule.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("observed shulker metadata")
+    );
+}
+
+#[test]
+fn exact_shulker_tables_preserve_observed_slots_locks_and_unresolved_seed() {
+    let Some(file) = std::env::var_os("ATOMIC_TEST_SHULKER_LOOT") else {
+        return;
+    };
+    let r = RuleSet::load_path(Path::new(&file)).unwrap();
+    assert_eq!(
+        r.loot
+            .values()
+            .filter(|x| x.context == ContextKind::Block)
+            .count(),
+        1198
+    );
+    let vals = [
+        ObservedShulkerSlot {
+            value: ShulkerSlot {
+                slot: 26,
+                stack: GridStack {
+                    item: "minecraft:wooden_pickaxe".into(),
+                    count: 1,
+                },
+            },
+            verified_limit: 1,
+        },
+        ObservedShulkerSlot {
+            value: ShulkerSlot {
+                slot: 0,
+                stack: GridStack {
+                    item: "minecraft:coal".into(),
+                    count: 64,
+                },
+            },
+            verified_limit: 64,
+        },
+    ];
+    let pointers = UnresolvedLoot {
+        table: "minecraft:chests/village/village_armorer".into(),
+        seed: Some(-7),
+    };
+    let colors = [
+        "",
+        "white_",
+        "orange_",
+        "magenta_",
+        "light_blue_",
+        "yellow_",
+        "lime_",
+        "pink_",
+        "gray_",
+        "light_gray_",
+        "cyan_",
+        "purple_",
+        "blue_",
+        "brown_",
+        "green_",
+        "red_",
+        "black_",
+    ];
+    for color in colors {
+        let block = format!("minecraft:{color}shulker_box");
+        let key = format!("minecraft:blocks/{color}shulker_box");
+        let mut c = LootContext::block(&block);
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap_err()
+                .contains("observed shulker metadata")
+        );
+        c.block_name = BlockName::Absent;
+        c.shulker = Some(ShulkerObservation::default());
+        let plain = r.roll(&key, &c, 0).unwrap();
+        assert_eq!(plain.len(), 1);
+        assert!(plain[0].is_plain());
+        c.block_name = BlockName::Literal("Пример шалкера".into());
+        c.shulker = Some(ShulkerObservation {
+            contents: Some(ShulkerContents::Plain(vals.to_vec())),
+            lock: Some(ShulkerLock::Items(vec!["minecraft:stick".into()])),
+            unresolved_loot: Some(pointers.clone()),
+        });
+        let packed = r.roll(&key, &c, 0).unwrap();
+        assert_eq!(packed.len(), 1);
+        assert_eq!(packed[0].item, block);
+        assert_eq!(packed[0].custom_name.as_deref(), Some("Пример шалкера"));
+        assert_eq!(
+            packed[0].shulker.as_ref(),
+            Some(&ShulkerComponents {
+                slots: Some(vals.iter().map(|s| s.value.clone()).collect()),
+                lock_items: Some(vec!["minecraft:stick".into()]),
+                unresolved_loot: Some(pointers.clone()),
+            })
+        );
+        assert!(!packed[0].is_plain());
+        c.shulker.as_mut().unwrap().lock = Some(ShulkerLock::Rich);
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap_err()
+                .contains("rich shulker lock")
+        );
+    }
+    let key = "minecraft:blocks/shulker_box";
+    let mut c = LootContext::block("minecraft:shulker_box");
+    c.block_name = BlockName::Absent;
+    c.shulker = Some(ShulkerObservation {
+        contents: Some(ShulkerContents::Plain(vec![
+            vals[0].clone(),
+            vals[0].clone(),
+        ])),
+        ..Default::default()
+    });
+    assert!(
+        r.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("duplicate shulker slot")
+    );
+    let mut invalid = vals[0].clone();
+    invalid.value.stack.count = 2;
+    c.shulker.as_mut().unwrap().contents = Some(ShulkerContents::Plain(vec![invalid]));
+    assert!(r.roll(key, &c, 0).unwrap_err().contains("stack limit"));
+    c.shulker.as_mut().unwrap().contents = Some(ShulkerContents::Rich);
+    assert!(r.roll(key, &c, 0).unwrap_err().contains("non-plain"));
+}

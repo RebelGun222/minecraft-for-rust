@@ -3,7 +3,7 @@
 use super::{BlockName, Check, ContextKind, Fleece, LootContext, key, require};
 use std::collections::BTreeSet;
 
-const DYES: [&str; 16] = [
+pub(super) const DYES: [&str; 16] = [
     "white",
     "orange",
     "magenta",

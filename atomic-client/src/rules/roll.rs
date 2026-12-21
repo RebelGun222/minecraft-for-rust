@@ -561,6 +561,15 @@ impl<'a> Runner<'a> {
                         });
                     }
                 }
+                Action::CopyShulker { .. } => {
+                    let (name, meta) = shulker::capture(self.rules, self.ctx, &p.item)?;
+                    if let Some(name) = name {
+                        p.custom_name = Some(name);
+                    }
+                    if let Some(meta) = meta {
+                        p.shulker = Some(meta);
+                    }
+                }
                 Action::CopyBanner { .. } => {
                     let (name, meta) = banner::capture(self.ctx, &p.item)?;
                     if let Some(name) = name {
