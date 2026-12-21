@@ -5,6 +5,7 @@ use std::{
     path::Path,
     sync::OnceLock,
 };
+pub(crate) mod armorer;
 mod grid;
 pub use grid::{GridStack, GridTransaction};
 mod loot_crate;

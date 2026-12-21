@@ -53,6 +53,8 @@ pub fn allowed([x, y, z]: Cell) -> bool {
 
 mod catalog;
 mod client_nav;
+pub mod crate_app;
+pub mod crate_practice;
 mod furnace;
 pub use client_nav::{ClientView, ReturnChoice};
 mod hotbar;

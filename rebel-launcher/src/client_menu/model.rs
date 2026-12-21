@@ -46,6 +46,7 @@ pub enum Action {
     LoadRules,
     ResetRules,
     OpenPackFolder,
+    CratePractice,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Lang {
@@ -360,6 +361,12 @@ pub fn solo(options: &Options, builtins: [bool; 3], named: &[String], list: usiz
             Some(ListPage(1)),
         ));
     }
+    rows.push(Row::new(
+        rect(12., 299., 148., 30.),
+        "Учебный сундук",
+        "Practice Chest",
+        Some(CratePractice),
+    ));
     rows.push(back());
     rows
 }
@@ -646,4 +653,32 @@ pub fn heading(p: Page) -> Label {
         Page::LocalRules => ("Правила Рудника", "Local Practice Rules"),
     };
     Label::new(ru, en)
+}
+
+#[cfg(test)]
+mod crate_entry_tests {
+    use super::*;
+
+    #[test]
+    fn chest_lesson_is_reachable_without_displacing_worlds_or_done() {
+        let named = (0..5).map(|i| format!("Example {i}")).collect::<Vec<_>>();
+        for list in [0, 1] {
+            let rows = solo(&Options::default(), [false; 3], &named, list);
+            let demo = rows.iter().position(|row| row.label.ru == "Учебный сундук");
+            assert!(demo.is_some_and(|demo| rows[demo].enabled && rows[demo].action.is_some()));
+            let demo = demo.unwrap();
+            for i in 0..rows.len() {
+                if i != demo {
+                    assert!(rows[i].place.intersect(rows[demo].place).is_none());
+                }
+            }
+            for (w, h) in [(550., 420.), (1280., 720.), (1920., 1080.)] {
+                for scale in [85, 100, 115] {
+                    let layout = Layout::new(w, h, scale);
+                    let at = layout.rect(rows[demo].place).center();
+                    assert_eq!(row_at(&rows, &layout, at), Some(demo));
+                }
+            }
+        }
+    }
 }

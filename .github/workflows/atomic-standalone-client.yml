@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     env:
-      ATOMIC_RELEASE_BUILD: '812'
+      ATOMIC_RELEASE_BUILD: '813'
     outputs:
       sha: ${{ steps.check.outputs.sha }}
     steps:
@@ -39,7 +39,7 @@ jobs:
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic.exe).Path
           $encoding = [Text.Encoding]::GetEncoding(28591)
           $text = $encoding.GetString([IO.File]::ReadAllBytes($env:ATOMIC_TEST_EXE))
-          if (!$text.Contains('Atomic 0.8.12 #812') -or !$text.Contains('--atomic-menu') -or !$text.Contains('--atomic-game')) { throw 'Wrong build' }
+          if (!$text.Contains('Atomic 0.8.13 #813') -or !$text.Contains('--atomic-menu') -or !$text.Contains('--atomic-game')) { throw 'Wrong build' }
           $tiles = @(Get-ChildItem atomic-client/assets/tiles/*.png)
           if ($tiles.Count -ne 6) { throw 'Unexpected texture count' }
           foreach ($tile in $tiles) {
@@ -57,19 +57,19 @@ jobs:
           "SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
-          name: Atomic-812-windows-x64
+          name: Atomic-813-windows-x64
           path: rebel-launcher/target/release/Atomic.exe
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: Atomic-812-menu-screens
-          path: ${{ runner.temp }}/Atomic-812-menu-shots/*.png
+          name: Atomic-813-menu-screens
+          path: ${{ runner.temp }}/Atomic-813-menu-shots/*.png
           if-no-files-found: ignore
           retention-days: 30
   publish:
     needs: build
-    if: github.event.head_commit.message == 'Release Atomic 0.8.12 (standalone Windows build 812)'
+    if: github.event.head_commit.message == 'Release Atomic 0.8.13 (standalone Windows build 813)'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Atomic-812-windows-x64
+          name: Atomic-813-windows-x64
       - name: Publish only the verified EXE on a new tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,9 +86,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "$SHA256  Atomic.exe" | sha256sum -c -
-          tag=atomic-standalone-win-812
+          tag=atomic-standalone-win-813
           test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq length)" = 0
-          gh release create "$tag" Atomic.exe --target "$GITHUB_SHA" --latest=false --title 'Atomic 0.8.12 · Windows x64' --notes "В Руднике появилась отдельная сетка крафта 3×3 для каменной кирки и печи. Состав и позиции проверяются до расхода; выход из окна и неверная форма не забирают предметы. Быстрый крафт, печь, локальные текстуры и обновление сохранены. SHA-256: $SHA256."
+          gh release create "$tag" Atomic.exe --target "$GITHUB_SHA" --latest=false --title 'Atomic 0.8.13 · Windows x64' --notes "В меню одиночной игры появился отдельный Учебный сундук: клик или клавиши переносят добычу в панель, F5 сохраняет без повторного выпадения. Встроены правила одного проверенного контейнера, а не все таблицы. Старые миры и сценарии не менялись. SHA-256: $SHA256."
           digest=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.name=="Atomic.exe") | .digest')
           test "$digest" = "sha256:$SHA256"
   live:
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Update the original published 811 EXE, restart and Play
+      - name: Update the original published 812 EXE, restart and Play
         shell: pwsh
         env:
           EXPECTED_HASH: ${{ needs.build.outputs.sha }}

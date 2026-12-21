@@ -25,6 +25,10 @@ impl LootCrate {
         }
     }
 
+    pub(crate) fn is_from(&self, table: &str, seed: u64) -> bool {
+        self.table == table && self.seed == seed
+    }
+
     pub const fn generated(&self) -> bool {
         self.slots.is_some()
     }
