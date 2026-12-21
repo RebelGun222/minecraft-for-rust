@@ -1,0 +1,82 @@
+name: Atomic official VoxelCraft Windows preview
+on:
+  push:
+    branches: [atomic/voxelcraft-launcher-ci]
+    paths:
+      - 'official-voxelcraft-launcher/**'
+      - '.github/workflows/atomic-voxelcraft-launcher-ci.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/voxelcraft-launcher-ci'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: official-voxelcraft-launcher
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test and build Atomic on native Windows x64
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          cargo +1.100.0 test --locked
+          if ($LASTEXITCODE) { throw 'Atomic unit tests failed' }
+          cargo +1.100.0 build --release --locked
+          if ($LASTEXITCODE) { throw 'Atomic build failed' }
+          Get-FileHash target/release/Atomic.exe -Algorithm SHA256
+      - name: Obtain official VoxelCraft temporarily without running an installer
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'voxelcraft-official-ci'
+          New-Item -ItemType Directory -Path $base | Out-Null
+          function Fetch-Pinned([string]$url, [string]$destination, [string]$expected, [long]$maxBytes) {
+            curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 4 --max-time 150 --max-filesize $maxBytes --output $destination $url
+            if ($LASTEXITCODE) { throw "Download failed: $url" }
+            $size = (Get-Item -LiteralPath $destination).Length
+            if ($size -gt $maxBytes -or (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $expected) {
+              throw "Wrong bytes for $url"
+            }
+          }
+          $tool = Join-Path $base 'innoextract.exe'
+          $setup = Join-Path $base 'setup.exe'
+          Fetch-Pinned 'https://github.com/crazy-max/innoextract/releases/download/v1.13.0/innoextract-windows-amd64.exe' $tool '5700fb1e82e6812bb341b964470537161e07a127d29eecfe176f5198cf215a59' 6000000
+          Fetch-Pinned 'https://github.com/BrendanH18/VoxelCraft/releases/download/1.11/VoxelCraft-1.11.0-windows-x64-Setup.exe' $setup 'f30c166b02eabf4ace1747db9d6b404304c2f283439e6817794fd25b9a5da093' 14681038
+          # The pinned setup's LicenseFile only identifies MIT/Apache-2.0
+          # and included third-party notices. Do not execute Setup or agree to
+          # anything from CI; extract the single original PE to the runner.
+          & $tool --extract --include app/voxelcraft.exe --include app/LICENSE.txt --include app/LICENSE-MIT --include app/LICENSE-APACHE --include app/THIRD-PARTY-LICENSES.html --output-dir $base $setup
+          if ($LASTEXITCODE) { throw 'Stock VoxelCraft extraction failed' }
+          $game = Join-Path $base 'app/voxelcraft.exe'
+          if ((Get-Item -LiteralPath $game).Length -ne 36383232 -or (Get-FileHash -LiteralPath $game -Algorithm SHA256).Hash -ne '97301a5d7f4ca98a185ddc2771cbe59d4887f5df7e23c9897b49a9e98b72bf2c') {
+            throw 'Stock VoxelCraft executable bytes do not match'
+          }
+          foreach ($notice in @('LICENSE.txt','LICENSE-MIT','LICENSE-APACHE','THIRD-PARTY-LICENSES.html')) {
+            if (!(Test-Path -LiteralPath (Join-Path $base "app/$notice") -PathType Leaf)) { throw "Missing $notice" }
+          }
+          "OFFICIAL_VOXELCRAFT=$game" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Click Atomic and VoxelCraft through first run and world reopen
+        shell: powershell
+        run: |
+          $game = $env:OFFICIAL_VOXELCRAFT
+          if (!(Test-Path -LiteralPath $game -PathType Leaf)) { throw 'Verified game unavailable' }
+          & .\ci\test-gui.ps1 -AtomicExe 'target/release/Atomic.exe' -VoxelCraftExe $game
+      - name: Upload Atomic only, after Windows GUI assertions
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Atomic-0.9.0-preview-windows-x64
+          path: official-voxelcraft-launcher/target/release/Atomic.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload test window captures only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: atomic-preview-synthetic-window-evidence
+          path: ${{ runner.temp }}/atomic-gui-diagnostics/*.png
+          if-no-files-found: ignore
+          retention-days: 7
