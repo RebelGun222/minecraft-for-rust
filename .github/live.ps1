@@ -304,6 +304,22 @@ function Test-LocalPacks($Game,$Launcher) {
     Write-Host 'Local pack GUI: no package, corrupt package with playable fallback, automatic partial application, canonical priority, exact drawable pixels, file unchanged, successful reload and preserved existing profile/world.'
     return $ready
 }
+function Select-MenuPreference([IntPtr]$Window,[double]$X,[double]$Y,[int]$InputScale,[string]$Path,[string]$Language,[int]$Fov,[int]$OutputScale) {
+    # Don't compute the next click's position (or read the result) against
+    # the previous frame. Every click must persist its expected user setting.
+    $preset=if ($Language -eq 'ru') {'Ru'} else {'En'}
+    $m="Atomic client menu prefs: $preset $Fov $OutputScale"
+    $n=Get-MarkerCount $m
+    Send-MenuClick $Window $X $Y $InputScale
+    try {Wait-UpdateLog "$root/start.log" $m ($n+1)} catch {
+        $current=Get-Content -Raw $Path
+        throw "Click at [$X,$Y] scale=$InputScale did not persist $Language/$Fov/$OutputScale. Last stored options: $current"
+    }
+    $actual=Get-Content -Raw $Path | ConvertFrom-Json
+    if ($actual.language -ne $Language -or $actual.fov -ne $Fov -or $actual.menuScale -ne $OutputScale) {
+        throw "Persisted option differs: expected $Language/$Fov/$OutputScale; found $($actual.language)/$($actual.fov)/$($actual.menuScale)"
+    }
+}
 function Test-NewMenu($Game,$Launcher) {
     $mw=$Game.MainWindowHandle
     $prefs=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/client-options.json'
@@ -400,13 +416,15 @@ function Test-NewMenu($Game,$Launcher) {
     Send-Key $rw 13 0x1c
     Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned' 2
     Open-MenuPage $rw 115 280 'Language' 115
-    Send-MenuClick $rw 136 92 115 # Russian
+    Select-MenuPreference $rw 136 92 115 $prefs 'ru' 50 115
     Send-Key $rw 27 0x01
     Open-MenuPage $rw 187 280 'Settings' 115
     Open-MenuPage $rw 136 92 'Graphics' 115
-    Send-MenuClick $rw 344 92 115 # scale 85
-    Send-MenuClick $rw 344 92 85 # scale 100, preserve baseline test geometry thereafter
-    for ($i=0;$i -lt 9;$i++) {Send-MenuClick $rw 136 92} # restored FOV 45
+    Select-MenuPreference $rw 344 92 115 $prefs 'ru' 50 85
+    Select-MenuPreference $rw 344 92 85 $prefs 'ru' 50 100
+    foreach ($fov in @(60,70,80,90,100,110,30,40,45)) {
+        Select-MenuPreference $rw 136 92 100 $prefs 'ru' $fov 100
+    }
     $defaults=Get-Content -Raw $prefs|ConvertFrom-Json
     if ($defaults.language -ne 'ru' -or $defaults.fov -ne 45 -or $defaults.menuScale -ne 100) {throw 'Options did not restore expected defaults'}
     Send-Key $rw 27 0x01
