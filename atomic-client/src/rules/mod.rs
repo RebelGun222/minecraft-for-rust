@@ -40,6 +40,8 @@ pub struct Product {
     pub potion: Option<String>,
     #[serde(skip)]
     pub remaining_fraction: Option<f64>,
+    #[serde(skip)]
+    pub ominous_amplifier: Option<u8>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -48,7 +50,13 @@ impl Product {
             count: 1,
             potion: None,
             remaining_fraction: None,
+            ominous_amplifier: None,
         }
+    }
+    pub(crate) fn is_plain(&self) -> bool {
+        self.potion.is_none()
+            && self.remaining_fraction.is_none()
+            && self.ominous_amplifier.is_none()
     }
 }
 
@@ -155,6 +163,46 @@ pub enum ContextKind {
     Container,
 }
 
+/// Deliberately distinguish no ride from a caller that omitted the fact. A
+/// wholly or partially unknown entity is not a predicate result to invert.
+#[derive(Clone, Debug, Default)]
+pub enum Vehicle {
+    #[default]
+    Unknown,
+    OnFoot,
+    Riding {
+        kind: String,
+        tags: BTreeSet<String>,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fleece {
+    White,
+    Orange,
+    Magenta,
+    LightBlue,
+    Yellow,
+    Lime,
+    Pink,
+    Gray,
+    LightGray,
+    Cyan,
+    Purple,
+    Blue,
+    Brown,
+    Green,
+    Red,
+    Black,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SheepState {
+    pub color: Fleece,
+    pub sheared: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Actor {
     pub kind: String,
@@ -163,6 +211,9 @@ pub struct Actor {
     pub tags: BTreeSet<String>,
     pub mainhand: Option<String>,
     pub enchantments: BTreeMap<String, u8>,
+    pub vehicle: Vehicle,
+    pub raid_captain: Option<bool>,
+    pub sheep: Option<SheepState>,
 }
 #[derive(Clone, Debug)]
 pub struct LootContext {
@@ -248,6 +299,15 @@ impl Number {
                 )?;
                 Ok((0..n as u32).filter(|_| rng.unit() < p).count() as f64)
             }
+        }
+    }
+    fn literal_or_uniform_integer(&self) -> bool {
+        match self {
+            Self::Constant { value } => value.fract() == 0.,
+            Self::Uniform { min, max } => {
+                min.literal_or_uniform_integer() && max.literal_or_uniform_integer()
+            }
+            Self::Binomial { .. } => false,
         }
     }
     fn bounds(&self, depth: usize) -> Check<(f64, f64)> {
@@ -357,6 +417,23 @@ enum Condition {
         role: String,
         types: Choices,
     },
+    VehicleType {
+        role: String,
+        types: Choices,
+    },
+    KnownBaby {
+        role: String,
+        required: bool,
+    },
+    RaidCaptain {
+        role: String,
+        required: bool,
+    },
+    SheepState {
+        role: String,
+        color: Fleece,
+        sheared: bool,
+    },
     Biome {
         biomes: Choices,
     },
@@ -404,6 +481,10 @@ enum Action {
         potion: String,
         conditions: Vec<Condition>,
     },
+    SetOminousBottleAmplifier {
+        amplifier: Number,
+        conditions: Vec<Condition>,
+    },
     SetDamage {
         damage: Number,
         add: bool,
@@ -420,6 +501,7 @@ impl Action {
             | Self::ExplosionDecay { conditions }
             | Self::FurnaceSmelt { conditions }
             | Self::SetPotion { conditions, .. }
+            | Self::SetOminousBottleAmplifier { conditions, .. }
             | Self::SetDamage { conditions, .. } => conditions,
         }
     }
@@ -655,6 +737,15 @@ impl RuleSet {
             || format!("unknown item or item tag in {p:?}"),
         )
     }
+    fn actor_role(role: &str) -> Check<()> {
+        require(
+            matches!(
+                role,
+                "this" | "attacker" | "direct_attacker" | "attacking_player"
+            ),
+            || format!("unsupported actor role {role}"),
+        )
+    }
     fn item_test_refs(&self, p: &ToolTest, known: &BTreeSet<&str>) -> Check<()> {
         if let Some(items) = &p.items {
             self.item_refs(items, known)?;
@@ -704,6 +795,20 @@ impl RuleSet {
                     !chances.is_empty() && chances.iter().all(|v| (0. ..=1.).contains(v)),
                     || "empty or invalid chance list".into(),
                 )?,
+                Condition::VehicleType { role, types } => {
+                    Self::actor_role(role)?;
+                    require(
+                        !types.is_empty()
+                            && types.len() <= 256
+                            && types
+                                .iter()
+                                .all(|id| key(id.strip_prefix('#').unwrap_or(id))),
+                        || "invalid vehicle type or tag reference".into(),
+                    )?;
+                }
+                Condition::KnownBaby { role, .. }
+                | Condition::RaidCaptain { role, .. }
+                | Condition::SheepState { role, .. } => Self::actor_role(role)?,
                 _ => {}
             }
         }
@@ -747,6 +852,13 @@ impl RuleSet {
                         }
                     };
                     require(valid, || "missing or invalid bonus parameters".into())?;
+                }
+                Action::SetOminousBottleAmplifier { amplifier, .. } => {
+                    let (lo, hi) = amplifier.bounds(0)?;
+                    require(
+                        lo >= 0. && hi <= 4. && amplifier.literal_or_uniform_integer(),
+                        || "bottle amplifier must have a proven integer 0..4 range".into(),
+                    )?;
                 }
                 Action::SetPotion { potion, .. } => {
                     require(key(potion), || "invalid potion key".into())?

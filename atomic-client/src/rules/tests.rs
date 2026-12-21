@@ -353,3 +353,203 @@ fn explicit_pinned_container_packet_keeps_its_context_and_allowed_output_types()
             .is_err()
     );
 }
+
+#[test]
+fn a_full_entity_predicate_package_preserves_the_three_typed_forms() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let base = "minecraft:gameplay/fishing";
+    for predicate in [
+        serde_json::json!({"op":"vehicle_type","role":"this","types":["#minecraft:test_rideable"]}),
+        serde_json::json!({"op":"raid_captain","role":"this","required":true}),
+        serde_json::json!({"op":"sheep_state","role":"this","color":"red","sheared":false}),
+    ] {
+        raw["loot"][base]["context"] = serde_json::json!("entity");
+        raw["loot"][base]["pools"][0]["entries"][1]["conditions"][0] = predicate;
+        assert!(
+            RuleSet::parse(raw.to_string().as_bytes()).is_ok(),
+            "invalid typed entity predicate: {raw}"
+        );
+    }
+}
+
+#[test]
+fn a_bottle_modifier_is_typed_and_does_not_disappear_into_plain_items() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let key = "minecraft:gameplay/fishing";
+    raw["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!("minecraft:ominous_bottle"));
+    raw["loot"][key]["pools"][0]["entries"] = serde_json::json!([{
+        "kind":"item", "item":"minecraft:ominous_bottle", "weight": 1, "quality":0,
+        "conditions":[], "functions":[{"op":"set_ominous_bottle_amplifier", "conditions":[],
+        "amplifier":{"op":"uniform","min":{"op":"constant","value":0},"max":{"op":"constant","value":4}}}]
+    }]);
+    let r = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    let ctx = LootContext::empty(ContextKind::Fishing);
+    let mut seen = BTreeSet::new();
+    for seed in 0..128 {
+        let v = r.roll(key, &ctx, seed).unwrap();
+        let x = &v[0];
+        assert_eq!(x.item, "minecraft:ominous_bottle");
+        assert!(!x.is_plain());
+        seen.insert(x.ominous_amplifier.unwrap());
+    }
+    assert_eq!(seen, BTreeSet::from([0, 1, 2, 3, 4]));
+    let action = &mut raw["loot"][key]["pools"][0]["entries"][0]["functions"][0];
+    action["amplifier"]["max"]["value"] = serde_json::json!(4.5);
+    assert!(RuleSet::parse(raw.to_string().as_bytes()).is_err());
+    raw["loot"][key]["pools"][0]["entries"][0]["functions"][0]["amplifier"]["max"]["value"] =
+        serde_json::json!(4);
+    raw["loot"][key]["pools"][0]["entries"][0]["item"] = serde_json::json!("minecraft:coal");
+    assert!(
+        RuleSet::parse(raw.to_string().as_bytes())
+            .unwrap()
+            .roll(key, &ctx, 0)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_negated_vehicle_predicate_is_not_true_when_the_context_is_unknown() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let old = "minecraft:gameplay/fishing";
+    let table = "minecraft:entities/test";
+    let mut tab = raw["loot"].as_object_mut().unwrap().remove(old).unwrap();
+    tab["context"] = serde_json::json!("entity");
+    tab["pools"][0]["entries"] = serde_json::json!([{
+        "kind":"item", "item":"minecraft:coal", "weight":1, "quality":0, "functions":[],
+        "conditions":[{"op":"inverted", "term":{"op":"vehicle_type", "role":"this", "types":["#minecraft:test_rideable"]}}]
+    }]);
+    raw["loot"][table] = tab;
+    let rules = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    let mut ctx = LootContext::empty(ContextKind::Entity);
+    assert!(
+        rules
+            .roll(table, &ctx, 0)
+            .unwrap_err()
+            .contains("actor this")
+    );
+    ctx.actors.insert("this".into(), Actor::default());
+    assert!(
+        rules
+            .roll(table, &ctx, 0)
+            .unwrap_err()
+            .contains("known vehicle")
+    );
+    ctx.actors.get_mut("this").unwrap().vehicle = Vehicle::Riding {
+        kind: "minecraft:horse".into(),
+        tags: BTreeSet::from(["minecraft:test_rideable".into()]),
+    };
+    assert!(rules.roll(table, &ctx, 0).unwrap().is_empty());
+    ctx.actors.get_mut("this").unwrap().vehicle = Vehicle::OnFoot;
+    assert_eq!(
+        rules.roll(table, &ctx, 0).unwrap()[0].item,
+        "minecraft:coal"
+    );
+    raw["loot"][table]["pools"][0]["entries"][0]["conditions"][0]["term"]["types"] =
+        serde_json::json!(["#typo"]);
+    assert!(
+        RuleSet::parse(raw.to_string().as_bytes())
+            .unwrap_err()
+            .contains("vehicle type")
+    );
+}
+
+#[test]
+fn exact_entity_and_containers_depend_on_context_and_keep_ominous_levels() {
+    let Some(entity_file) = std::env::var_os("ATOMIC_TEST_ENTITY_EXTENDED") else {
+        return;
+    };
+    let Some(container_file) = std::env::var_os("ATOMIC_TEST_CONTAINER_EXTENDED") else {
+        panic!("supply both pinned cohorts");
+    };
+    let rules = RuleSet::load_path(Path::new(&entity_file)).unwrap();
+    let containers = RuleSet::load_path(Path::new(&container_file)).unwrap();
+    assert_eq!(
+        rules
+            .loot
+            .values()
+            .filter(|t| t.context == ContextKind::Entity)
+            .count(),
+        103
+    );
+    assert_eq!(containers.counts(), (0, 34));
+    let mut ctx = LootContext::empty(ContextKind::Entity);
+    ctx.killed_by_player = Some(true);
+    let mut actor = Actor {
+        kind: "minecraft:sheep".into(),
+        sheep: Some(SheepState {
+            color: Fleece::Red,
+            sheared: false,
+        }),
+        flags: BTreeMap::from([("is_on_fire".into(), false), ("is_baby".into(), false)]),
+        vehicle: Vehicle::OnFoot,
+        ..Default::default()
+    };
+    ctx.actors.insert("this".into(), actor.clone());
+    let sheep_name = "minecraft:entities/sheep";
+    let drop = rules.roll(sheep_name, &ctx, 31).unwrap();
+    assert!(drop.iter().any(|d| d.item == "minecraft:red_wool"));
+    actor.sheep.as_mut().unwrap().sheared = true;
+    ctx.actors.insert("this".into(), actor.clone());
+    assert!(
+        rules
+            .roll(sheep_name, &ctx, 31)
+            .unwrap()
+            .iter()
+            .all(|d| !d.item.ends_with("_wool"))
+    );
+    actor.sheep = None;
+    ctx.actors.insert("this".into(), actor.clone());
+    assert!(
+        rules
+            .roll(sheep_name, &ctx, 31)
+            .unwrap_err()
+            .contains("fleece")
+    );
+    actor.kind = "minecraft:pillager".into();
+    actor.raid_captain = Some(false);
+    ctx.actors.insert("this".into(), actor.clone());
+    let pillager = "minecraft:entities/pillager";
+    assert!(
+        rules
+            .roll(pillager, &ctx, 9)
+            .unwrap()
+            .iter()
+            .all(|d| d.ominous_amplifier.is_none())
+    );
+    actor.raid_captain = Some(true);
+    ctx.actors.insert("this".into(), actor.clone());
+    let bottles = (0..128)
+        .flat_map(|seed| rules.roll(pillager, &ctx, seed).unwrap())
+        .filter_map(|d| d.ominous_amplifier)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(bottles, BTreeSet::from([0, 1, 2, 3, 4]));
+    for (name, mount) in [
+        ("husk", "camel_husk"),
+        ("zombie", "zombie_horse"),
+        ("zombie", "chicken"),
+    ] {
+        actor.kind = format!("minecraft:{name}");
+        actor.vehicle = Vehicle::Riding {
+            kind: format!("minecraft:{mount}"),
+            tags: BTreeSet::new(),
+        };
+        ctx.actors.insert("this".into(), actor.clone());
+        let t = format!("minecraft:entities/{name}");
+        assert!(rules.roll(&t, &ctx, 27).is_ok());
+    }
+    let context = LootContext::empty(ContextKind::Container);
+    for (name, allowed) in [
+        ("reward_common", BTreeSet::from([0, 1])),
+        ("reward_ominous_common", BTreeSet::from([2, 3, 4])),
+    ] {
+        let table = format!("minecraft:chests/trial_chambers/{name}");
+        let levels = (0..512)
+            .flat_map(|seed| containers.roll(&table, &context, seed).unwrap())
+            .filter_map(|d| d.ominous_amplifier)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(levels, allowed);
+    }
+}

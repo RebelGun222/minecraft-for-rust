@@ -72,7 +72,7 @@ impl LootCrate {
         }
         let mut pending: [Option<GridStack>; SLOTS] = std::array::from_fn(|_| None);
         for p in rules.roll(&self.table, context, self.seed)? {
-            require(p.potion.is_none() && p.remaining_fraction.is_none(), || {
+            require(p.is_plain(), || {
                 "cannot store a component-bearing result in this crate".into()
             })?;
             let cap = rules.checked_grid_limit(&p.item, &limit)?;

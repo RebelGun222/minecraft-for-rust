@@ -32,6 +32,41 @@ class RuleImportTest(unittest.TestCase):
         self.assertEqual((e['kind'],e['weight'],e['quality']),('table',85,-1))
         self.assertEqual(e['conditions'],[{'op':'open_water','required':True}])
 
+    def test_entity_vehicle_and_baby_are_a_conjunction(self):
+        raw={'type':'minecraft:entity_properties','entity':'this','predicate':{
+            'minecraft:flags':{'is_baby':True},
+            'minecraft:vehicle':{'minecraft:entity_type':'#minecraft:test_rideable'}}}
+        p=rules.condition(raw,{})
+        self.assertEqual(p['op'],'all_of')
+        self.assertEqual(p['terms'],[
+            {'op':'known_baby','role':'this','required':True},
+            {'op':'vehicle_type','role':'this','types':['#minecraft:test_rideable']}])
+        raw['predicate']['minecraft:vehicle']['minecraft:unsupported']=42
+        with self.assertRaisesRegex(rules.Unsupported,'unsupported fields'):
+            rules.condition(raw,{})
+
+    def test_raider_and_sheep_require_typed_data(self):
+        raw={'type':'minecraft:entity_properties','entity':'this','predicate':{
+            'minecraft:type_specific/raider':{'is_captain':True}}}
+        self.assertEqual(rules.condition(raw,{}),{'op':'raid_captain','role':'this','required':True})
+        raw['predicate']={'minecraft:type_specific/sheep':{'sheared':False},
+                          'minecraft:components':{'minecraft:sheep/color':'red'}}
+        self.assertEqual(rules.condition(raw,{}),{'op':'sheep_state','role':'this','sheared':False,'color':'red'})
+        raw['predicate']['minecraft:components']['minecraft:sheep/color']='made_up'
+        with self.assertRaisesRegex(rules.Unsupported,'color'):
+            rules.condition(raw,{})
+
+    def test_ominous_bottle_retains_its_typed_provider(self):
+        raw={'type':'minecraft:set_ominous_bottle_amplifier','amplifier':{
+            'type':'minecraft:uniform','min':0,'max':4}}
+        out=rules.modifier(raw,{})
+        self.assertEqual(out['op'],'set_ominous_bottle_amplifier')
+        self.assertEqual(out['amplifier'],{'op':'uniform','min':{'op':'constant','value':0},
+                         'max':{'op':'constant','value':4}})
+        raw['unexpected']=True
+        with self.assertRaisesRegex(rules.Unsupported,'unsupported fields'):
+            rules.modifier(raw,{})
+
     def test_reference_cycle_unknown_and_unsupported_are_not_silently_removed(self):
         self.assertEqual(rules.expand_tags({'minecraft:tools':['minecraft:stick']}, {'minecraft:stick'}),
                          {'minecraft:tools':['minecraft:stick']})

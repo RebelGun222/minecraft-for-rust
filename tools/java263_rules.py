@@ -187,6 +187,23 @@ def condition(c,predicates,active=frozenset()):
         if set(e)=={'minecraft:type_specific/fishing_hook'} and role=='this':
             q=e['minecraft:type_specific/fishing_hook']; check(q,'in_open_water',t)
             return {'op':'open_water','required':boo(q['in_open_water'],t)}
+        if set(e) in ({'minecraft:vehicle'}, {'minecraft:flags','minecraft:vehicle'}):
+            q=e['minecraft:vehicle']; check(q,'minecraft:entity_type','vehicle predicate')
+            target={'op':'vehicle_type','role':role,'types':ingredient(q['minecraft:entity_type'])}
+            if 'minecraft:flags' not in e: return target
+            flags=e['minecraft:flags']; check(flags,'is_baby','vehicle flags')
+            return {'op':'all_of','terms':[{'op':'known_baby','role':role,
+                    'required':boo(flags['is_baby'],'vehicle is_baby')}, target]}
+        if set(e)=={'minecraft:type_specific/raider'}:
+            q=e['minecraft:type_specific/raider']; check(q,'is_captain','raider predicate')
+            return {'op':'raid_captain','role':role,'required':boo(q['is_captain'],t)}
+        if set(e)=={'minecraft:components','minecraft:type_specific/sheep'}:
+            q=e['minecraft:type_specific/sheep']; check(q,'sheared','sheep predicate')
+            c=e['minecraft:components']; check(c,'minecraft:sheep/color','sheep components')
+            color=c['minecraft:sheep/color']
+            need(isinstance(color,str) and color in ('white','orange','magenta','light_blue','yellow','lime',
+                'pink','gray','light_gray','cyan','purple','blue','brown','green','red','black'),'unknown wool color')
+            return {'op':'sheep_state','role':role,'sheared':boo(q['sheared'],t),'color':color}
         if set(e)=={'minecraft:flags'}:
             return {'op':'entity_flags','role':role,'flags':{k:boo(v,t) for k,v in e['minecraft:flags'].items()}}
         if set(e)=={'minecraft:equipment'}:
@@ -226,6 +243,16 @@ def modifier(m,preds):
         check(m,common,t)
     elif t=='set_potion':
         check(m,common+'id',t); out['potion']=ident(m['id'])
+    elif t=='set_ominous_bottle_amplifier':
+        check(m,common+'amplifier',t)
+        amp=provider(m['amplifier'])
+        def finite_int(x):
+            if x['op']=='constant': return (integer(x['value'],t,0,4),)*2
+            need(x['op']=='uniform','unverified amplifier provider '+x['op'])
+            low,high=finite_int(x['min']),finite_int(x['max'])
+            need(low[1]<=high[0],'inverted amplifier interval')
+            return (low[0],high[1])
+        finite_int(amp); out['amplifier']=amp
     elif t=='set_damage':
         check(m,common+'damage add',t); out.update(damage=provider(m['damage']),add=boo(m.get('add',False),t))
     else:

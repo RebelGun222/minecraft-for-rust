@@ -478,12 +478,7 @@ impl Survival {
                 .fold(0_u64, |s, v| s.rotate_left(21) ^ u64::from(*v as u32));
             match self.rules().roll(table, &ctx, seed) {
                 Ok(ref q) if q.is_empty() => None,
-                Ok(ref q)
-                    if q.len() == 1
-                        && q[0].count == 1
-                        && q[0].potion.is_none()
-                        && q[0].remaining_fraction.is_none() =>
-                {
+                Ok(ref q) if q.len() == 1 && q[0].count == 1 && q[0].is_plain() => {
                     match catalog().item_from_java(&q[0].item) {
                         Some(i) => Some(i),
                         None => {

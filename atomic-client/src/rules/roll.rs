@@ -117,11 +117,57 @@ impl<'a> Runner<'a> {
                     a.kind == *k || k.strip_prefix('#').is_some_and(|t| a.tags.contains(t))
                 })
             }),
+            Condition::VehicleType { role, types } => match &self.actor(role)?.vehicle {
+                Vehicle::Unknown => return Err("loot requires known vehicle state".into()),
+                Vehicle::OnFoot => false,
+                Vehicle::Riding { kind, tags } => {
+                    require(key(kind) && tags.iter().all(|tag| key(tag)), || {
+                        "invalid vehicle runtime identity".into()
+                    })?;
+                    types.iter().any(|id| {
+                        id.strip_prefix('#')
+                            .map_or_else(|| id == kind, |tag| tags.contains(tag))
+                    })
+                }
+            },
+            Condition::KnownBaby { role, required } => {
+                *self
+                    .actor(role)?
+                    .flags
+                    .get("is_baby")
+                    .ok_or("loot requires known actor age")?
+                    == *required
+            }
+            Condition::RaidCaptain { role, required } => {
+                self.actor(role)?
+                    .raid_captain
+                    .ok_or("loot requires known raid captain flag")?
+                    == *required
+            }
+            Condition::SheepState {
+                role,
+                color,
+                sheared,
+            } => {
+                self.actor(role)?
+                    .sheep
+                    .ok_or("loot requires known fleece and sheared state")?
+                    == SheepState {
+                        color: *color,
+                        sheared: *sheared,
+                    }
+            }
             Condition::Biome { biomes } => {
                 let k = ctx.biome.as_deref().ok_or("loot requires biome context")?;
                 biomes.iter().any(|i| i == k)
             }
         })
+    }
+    fn actor(&self, role: &str) -> Check<&Actor> {
+        self.ctx
+            .actors
+            .get(role)
+            .ok_or_else(|| format!("loot requires actor {role}"))
     }
     fn tool(
         &self,
@@ -368,6 +414,16 @@ impl<'a> Runner<'a> {
                     }
                 }
                 Action::SetPotion { potion, .. } => p.potion = Some(potion.clone()),
+                Action::SetOminousBottleAmplifier { amplifier, .. } => {
+                    require(p.item == "minecraft:ominous_bottle", || {
+                        "bottle modifier on a non-bottle item".into()
+                    })?;
+                    let n = amplifier.value(&mut self.rng, true)?;
+                    require((0. ..=4.).contains(&n), || {
+                        "bottle amplifier is out of range".into()
+                    })?;
+                    p.ominous_amplifier = Some(n as u8);
+                }
                 Action::SetDamage { damage, add, .. } => {
                     let fraction = damage.value(&mut self.rng, false)?;
                     p.remaining_fraction = Some(

@@ -39,10 +39,9 @@ impl RuleSet {
         limit: &impl Fn(&str) -> Option<u16>,
     ) -> Check<(GridStack, u16)> {
         let cap = self.checked_grid_limit(&p.item, limit)?;
-        require(
-            (1..=cap).contains(&p.count) && p.potion.is_none() && p.remaining_fraction.is_none(),
-            || format!("unavailable stack payload or count for {}", p.item),
-        )?;
+        require((1..=cap).contains(&p.count) && p.is_plain(), || {
+            format!("unavailable stack payload or count for {}", p.item)
+        })?;
         Ok((
             GridStack {
                 item: p.item.clone(),
