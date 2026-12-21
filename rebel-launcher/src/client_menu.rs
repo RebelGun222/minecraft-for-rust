@@ -362,6 +362,7 @@ pub(super) async fn run() {
         let mut play = None;
         let mut crate_trial = false;
         let mut slab_trial = false;
+        let mut stair_trial = false;
         match action {
             Some(Action::Exit) => return,
             Some(Action::Back) => {
@@ -394,6 +395,7 @@ pub(super) async fn run() {
             }
             Some(Action::CratePractice) => crate_trial = true,
             Some(Action::SlabPractice) => slab_trial = true,
+            Some(Action::StairPractice) => stair_trial = true,
             Some(Action::Named(i)) => {
                 if let Some(world) = named.get(i) {
                     let mut p = paths.clone();
@@ -532,9 +534,11 @@ pub(super) async fn run() {
             }
             Some(Action::Stay | Action::Save | Action::Leave) | None => {}
         }
-        if crate_trial || slab_trial {
+        if crate_trial || slab_trial || stair_trial {
             let mut spot = paths.clone();
-            spot.world.set_file_name(if slab_trial {
+            spot.world.set_file_name(if stair_trial {
+                "stairs-practice.json"
+            } else if slab_trial {
                 "slab-practice.json"
             } else {
                 "crate-practice.json"
@@ -544,7 +548,10 @@ pub(super) async fn run() {
                 Ok(_lock) => {
                     packs.refresh();
                     let art = packs.art(spot.resources);
-                    if slab_trial {
+                    if stair_trial {
+                        eprintln!("Atomic client world: StairPractice");
+                        atomic_client::play_stair_practice(&spot.world, view, art, &fonts.ui).await;
+                    } else if slab_trial {
                         eprintln!("Atomic client world: SlabPractice");
                         atomic_client::play_slab_practice(&spot.world, view, art, &fonts.ui).await;
                     } else {

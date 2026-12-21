@@ -1,6 +1,6 @@
 [package]
 name = "rebel-launcher"
-version = "0.8.14"
+version = "0.8.15"
 edition = "2024"
 rust-version = "1.95"
 license = "LGPL-3.0-or-later"

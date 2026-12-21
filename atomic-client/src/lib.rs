@@ -66,7 +66,10 @@ pub mod resource_packs;
 pub mod rules;
 mod slab_practice;
 mod slab_practice_view;
+mod stair_practice;
+mod stair_practice_view;
 pub use slab_practice_view::play_slab_practice;
+pub use stair_practice_view::play_stair_practice;
 mod survival;
 use geometry::{Aabb, SlabKind};
 pub use materials::{Material, Tile};
@@ -87,6 +90,7 @@ pub struct World {
     materials: BTreeMap<Cell, Material>,
     wood_axes: BTreeMap<Cell, Axis>,
     slabs: BTreeMap<Cell, SlabKind>,
+    stairs: BTreeMap<Cell, stair_practice::State>,
 }
 
 impl World {
@@ -98,6 +102,7 @@ impl World {
             materials: BTreeMap::new(),
             wood_axes: BTreeMap::new(),
             slabs: BTreeMap::new(),
+            stairs: BTreeMap::new(),
         }
     }
 
@@ -136,6 +141,7 @@ impl World {
             materials,
             wood_axes,
             slabs: BTreeMap::new(),
+            stairs: BTreeMap::new(),
         })
     }
 
@@ -163,7 +169,7 @@ impl World {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
-        if !self.slabs.is_empty() {
+        if !self.slabs.is_empty() || !self.stairs.is_empty() {
             return Err("use the dedicated practice save for shape states".into());
         }
         let mut next = self.document();
@@ -186,6 +192,7 @@ impl World {
         }
         self.materials.remove(&cell);
         self.slabs.remove(&cell);
+        self.stairs.remove(&cell);
         self.wood_axes.remove(&cell);
         self.blocks.remove(&cell)
     }
@@ -244,6 +251,48 @@ impl World {
         }
         self.slabs.insert(cell, form);
         true
+    }
+
+    pub(crate) fn stair(&self, cell: Cell) -> Option<stair_practice::State> {
+        self.stairs.get(&cell).copied()
+    }
+
+    pub(crate) fn put_stair(&mut self, cell: Cell, state: stair_practice::State) -> bool {
+        if !allowed(cell)
+            || cell[1] < 1
+            || self.stair(cell) == Some(state)
+            || (self.stair(cell).is_none() && !self.place(cell, Material::Stone))
+        {
+            return false;
+        }
+        self.stairs.insert(cell, state);
+        true
+    }
+
+    pub(crate) fn quarter_mask(&self, cell: Cell) -> u8 {
+        if let Some(s) = self.stair(cell) {
+            return s.mask();
+        }
+        if !self.solid(cell) {
+            return 0;
+        }
+        match self.slab(cell) {
+            Some(SlabKind::Bottom) => 0x0f,
+            Some(SlabKind::Top) => 0xf0,
+            _ => 0xff,
+        }
+    }
+
+    pub(crate) fn collision_boxes(&self, cell: Cell) -> [Option<Aabb>; 4] {
+        let mut a = [None; 4];
+        if let Some(s) = self.stair(cell) {
+            for (dest, shape) in a.iter_mut().zip(s.pieces()) {
+                *dest = Some(shape.at(cell));
+            }
+        } else {
+            a[0] = self.shape(cell);
+        }
+        a
     }
 
     pub fn wood_axis(&self, cell: Cell) -> Option<Axis> {

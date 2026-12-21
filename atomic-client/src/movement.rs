@@ -76,7 +76,12 @@ impl Player {
             for y in lo.y..=hi.y {
                 for z in lo.z..=hi.z {
                     let cell = [x, y, z];
-                    if let Some(shape) = world.shape(cell).filter(|s| body.overlaps(*s)) {
+                    for shape in world
+                        .collision_boxes(cell)
+                        .into_iter()
+                        .flatten()
+                        .filter(|s| body.overlaps(*s))
+                    {
                         let v = shape.endpoints()[usize::from(!positive)][axis] as f32;
                         face = Some(if positive {
                             face.unwrap_or(v).min(v)
@@ -102,7 +107,31 @@ impl Player {
         false
     }
 
+    fn walk_axis(&mut self, world: &World, axis: usize, d: f32, half_step: bool) {
+        let origin = self.feet;
+        if !self.slide(world, axis, d) || !half_step || self.speed_y != 0. {
+            return;
+        }
+        let blocked = self.feet;
+        self.feet = origin;
+        let grounded = self.slide(world, 1, -0.002);
+        self.feet = origin;
+        if !grounded || self.slide(world, 1, 0.5) || self.slide(world, axis, d) {
+            self.feet = blocked;
+            return;
+        }
+        self.slide(world, 1, -0.5);
+    }
+
     pub fn tick(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
+        self.tick_inner(world, dir, jump, dt, false)
+    }
+
+    pub fn tick_with_half_step(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
+        self.tick_inner(world, dir, jump, dt, true)
+    }
+
+    fn tick_inner(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32, half_step: bool) {
         let dt = dt.clamp(0., 0.05);
         if self.flying {
             let eye = self.eye() + dir.normalize_or_zero() * 6. * dt;
@@ -122,8 +151,8 @@ impl Player {
         let steps = (dt * 120.).ceil().max(1.) as usize;
         let h = dt / steps as f32;
         for _ in 0..steps {
-            self.slide(world, 0, velocity.x * h);
-            self.slide(world, 2, velocity.z * h);
+            self.walk_axis(world, 0, velocity.x * h, half_step);
+            self.walk_axis(world, 2, velocity.z * h, half_step);
             self.speed_y = (self.speed_y - 24. * h).max(-24.);
             if self.slide(world, 1, self.speed_y * h) {
                 self.speed_y = 0.;
