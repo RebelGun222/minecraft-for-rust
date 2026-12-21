@@ -1,3 +1,7 @@
+use crate::normal_crafting::{
+    Crafting as NormalCraft, Mouse as InventoryMouse, Slot as InventorySlot,
+};
+use crate::normal_inventory_view::NormalLayout;
 use crate::rules::RuleSet;
 use crate::{
     Axis, Cell, Material, app,
@@ -31,6 +35,7 @@ enum Overlay {
     Craft(Station),
     Furnace(Cell),
     ReservedGrid,
+    NormalInventory,
 }
 
 struct ReservedGrid {
@@ -145,6 +150,18 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
                 ..Default::default()
             },
         );
+    } else if stack.item == Item::CobblestoneSlab {
+        let (_, tex, _) = textures.face(Material::Cobblestone, [0, 1, 0], Axis::Y);
+        draw_texture_ex(
+            tex,
+            center.x - side * 0.5,
+            center.y - side * 0.25,
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(vec2(side, side * 0.5)),
+                ..Default::default()
+            },
+        );
     } else if let Some(material) = catalog().item(stack.item).place {
         hotbar::draw_icon(icon, textures, material, center, side);
     } else {
@@ -228,6 +245,113 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
             side * remaining,
             2.,
             GREEN,
+        );
+    }
+}
+
+fn normal_inventory_panel(
+    editor: &mut NormalCraft,
+    pointer: Vec2,
+    available: bool,
+    textures: &GpuArt,
+    icon: &mut Mesh,
+    message: &mut String,
+) {
+    let layout = NormalLayout::new(screen_width(), screen_height(), editor.side());
+    let k = layout.scale;
+    if available && let Some(slot) = layout.target(pointer) {
+        let button = if is_mouse_button_pressed(MouseButton::Left) {
+            Some(InventoryMouse::Left)
+        } else if is_mouse_button_pressed(MouseButton::Right) {
+            Some(InventoryMouse::Right)
+        } else {
+            None
+        };
+        if let Some(button) = button {
+            let before = if slot == InventorySlot::Output {
+                editor.preview()
+            } else {
+                None
+            };
+            match editor.click(slot, button) {
+                Ok(()) => {
+                    message.clear();
+                    if let Some(stack) = before {
+                        eprintln!(
+                            "Atomic survival craft: {} x{}",
+                            stack.item.label(),
+                            stack.count
+                        );
+                    }
+                }
+                Err(e) => *message = e,
+            }
+        }
+    }
+    let panel = layout.panel;
+    draw_rectangle(
+        panel.x,
+        panel.y,
+        panel.w,
+        panel.h,
+        Color::from_rgba(29, 31, 42, 247),
+    );
+    let caption = if editor.side() == 2 {
+        "Inventory"
+    } else {
+        "Crafting Table"
+    };
+    draw_text(
+        caption,
+        panel.x + 14. * k,
+        panel.y + 19. * k,
+        17. * k,
+        WHITE,
+    );
+    draw_text(
+        "E / Esc",
+        panel.x + 256. * k,
+        panel.y + 19. * k,
+        13. * k,
+        LIGHTGRAY,
+    );
+    draw_text("→", panel.x + 180. * k, panel.y + 73. * k, 20. * k, WHITE);
+    let preview = editor.preview();
+    for (slot, r) in layout.slots() {
+        let hover = r.contains(pointer);
+        let color = if hover {
+            Color::from_rgba(83, 87, 107, 255)
+        } else {
+            Color::from_rgba(54, 58, 77, 255)
+        };
+        draw_rectangle(r.x, r.y, r.w, r.h, color);
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, k, Color::from_rgba(116, 119, 135, 255));
+        let stack = match slot {
+            InventorySlot::Hot(i) => editor.hot[i],
+            InventorySlot::Bag(i) => editor.bag[i],
+            InventorySlot::Ingredient(i) => editor.ingredients[i / 3][i % 3],
+            InventorySlot::Output => preview,
+        };
+        if let Some(stack) = stack {
+            draw_stack(stack, r.center(), 18. * k, textures, icon);
+        }
+    }
+    if !message.is_empty() {
+        draw_text(
+            message,
+            panel.x + 13. * k,
+            panel.y + 107. * k,
+            12. * k,
+            LIGHTGRAY,
+        );
+    }
+    if let Some(stack) = editor.cursor() {
+        draw_stack(
+            stack,
+            pointer + Vec2::splat(8. * k),
+            19. * k,
+            textures,
+            icon,
         );
     }
 }
@@ -773,6 +897,7 @@ pub async fn play_with_art(
     view: crate::ClientView,
     art: ArtInput,
 ) {
+    let normal_rules = if practice { None } else { rules.clone() };
     let opening = if practice {
         Survival::open_mode(&path, true, rules)
     } else {
@@ -798,15 +923,22 @@ pub async fn play_with_art(
     let mut geometry = app::mesh(&world, &textures);
     let mut player = Player::spawn(&world);
     let (mut yaw, mut pitch) = (0_f32, -0.55_f32);
-    let mut captured = false;
+    let mut captured = !practice && return_to_client;
+    capture(captured);
     let mut menu = None;
+    let mut editor: Option<NormalCraft> = None;
     let mut grid = ReservedGrid::default();
     let mut selected = 0;
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
-        if return_to_client && menu.is_none() && !captured && is_key_pressed(KeyCode::Escape) {
+        if return_to_client
+            && menu.is_none()
+            && (!captured || !practice)
+            && is_key_pressed(KeyCode::Escape)
+        {
+            capture(false);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
@@ -814,6 +946,10 @@ pub async fn play_with_art(
                     Ok(()) => return,
                     Err(e) => message = format!("Save failed: {e}"),
                 },
+            }
+            capture(captured);
+            if !practice {
+                continue;
             }
         }
         let mut switched = false;
@@ -825,11 +961,22 @@ pub async fn play_with_art(
         let e = is_key_pressed(KeyCode::E);
         if let Some((_, resume)) = menu {
             if escape || e {
-                menu = None;
-                grid = ReservedGrid::default();
-                captured = resume;
-                capture(captured);
-                switched = true;
+                let closing = editor
+                    .as_ref()
+                    .map_or(Ok(()), |active| active.close(&mut state));
+                if let Err(e) = closing {
+                    message = e;
+                    switched = true;
+                } else {
+                    if editor.take().is_some() {
+                        eprintln!("Atomic survival inventory: closed");
+                    }
+                    menu = None;
+                    grid = ReservedGrid::default();
+                    captured = resume;
+                    capture(captured);
+                    switched = true;
+                }
             }
         } else if escape && captured {
             captured = false;
@@ -855,11 +1002,64 @@ pub async fn play_with_art(
             let axis = |a, b| is_key_down(a) as i32 as f32 - is_key_down(b) as i32 as f32;
             let dir = flat * axis(KeyCode::W, KeyCode::S)
                 + flat.cross(Vec3::Y) * axis(KeyCode::D, KeyCode::A);
-            player.tick(&world, dir, is_key_pressed(KeyCode::Space), dt);
+            if practice {
+                player.tick(&world, dir, is_key_pressed(KeyCode::Space), dt);
+            } else {
+                player.tick_with_half_step(&world, dir, is_key_pressed(KeyCode::Space), dt);
+            }
         }
         let eye = player.eye();
-        let target = hit(&world, eye.to_array(), look.to_array(), 5.);
-        if menu.is_none() && !switched && e {
+        let slab_target = if practice {
+            None
+        } else {
+            crate::slab_practice::select(
+                &world,
+                eye.to_array().map(f64::from),
+                look.to_array().map(f64::from),
+                5.,
+            )
+        };
+        let target = if practice {
+            hit(&world, eye.to_array(), look.to_array(), 5.)
+        } else {
+            slab_target.map(|s| {
+                (
+                    s.cell,
+                    s.hit.face.map(|f| {
+                        let mut c = s.cell;
+                        c[f.axis] += if f.positive { 1 } else { -1 };
+                        c
+                    }),
+                )
+            })
+        };
+        let normal_station = if !practice && menu.is_none() && !switched {
+            if e {
+                Some(Station::Hands)
+            } else if captured
+                && is_mouse_button_pressed(MouseButton::Right)
+                && target.is_some_and(|(c, _)| world.material(c) == Some(Material::CraftingTable))
+            {
+                Some(Station::Workbench)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(station) = normal_station {
+            editor = Some(NormalCraft::with_rules(
+                &state,
+                station,
+                normal_rules.clone(),
+            ));
+            menu = Some((Overlay::NormalInventory, captured));
+            captured = false;
+            capture(false);
+            switched = true;
+            message.clear();
+            eprintln!("Atomic survival inventory: {station:?}");
+        } else if practice && menu.is_none() && !switched && e {
             let overlay = match target {
                 Some((cell, _)) if state.furnace(cell).is_some() => {
                     eprintln!("Atomic furnace: opened");
@@ -923,6 +1123,15 @@ pub async fn play_with_art(
                             }
                             None => "Step clear before closing the gate".into(),
                         };
+                    } else if state.slots[selected].is_some_and(|s| s.item == Item::CobblestoneSlab)
+                    {
+                        changed = slab_target.is_some_and(|select| {
+                            state.place_slab(&mut world, select, selected, player.body())
+                        });
+                        if changed {
+                            eprintln!("Atomic survival: slab placed");
+                            message = "Cobblestone slab placed".into();
+                        }
                     } else if let Some(cell) = prev {
                         if state.slots[selected].is_some_and(|s| s.item == Item::OakFenceGate) {
                             changed = state.place_gate(
@@ -954,11 +1163,15 @@ pub async fn play_with_art(
             eprintln!("Atomic furnace: produced {produced}");
             message = format!("Smelted {produced} iron ingot(s)");
         }
-        let taken = state.pickup(player.position().to_array(), ticks);
+        let taken = if editor.is_none() {
+            state.pickup(player.position().to_array(), ticks)
+        } else {
+            0
+        };
         if taken > 0 {
             message = format!("Picked up {taken}");
         }
-        if is_key_pressed(KeyCode::F5) {
+        if editor.is_none() && is_key_pressed(KeyCode::F5) {
             message = match state.save(&world, &path) {
                 Ok(()) => {
                     if world.has_gates() {
@@ -982,6 +1195,7 @@ pub async fn play_with_art(
             let (material, color) = match d.item {
                 Item::Coal => (Material::Stone, Color::from_rgba(58, 65, 84, 255)),
                 Item::RawIron => (Material::Stone, Color::from_rgba(198, 133, 98, 255)),
+                Item::CobblestoneSlab => (Material::Cobblestone, WHITE),
                 _ => (
                     catalog().item(d.item).place.unwrap_or(Material::Wood),
                     WHITE,
@@ -994,7 +1208,12 @@ pub async fn play_with_art(
             } else {
                 color
             };
-            draw_cube(pos, Vec3::splat(0.23), Some(texture), color);
+            let size = if d.item == Item::CobblestoneSlab {
+                vec3(0.23, 0.12, 0.23)
+            } else {
+                Vec3::splat(0.23)
+            };
+            draw_cube(pos, size, Some(texture), color);
         }
         if let Some((cell, _)) = target {
             app::draw_target_outline(&world, cell);
@@ -1014,7 +1233,9 @@ pub async fn play_with_art(
             76.,
             Color::from_rgba(18, 23, 31, 213),
         );
-        let hint = if !captured && menu.is_none() {
+        let hint = if !practice && return_to_client {
+            "Hold LMB: mine | RMB: use or place | E: inventory | Esc: menu"
+        } else if !captured && menu.is_none() {
             if return_to_client {
                 "Enter: play | Esc: game menu | E: craft"
             } else {
@@ -1038,7 +1259,9 @@ pub async fn play_with_art(
                     format!("{} [{state_id}]", kind.label())
                 }
             };
-            let label = if kind == Material::IronOre {
+            let label = if let Some(s) = world.slab(cell) {
+                format!("Cobblestone slab ({s:?})")
+            } else if kind == Material::IronOre {
                 format!("{label} | stone pickaxe or better")
             } else {
                 label
@@ -1083,6 +1306,18 @@ pub async fn play_with_art(
             },
         );
         match menu {
+            Some((Overlay::NormalInventory, _)) => {
+                if let Some(active) = editor.as_mut() {
+                    normal_inventory_panel(
+                        active,
+                        pointer,
+                        !switched,
+                        &textures,
+                        &mut icon,
+                        &mut message,
+                    );
+                }
+            }
             Some((Overlay::Craft(station), resume)) => {
                 let mut open_grid = false;
                 let quick = craft_panel(
@@ -1255,6 +1490,37 @@ mod tests {
                         .enumerate()
                         .all(|(j, q)| q.contains(center) == (i == j))
                 );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod normal_inventory_hit_tests {
+    use super::*;
+    use crate::normal_crafting::Slot as InventorySlot;
+
+    #[test]
+    fn standard_inventory_positions_reached_by_mouse_include_only_the_active_grid() {
+        for (w, h) in [(1000., 680.), (1920., 1080.), (320., 220.)] {
+            for side in [2, 3] {
+                let layout = NormalLayout::new(w, h, side);
+                let rows = layout.slots();
+                assert_eq!(rows.len(), 36 + side * side + 1);
+                assert!(rows.iter().all(|(item, r)| r.x >= 0.0
+                    && r.y >= 0.0
+                    && r.right() <= w
+                    && r.bottom() <= h
+                    && layout.target(r.center()) == Some(*item)));
+                assert!(
+                    rows.iter()
+                        .all(|(a, r)| rows.iter().all(|(b, s)| a == b || !r.overlaps(s)))
+                );
+                assert_eq!(
+                    rows.iter().any(|(s, _)| *s == InventorySlot::Ingredient(2)),
+                    side == 3
+                );
+                assert_ne!(layout.target(vec2(0., 0.)), Some(InventorySlot::Output));
             }
         }
     }

@@ -70,6 +70,13 @@ pub(crate) fn draw_target_outline(world: &World, cell: crate::Cell) {
                 .map(|p| Vec3::from_array(p.map(|x| x as f32)));
             draw_cube_wires((lo + hi) * 0.5, (hi - lo) + Vec3::splat(0.005), BLACK);
         }
+    } else if let Some(shape) = world.slab(cell) {
+        let [lo, hi] = shape
+            .shape()
+            .at(cell)
+            .endpoints()
+            .map(|pos| Vec3::from_array(pos.map(|n| n as f32)));
+        draw_cube_wires((lo + hi) * 0.5, hi - lo + Vec3::splat(0.005), BLACK);
     } else {
         draw_cube_wires(
             Vec3::from_array(cell.map(|x| x as f32 + 0.5)),

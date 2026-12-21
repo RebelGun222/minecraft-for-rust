@@ -1,0 +1,306 @@
+use super::*;
+use crate::{geometry::SlabKind, slab_practice};
+
+fn vertical(world: &World, x: i32, z: i32) -> slab_practice::Selected {
+    slab_practice::select(
+        world,
+        [f64::from(x) + 0.5, 4.0, f64::from(z) + 0.5],
+        [0., -1., 0.],
+        5.,
+    )
+    .unwrap()
+}
+
+#[test]
+fn ordinary_survival_places_two_slabs_and_harvests_one_stack_of_two() {
+    let tmp = tempfile::tempdir().unwrap();
+    let name = tmp.path().join("survival.json");
+    let (mut world, mut s) = Survival::open(&name).unwrap();
+    let item = Item::CobblestoneSlab;
+    assert_eq!(s.add(item, 6), 0);
+    assert_eq!(s.add(Item::WoodenPickaxe, 1), 0);
+    for (expected, stock) in [(SlabKind::Bottom, 5), (SlabKind::Double, 4)] {
+        let ray = vertical(&world, 1, 3);
+        assert!(s.place_slab(&mut world, ray, 0, None));
+        assert_eq!(world.slab([1, 1, 3]), Some(expected));
+        assert_eq!(s.count(item), stock);
+    }
+    let ray = vertical(&world, 1, 3);
+    let actor = crate::geometry::Aabb::FULL.at([1, 2, 3]);
+    assert!(!s.place_slab(&mut world, ray, 0, Some(actor)));
+    assert_eq!(s.count(item), 4);
+    assert_eq!(
+        s.mine(&mut world, Some([1, 1, 3]), true, 1, u16::MAX),
+        Mining::Broken
+    );
+    assert_eq!(s.drops.len(), 1);
+    assert_eq!((s.drops[0].item, s.drops[0].count), (item, 2));
+    assert_eq!(
+        s.mine(&mut world, Some([1, 1, 3]), true, 1, u16::MAX),
+        Mining::Idle
+    );
+    assert_eq!(s.drops.len(), 1);
+    assert_eq!(s.pickup([1.5, 1.0, 6.0], u16::MAX), 0);
+    s.save(&world, &name).unwrap();
+    let (world, mut s) = Survival::open(&name).unwrap();
+    assert_eq!(world.slab([1, 1, 3]), None);
+    assert_eq!(s.drops[0].count, 2);
+    assert_eq!(s.pickup([1.5, 1.0, 3.55], u16::MAX), 2);
+    assert_eq!(s.pickup([1.5, 1.0, 3.55], u16::MAX), 0);
+    assert_eq!(s.count(item), 6);
+    s.save(&world, &name).unwrap();
+    let (_, checked) = Survival::open(&name).unwrap();
+    assert_eq!(checked.count(item), 6);
+    assert!(checked.drops.is_empty());
+}
+
+#[test]
+fn a_single_and_wrong_tool_keep_the_reference_count_and_do_not_create_more_items() {
+    let mut w = Survival::starter_world();
+    let mut s = Survival::new();
+    let item = Item::CobblestoneSlab;
+    s.add(item, 6);
+    s.add(Item::WoodenPickaxe, 1);
+    let a = [2, 1, 3];
+    let b = [3, 1, 3];
+    for cell in [a, b] {
+        let hit = vertical(&w, cell[0], cell[2]);
+        assert!(s.place_slab(&mut w, hit, 0, None));
+    }
+    assert_eq!(s.mine(&mut w, Some(a), true, 1, u16::MAX), Mining::Broken);
+    assert_eq!(s.drops.len(), 1);
+    assert_eq!(s.drops[0].count, 1);
+    assert_eq!(s.mine(&mut w, Some(b), true, 8, u16::MAX), Mining::Broken);
+    assert_eq!(s.drops.len(), 1);
+    assert_eq!(s.drops[0].cell, a);
+    assert_eq!(s.slots[1].unwrap().wear, 1);
+    assert_eq!(s.count(item), 4);
+}
+
+#[test]
+fn ordinary_saved_slabs_are_reopened_and_never_accepted_as_old_or_mine_records() {
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("survival.json");
+    let (mut w, mut s) = Survival::open(&path).unwrap();
+    s.save(&w, &path).unwrap();
+    let original = fs::read(&path).unwrap();
+    s.add(Item::CobblestoneSlab, 2);
+    let ray = vertical(&w, -1, 3);
+    assert!(s.place_slab(&mut w, ray, 0, None));
+    s.save(&w, &path).unwrap();
+    let candidate = fs::read(&path).unwrap();
+    let backup = tmp.path().join("survival.pre-slab-v7.json");
+    assert_eq!(fs::read(&backup).unwrap(), original);
+    let (w, s) = Survival::open(&path).unwrap();
+    assert_eq!(w.slab([-1, 1, 3]), Some(SlabKind::Bottom));
+    assert_eq!(s.count(Item::CobblestoneSlab), 1);
+    s.save(&w, &path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), candidate);
+    assert!(Survival::open_mode(&path, true, None).is_err());
+    let mut wrong: serde_json::Value = serde_json::from_slice(&candidate).unwrap();
+    wrong["version"] = serde_json::json!(1);
+    let damaged = serde_json::to_vec(&wrong).unwrap();
+    fs::write(&path, &damaged).unwrap();
+    assert!(Survival::open(&path).is_err());
+    assert_eq!(fs::read(&path).unwrap(), damaged);
+    assert_eq!(fs::read(&backup).unwrap(), original);
+}
+
+#[test]
+fn ordinary_grid_uses_actual_cursor_stacks_and_matches_the_slab_row_automatically() {
+    use crate::normal_crafting::{Crafting, Mouse, Slot};
+    let mut s = Survival::new();
+    s.add(Item::Cobblestone, 3);
+    let mut hand = Crafting::new(&s, Station::Hands);
+    hand.click(Slot::Hot(0), Mouse::Left).unwrap();
+    for i in [0, 1] {
+        hand.click(Slot::Ingredient(i), Mouse::Right).unwrap();
+    }
+    assert!(hand.click(Slot::Ingredient(2), Mouse::Right).is_err());
+    assert_eq!(hand.preview(), None);
+    hand.close(&mut s).unwrap();
+    assert_eq!(s.count(Item::Cobblestone), 3);
+    let mut table = Crafting::new(&s, Station::Workbench);
+    table.click(Slot::Hot(0), Mouse::Left).unwrap();
+    for i in [3, 4, 5] {
+        table.click(Slot::Ingredient(i), Mouse::Right).unwrap();
+    }
+    assert_eq!(
+        table.preview(),
+        Some(Stack {
+            item: Item::CobblestoneSlab,
+            count: 6,
+            wear: 0
+        })
+    );
+    assert_eq!(s.count(Item::Cobblestone), 3); // draft never consumes a live slot early
+    table.click(Slot::Output, Mouse::Left).unwrap();
+    assert_eq!(table.cursor().unwrap().count, 6);
+    assert!(table.click(Slot::Output, Mouse::Left).is_err());
+    table.click(Slot::Hot(1), Mouse::Left).unwrap();
+    table.close(&mut s).unwrap();
+    assert_eq!(s.count(Item::Cobblestone), 0);
+    assert_eq!(s.slots[1].unwrap().count, 6);
+    assert_eq!(s.slots[1].unwrap().item, Item::CobblestoneSlab);
+}
+
+#[test]
+fn ordinary_inventory_returns_worn_gear_and_bootstrap_recipes_have_real_patterns() {
+    use crate::normal_crafting::{Crafting, Mouse, Slot};
+    let mut s = Survival::new();
+    s.add(Item::Log, 1);
+    s.add(Item::WoodenPickaxe, 1);
+    s.slots[1].as_mut().unwrap().wear = 7;
+    let mut craft = Crafting::new(&s, Station::Hands);
+    craft.click(Slot::Hot(0), Mouse::Left).unwrap();
+    craft.click(Slot::Ingredient(4), Mouse::Left).unwrap();
+    assert_eq!(craft.preview().unwrap().item, Item::Planks);
+    assert_eq!(craft.preview().unwrap().count, 4);
+    craft.click(Slot::Output, Mouse::Left).unwrap();
+    for i in [0, 1, 3, 4] {
+        craft.click(Slot::Ingredient(i), Mouse::Right).unwrap();
+    }
+    assert_eq!(craft.preview().unwrap().item, Item::Workbench);
+    craft.click(Slot::Output, Mouse::Left).unwrap();
+    craft.click(Slot::Bag(26), Mouse::Left).unwrap();
+    craft.click(Slot::Hot(1), Mouse::Left).unwrap();
+    craft.close(&mut s).unwrap();
+    assert_eq!(s.storage[26].unwrap().item, Item::Workbench);
+    assert_eq!(s.count(Item::Log), 0);
+    assert_eq!(
+        s.slots
+            .iter()
+            .flatten()
+            .find(|t| t.item == Item::WoodenPickaxe)
+            .unwrap()
+            .wear,
+        7
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("survival.json");
+    s.save(&Survival::starter_world(), &file).unwrap();
+    let (_, loaded) = Survival::open(&file).unwrap();
+    assert_eq!(loaded.storage[26].unwrap().item, Item::Workbench);
+}
+
+#[test]
+fn a_full_survival_grid_rejects_an_output_without_losing_ingredients_or_trapping_the_player() {
+    use crate::normal_crafting::{Crafting, Mouse, Slot};
+    let mut s = Survival::new();
+    let log = Some(Stack {
+        item: Item::Log,
+        count: 64,
+        wear: 0,
+    });
+    s.storage.fill(log);
+    s.slots.fill(log);
+    s.slots[0] = Some(Stack {
+        item: Item::Cobblestone,
+        count: 64,
+        wear: 0,
+    });
+    let mut c = Crafting::new(&s, Station::Workbench);
+    c.click(Slot::Hot(0), Mouse::Left).unwrap();
+    for i in [3, 4, 5] {
+        c.click(Slot::Ingredient(i), Mouse::Right).unwrap();
+    }
+    c.click(Slot::Hot(0), Mouse::Left).unwrap();
+    assert_eq!(c.preview().unwrap().count, 6);
+    assert!(c.click(Slot::Output, Mouse::Left).is_err());
+    assert_eq!(c.preview().unwrap().count, 6);
+    c.close(&mut s).unwrap();
+    assert_eq!(s.slots[0].unwrap().count, 64);
+    assert_eq!(s.count(Item::CobblestoneSlab), 0);
+}
+
+#[test]
+fn ordinary_grid_uses_admitted_recipe_ids_from_the_data_not_a_ui_list() {
+    use crate::normal_crafting::{Crafting, Mouse, Slot};
+    let mut s = Survival::new();
+    s.add(Item::Cobblestone, 1);
+    let mut editor = Crafting::new(&s, Station::Hands);
+    editor.click(Slot::Hot(0), Mouse::Left).unwrap();
+    editor.click(Slot::Ingredient(0), Mouse::Right).unwrap();
+    let mut packet: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../assets/normal-survival-slabs-26.3.json"))
+            .unwrap();
+    packet["recipes"] = serde_json::json!({"minecraft:synthetic_grid_rule":{
+        "kind":"shapeless","station":"hand_or_workbench","ingredients":[["minecraft:cobblestone"]],
+        "result":{"item":"minecraft:stick","count":1},"remainders":{}
+    }});
+    let r = RuleSet::parse(&serde_json::to_vec(&packet).unwrap()).unwrap();
+    assert_eq!(editor.preview_from(&r).unwrap().unwrap().item, Item::Stick);
+    let conflict = packet["recipes"]["minecraft:synthetic_grid_rule"].clone();
+    packet["recipes"]["minecraft:synthetic_same_pattern"] = conflict;
+    let r = RuleSet::parse(&serde_json::to_vec(&packet).unwrap()).unwrap();
+    assert!(editor.preview_from(&r).is_err());
+}
+
+#[test]
+fn normal_workbench_executes_only_proven_recipes_from_the_bulk_selection() {
+    use crate::normal_crafting::{Crafting, Mouse, Slot};
+    let ordinary = if let Some(path) = std::env::var_os("ATOMIC_TEST_BULK_DIRECTORY") {
+        crate::bulk_catalog::BulkCatalog::load(std::path::Path::new(&path))
+            .unwrap()
+            .ordinary_rules()
+            .unwrap()
+    } else {
+        RuleSet::parse(include_bytes!("../assets/normal-survival-slabs-26.3.json")).unwrap()
+    };
+    let mut state = Survival::new();
+    assert_eq!(state.add(Item::Cobblestone, 3), 0);
+    assert_eq!(state.add(Item::Stick, 2), 0);
+    let mut editor = Crafting::with_rules(&state, Station::Workbench, Some(Arc::new(ordinary)));
+    editor.click(Slot::Hot(0), Mouse::Left).unwrap();
+    for x in 0..3 {
+        editor.click(Slot::Ingredient(x), Mouse::Right).unwrap();
+    }
+    editor.click(Slot::Hot(1), Mouse::Left).unwrap();
+    for x in [4, 7] {
+        editor.click(Slot::Ingredient(x), Mouse::Right).unwrap();
+    }
+    assert_eq!(editor.preview().unwrap().item, Item::StonePickaxe);
+    editor.click(Slot::Output, Mouse::Left).unwrap();
+    assert!(editor.preview().is_none());
+    editor.close(&mut state).unwrap();
+    assert_eq!(state.count(Item::StonePickaxe), 1);
+    assert_eq!(state.count(Item::Cobblestone), 0);
+    assert_eq!(state.count(Item::Stick), 0);
+}
+
+#[test]
+fn windows_survival_corridor_camera_hits_real_bench_floor_and_double_slab_without_changing_pitch() {
+    let path = tempfile::tempdir().unwrap();
+    let file = path.path().join("survival.json");
+    std::fs::write(&file, br#"{"version":1,"world":{"version":2,"blocks":[[0,0,1],[0,0,2],[0,0,3],[0,0,4],[0,0,5],[0,1,3]],"materials":[[[0,1,3],"crafting_table"]]},"slots":[{"item":"atomic:cobblestone","count":5,"wear":0},{"item":"atomic:wooden_pickaxe","count":1,"wear":0},null,null,null,null,null,null,null],"drops":[]}"#).unwrap();
+    let (mut world, mut state) = Survival::open(&file).unwrap();
+    let mut player = crate::movement::Player::spawn(&world);
+    let look = [0.0, (-0.55_f64).sin(), -0.55_f64.cos()];
+    let aim = |world: &World, p: &crate::movement::Player| {
+        slab_practice::select(world, p.eye().to_array().map(f64::from), look, 5.).unwrap()
+    };
+    assert_eq!(aim(&world, &player).cell, [0, 1, 3]);
+    assert!(world.set([0, 1, 3], false));
+    assert_eq!(aim(&world, &player).cell, [0, 0, 2]);
+    assert_eq!(state.add(Item::CobblestoneSlab, 6), 0);
+    let plain = aim(&world, &player);
+    assert!(state.place_slab(&mut world, plain, 2, player.body()));
+    assert_eq!(world.slab([0, 1, 2]), Some(SlabKind::Bottom));
+    for _ in 0..14 {
+        player.tick_with_half_step(&world, macroquad::prelude::Vec3::NEG_Z, false, 1. / 60.);
+    }
+    let half = aim(&world, &player);
+    assert_eq!(half.cell, [0, 1, 2]);
+    assert!(state.place_slab(&mut world, half, 2, player.body()));
+    assert_eq!(world.slab([0, 1, 2]), Some(SlabKind::Double));
+    assert_eq!(
+        state.mine(&mut world, Some([0, 1, 2]), true, 1, 40),
+        Mining::Broken
+    );
+    assert_eq!(state.pickup(player.position().to_array(), 10), 0);
+    for _ in 0..26 {
+        player.tick_with_half_step(&world, macroquad::prelude::Vec3::NEG_Z, false, 1. / 60.);
+    }
+    assert_eq!(state.pickup(player.position().to_array(), 10), 2);
+}

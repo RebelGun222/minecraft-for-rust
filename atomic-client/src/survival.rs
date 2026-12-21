@@ -4,18 +4,45 @@ use crate::{
     catalog::{Item, PickTier, catalog},
     crafting_grid::{GRID_RECIPES, GridSource},
     furnace::{Furnace, FurnaceRule, FurnaceSlot},
-    preserve_before_state_upgrade, preserve_save_copy, read_existing_save, write_save,
+    geometry::{Aabb, SlabKind},
+    preserve_before_state_upgrade, preserve_save_copy, read_existing_save,
+    slab_practice::{self, Selected},
+    write_save,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 pub(crate) use crate::catalog::Station;
-const SLOT_COUNT: usize = 9;
+pub(crate) const SLOT_COUNT: usize = 9;
+pub(crate) const STORAGE_COUNT: usize = 27;
+fn empty_storage(slots: &[Option<Stack>; STORAGE_COUNT]) -> bool {
+    slots.iter().all(Option::is_none)
+}
 const PICKUP_DELAY: u16 = 10;
 const PICKUP_RADIUS: f32 = 3.25; // Training scenario; not a measured Java distance.
 const MAX_DROPS: usize = 8192;
 const SAVE_LIMIT: u64 = 4 * 1024 * 1024;
 const MAX_FURNACES: usize = 64;
+const MAX_SLAB_RECORDS: usize = 8192;
+const SLAB_PICKUP_RADIUS: f32 = 1.0; // Atomic comparator, not yet measured against Java 26.3.
+const SLAB_HARDNESS: f32 = 2.; // pinned 26.3 block facts.
+const SLAB_JAVA: &str = "minecraft:cobblestone_slab";
+const SLAB_LOOT: &str = "minecraft:blocks/cobblestone_slab";
+
+fn one() -> u8 {
+    1
+}
+fn is_one(x: &u8) -> bool {
+    *x == 1
+}
+
+fn slab_state(shape: SlabKind) -> &'static str {
+    match shape {
+        SlabKind::Bottom => "bottom",
+        SlabKind::Top => "top",
+        SlabKind::Double => "double",
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +57,8 @@ pub(crate) struct Stack {
 pub(crate) struct Drop {
     pub cell: Cell,
     pub item: Item,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub count: u8,
     age: u16,
 }
 
@@ -47,6 +76,7 @@ struct TargetWork {
     block: Material,
     slot: usize,
     held: Option<Item>,
+    slab: Option<SlabKind>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,13 +85,18 @@ struct Save {
     version: u8,
     world: WorldDoc,
     slots: [Option<Stack>; SLOT_COUNT],
+    #[serde(default, skip_serializing_if = "empty_storage")]
+    storage: [Option<Stack>; STORAGE_COUNT],
     drops: Vec<Drop>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     furnaces: Vec<(Cell, Furnace)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    slabs: Vec<(Cell, SlabKind)>,
 }
 
 pub(crate) struct Survival {
     pub slots: [Option<Stack>; SLOT_COUNT],
+    pub(crate) storage: [Option<Stack>; STORAGE_COUNT],
     pub drops: Vec<Drop>,
     progress: Option<(TargetWork, u16)>,
     practice: bool,
@@ -71,12 +106,14 @@ pub(crate) struct Survival {
     gate_format: bool,
     storage_format: bool,
     mineral_format: bool,
+    slab_format: bool,
 }
 
 impl Survival {
     pub fn new() -> Self {
         Self {
             slots: [None; SLOT_COUNT],
+            storage: [None; STORAGE_COUNT],
             drops: vec![],
             progress: None,
             practice: false,
@@ -86,10 +123,23 @@ impl Survival {
             gate_format: false,
             storage_format: false,
             mineral_format: false,
+            slab_format: false,
         }
     }
 
     pub fn starter_world() -> World {
+        let mut world = Self::terrain_base();
+        // Supply three reachable blocks in newly created Atomic starter worlds.
+        // Do not retrofit existing save cells or change the old Mine template.
+        for x in [-1, 1] {
+            let stone = [x, 0, 2];
+            world.set(stone, false);
+            assert!(world.place(stone, Material::Stone));
+        }
+        world
+    }
+
+    fn terrain_base() -> World {
         let mut world = World::starter();
         let stone = [0, 0, 2];
         world.set(stone, false);
@@ -101,7 +151,7 @@ impl Survival {
     }
 
     pub fn practice_world() -> World {
-        let mut world = Self::starter_world();
+        let mut world = Self::terrain_base();
         for x in -5..=5 {
             for (z, kind) in [
                 (2, Material::Stone),
@@ -148,7 +198,7 @@ impl Survival {
         Self::insert(&mut self.slots, item, count)
     }
 
-    fn insert(slots: &mut [Option<Stack>; SLOT_COUNT], item: Item, mut count: u8) -> u8 {
+    fn insert(slots: &mut [Option<Stack>], item: Item, mut count: u8) -> u8 {
         let limit = catalog().item(item).stack_limit;
         for stack in slots
             .iter_mut()
@@ -180,6 +230,7 @@ impl Survival {
     pub fn count(&self, item: Item) -> u16 {
         self.slots
             .iter()
+            .chain(self.storage.iter())
             .flatten()
             .filter(|s| s.item == item)
             .map(|s| u16::from(s.count))
@@ -441,6 +492,42 @@ impl Survival {
         true
     }
 
+    pub(crate) fn place_slab(
+        &mut self,
+        world: &mut World,
+        target: Selected,
+        selected: usize,
+        actor: Option<Aabb>,
+    ) -> bool {
+        if self.practice
+            || !self
+                .slots
+                .get(selected)
+                .copied()
+                .flatten()
+                .is_some_and(|s| s.item == Item::CobblestoneSlab && s.count > 0)
+        {
+            return false;
+        }
+        let Some((cell, shape)) = slab_practice::plan(world, target) else {
+            return false;
+        };
+        if world.slab(cell).is_none() && world.slabs.len() >= MAX_SLAB_RECORDS
+            || actor.is_some_and(|body| body.overlaps(shape.shape().at(cell)))
+            || !world.put_cobblestone_slab(cell, shape)
+        {
+            return false;
+        }
+        let slot = &mut self.slots[selected];
+        let stack = slot.as_mut().expect("validated slab slot");
+        stack.count -= 1;
+        if stack.count == 0 {
+            *slot = None;
+        }
+        self.slab_format = true;
+        true
+    }
+
     pub fn place_against(
         &mut self,
         world: &mut World,
@@ -511,17 +598,33 @@ impl Survival {
             block,
             slot,
             held: item,
+            slab: world.slab(cell).filter(|_| !self.practice),
         };
         let def = catalog()
             .state(block.catalog_id(), world.state_id(cell))
             .expect("registered world material");
         let tier = item.and_then(|i| catalog().item(i).pick_tier);
-        let can_harvest = !def.needs_pick
-            || tier.is_some_and(|tier| tier >= def.min_pick_tier.unwrap_or(PickTier::Wood));
-        let required = match tier {
-            None => def.hand_ticks,
-            Some(PickTier::Wood) => def.pick_ticks,
-            Some(PickTier::Stone) => def.stone_pick_ticks.unwrap_or(def.pick_ticks),
+        let needs_pick = work.slab.is_some() || def.needs_pick;
+        let minimum = if work.slab.is_some() {
+            PickTier::Wood
+        } else {
+            def.min_pick_tier.unwrap_or(PickTier::Wood)
+        };
+        let can_harvest = !needs_pick || tier.is_some_and(|tier| tier >= minimum);
+        let required = if work.slab.is_some() {
+            // Dry normal mining comparator (no effects); exact Java timing is not claimed.
+            let speed = item
+                .and_then(|i| catalog().item(i).mining_speed_reference)
+                .unwrap_or(1.0);
+            (SLAB_HARDNESS * if can_harvest { 30.0 } else { 100.0 } / speed)
+                .ceil()
+                .max(1.0) as u16
+        } else {
+            match tier {
+                None => def.hand_ticks,
+                Some(PickTier::Wood) => def.pick_ticks,
+                Some(PickTier::Stone) => def.stone_pick_ticks.unwrap_or(def.pick_ticks),
+            }
         };
         let previous = self
             .progress
@@ -534,6 +637,24 @@ impl Survival {
         }
         let drop = if !can_harvest {
             None
+        } else if let Some(shape) = work.slab {
+            let mut context = LootContext::block(SLAB_JAVA);
+            context
+                .state
+                .insert("type".into(), slab_state(shape).into());
+            context.tool = item.map(|i| catalog().item(i).java_key.clone());
+            match RuleSet::embedded_normal_survival().roll(SLAB_LOOT, &context, 0) {
+                Ok(ref stacks)
+                    if stacks.len() == 1
+                        && stacks[0].is_plain()
+                        && stacks[0].item == SLAB_JAVA
+                        && (1..=2).contains(&stacks[0].count) =>
+                {
+                    Some((Item::CobblestoneSlab, stacks[0].count as u8))
+                }
+                Ok(_) => return Mining::Failed("Unverified normal slab result".into()),
+                Err(e) => return Mining::Failed(e),
+            }
         } else if let Some(table) = &def.loot_table {
             if !self.practice {
                 return Mining::Failed("Ores can only be harvested in Ore practice".into());
@@ -554,7 +675,7 @@ impl Survival {
                 Ok(ref q) if q.is_empty() => None,
                 Ok(ref q) if q.len() == 1 && q[0].count == 1 && q[0].is_plain() => {
                     match catalog().item_from_java(&q[0].item) {
-                        Some(i) => Some(i),
+                        Some(i) => Some((i, 1)),
                         None => {
                             return Mining::Failed("Imported loot item is not available".into());
                         }
@@ -566,7 +687,7 @@ impl Survival {
                 Err(e) => return Mining::Failed(e),
             }
         } else {
-            def.drop
+            def.drop.map(|i| (i, 1))
         };
         if drop.is_some() && self.drops.len() >= MAX_DROPS {
             return Mining::Progress(now, required);
@@ -578,10 +699,15 @@ impl Survival {
         if block == Material::Furnace {
             self.furnaces.remove(&cell);
         }
-        if let Some(item) = drop {
-            self.drops.push(Drop { cell, item, age: 0 });
+        if let Some((item, count)) = drop {
+            self.drops.push(Drop {
+                cell,
+                item,
+                count,
+                age: 0,
+            });
         }
-        if tier.is_some() && def.needs_pick {
+        if tier.is_some() && needs_pick {
             let s = self.slots[slot].as_mut().expect("selected tool");
             s.wear += 1;
             if s.wear >= catalog().item(s.item).durability {
@@ -601,15 +727,20 @@ impl Survival {
                 .zip(pos)
                 .map(|(x, p)| (x as f32 + 0.5 - p).powi(2))
                 .sum::<f32>();
-            if d.age >= PICKUP_DELAY
-                && d2 <= PICKUP_RADIUS.powi(2)
-                && Self::insert(&mut self.slots, d.item, 1) == 0
-            {
-                taken += 1;
-                false
+            let radius = if d.item == Item::CobblestoneSlab {
+                SLAB_PICKUP_RADIUS
             } else {
-                true
+                PICKUP_RADIUS
+            };
+            if d.age >= PICKUP_DELAY && d2 <= radius.powi(2) {
+                let mut left = Self::insert(&mut self.slots, d.item, d.count);
+                if !self.practice && left != 0 {
+                    left = Self::insert(&mut self.storage, d.item, left);
+                }
+                taken += u16::from(d.count - left);
+                d.count = left;
             }
+            d.count != 0
         });
         taken
     }
@@ -629,8 +760,25 @@ impl Survival {
                 "Compact mineral items and cubes are only available in Ore practice".into(),
             );
         }
+        let slabs = self.slab_format
+            || !empty_storage(&self.storage)
+            || !world.slabs.is_empty()
+            || self
+                .slots
+                .iter()
+                .flatten()
+                .any(|stack| stack.item == Item::CobblestoneSlab)
+            || self
+                .drops
+                .iter()
+                .any(|drop| drop.item == Item::CobblestoneSlab);
+        if slabs && self.practice {
+            return Err("Ordinary Survival slabs must not be written into Mine".into());
+        }
         let mut next = Save {
-            version: if minerals {
+            version: if slabs {
+                7
+            } else if minerals {
                 6
             } else if storage {
                 5
@@ -645,7 +793,13 @@ impl Survival {
             },
             world: world.document(),
             slots: self.slots,
+            storage: self.storage,
             drops: self.drops.clone(),
+            slabs: world
+                .slabs
+                .iter()
+                .map(|(&cell, &shape)| (cell, shape))
+                .collect(),
             furnaces: self
                 .furnaces
                 .iter()
@@ -659,7 +813,12 @@ impl Survival {
             Self::decode(previous, self.practice, None)?;
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
-            if previous_format == 6 {
+            let upgrading_slabs = previous_format < 7 && next.version == 7;
+            if previous_format == 7 {
+                next.version = 7;
+            } else if upgrading_slabs {
+                preserve_save_copy(path, &bytes, "pre-slab-v7")?;
+            } else if previous_format == 6 {
                 next.version = 6;
             } else if upgrading_minerals {
                 preserve_save_copy(path, &bytes, "pre-minerals-v6")?;
@@ -679,7 +838,13 @@ impl Survival {
             // The checked outer v4 migration owns the gate rollback copy.
             // Do not save an already v4 inventory under a rollback filename
             // when the first placed gate later upgrades only the inner world.
-            if upgrading_storage || upgrading_minerals || next.world.version == 5 || version == 5 {
+            if upgrading_slabs
+                || previous_format == 7
+                || upgrading_storage
+                || upgrading_minerals
+                || next.world.version == 5
+                || version == 5
+            {
                 // The checked outer format owns rollback for mineral placement;
                 // retain the new inner format after removing its last cube.
                 next.world.version = next.world.version.max(version);
@@ -724,22 +889,26 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            d.version == 1
+            matches!(d.version, 1 | 7)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
+        let slab_format = d.version == 7 && !practice;
         if !valid_version
+            || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
+            || d.slabs.len() > MAX_SLAB_RECORDS
             || (!gate_format && d.world.version == 4)
             || (!mineral_format && d.world.version == 5)
             || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
-            || d.slots.iter().flatten().any(|s| {
+            || d.slots.iter().chain(d.storage.iter()).flatten().any(|s| {
                 let i = catalog().item(s.item);
                 (!practice && matches!(s.item, Item::StonePickaxe | Item::Coal | Item::RawIron))
                     || !processing && Self::processing_item(s.item)
                     || !gate_format && s.item == Item::OakFenceGate
                     || !storage_format && s.item.is_compacted()
+                    || !slab_format && s.item == Item::CobblestoneSlab
                     || s.count == 0
                     || s.count > i.stack_limit
                     || (i.durability == 0 && s.wear != 0
@@ -749,6 +918,12 @@ impl Survival {
             || d.drops.iter().any(|d| {
                 !allowed(d.cell)
                     || d.age > PICKUP_DELAY
+                    || d.count == 0
+                    || if d.item == Item::CobblestoneSlab {
+                        !slab_format || d.count > 2
+                    } else {
+                        d.count != 1
+                    }
                     || !processing && Self::processing_item(d.item)
                     || !gate_format && d.item == Item::OakFenceGate
                     || (!mineral_format && d.item.is_compacted())
@@ -763,11 +938,20 @@ impl Survival {
         {
             return Err("Unsupported survival save version or inventory".into());
         }
-        let world = if practice {
+        let mut world = if practice {
             World::from_mine_document(d.world)?
         } else {
             World::from_document(d.world)?
         };
+        for (cell, shape) in d.slabs {
+            if !allowed(cell)
+                || cell[1] < 1
+                || world.material(cell) != Some(Material::Cobblestone)
+                || world.slabs.insert(cell, shape).is_some()
+            {
+                return Err("Invalid or duplicated ordinary slab state".into());
+            }
+        }
         let mut furnaces = BTreeMap::new();
         if processing {
             let rule = FurnaceRule::practice();
@@ -789,6 +973,7 @@ impl Survival {
             world,
             Self {
                 slots: d.slots,
+                storage: d.storage,
                 drops: d.drops,
                 progress: None,
                 practice,
@@ -798,6 +983,7 @@ impl Survival {
                 gate_format,
                 storage_format,
                 mineral_format,
+                slab_format,
             },
         ))
     }
@@ -1476,3 +1662,7 @@ mod storage_progression_tests;
 #[cfg(test)]
 #[path = "survival_mineral_tests.rs"]
 mod mineral_world_tests;
+
+#[cfg(test)]
+#[path = "survival_slab_tests.rs"]
+mod survival_slab_tests;

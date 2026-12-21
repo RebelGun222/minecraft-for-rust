@@ -51,7 +51,9 @@ pub fn allowed([x, y, z]: Cell) -> bool {
     (-16..16).contains(&x) && (-8..32).contains(&y) && (-16..16).contains(&z)
 }
 
+pub mod bulk_catalog;
 mod catalog;
+pub mod catalog_inventory;
 mod client_nav;
 mod crafting_grid;
 pub mod crate_app;
@@ -63,6 +65,8 @@ pub use client_nav::{ClientView, ReturnChoice};
 mod hotbar;
 mod materials;
 mod movement;
+mod normal_crafting;
+mod normal_inventory_view;
 pub mod render_assets;
 pub mod resource_packs;
 pub mod rules;
@@ -341,11 +345,20 @@ impl World {
         })
     }
 
+    pub(crate) fn put_cobblestone_slab(&mut self, cell: Cell, form: SlabKind) -> bool {
+        self.put_slab_with_material(cell, form, Material::Cobblestone)
+    }
+
     pub(crate) fn put_slab(&mut self, cell: Cell, form: SlabKind) -> bool {
+        self.put_slab_with_material(cell, form, Material::Stone)
+    }
+
+    fn put_slab_with_material(&mut self, cell: Cell, form: SlabKind, base: Material) -> bool {
         if !allowed(cell)
             || cell[1] < 1
             || self.slab(cell) == Some(form)
-            || (self.slab(cell).is_none() && !self.place(cell, Material::Stone))
+            || (self.slab(cell).is_none() && !self.place(cell, base))
+            || self.material(cell) != Some(base)
         {
             return false;
         }

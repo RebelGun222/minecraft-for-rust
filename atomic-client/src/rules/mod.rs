@@ -840,6 +840,16 @@ impl RuleSet {
         })
     }
 
+    pub(crate) fn embedded_normal_survival() -> &'static Self {
+        static RULES: OnceLock<RuleSet> = OnceLock::new();
+        RULES.get_or_init(|| {
+            Self::parse(include_bytes!(
+                "../../assets/normal-survival-slabs-26.3.json"
+            ))
+            .expect("checked ordinary Survival recipes and slab loot")
+        })
+    }
+
     pub(crate) fn embedded_minerals() -> &'static Self {
         static RULES: OnceLock<RuleSet> = OnceLock::new();
         RULES.get_or_init(|| {

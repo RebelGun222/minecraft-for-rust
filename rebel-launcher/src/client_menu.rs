@@ -62,7 +62,7 @@ async fn enter_at(
             match mode {
                 Mode::Creative => app::play_with_art(paths.world, texture, back, view, art).await,
                 Mode::Survival => {
-                    survival_app::play_with_art(paths.world, texture, back, false, None, view, art)
+                    survival_app::play_with_art(paths.world, texture, back, false, local, view, art)
                         .await
                 }
                 Mode::MinePractice => {
@@ -250,6 +250,7 @@ pub(super) async fn run() {
     let mut nav = Nav::new(Page::Title);
     let mut input = Input::default();
     let mut local: Option<Arc<RuleSet>> = None;
+    let mut bulk_reference: Option<Arc<RuleSet>> = None;
     let mut named = Vec::<NamedWorld>::new();
     let mut list = 0;
     let mut name = String::new();
@@ -312,7 +313,12 @@ pub(super) async fn run() {
         let hint = if !note.is_empty() {
             note.as_str()
         } else if page == Page::LocalRules {
-            if local.is_some() {
+            if bulk_reference.is_some() && local.is_none() {
+                l.text(
+                    "Каталог 26.3: доступны подтверждённые обычные рецепты.",
+                    "26.3 catalog: verified ordinary recipes available.",
+                )
+            } else if local.is_some() {
                 l.text("Активен локальный пакет", "Local package is active")
             } else {
                 l.text("Используются встроенные правила", "Using built-in rules")
@@ -461,7 +467,39 @@ pub(super) async fn run() {
                 };
             }
             Some(Action::LoadRules) => {
-                note = match RuleSet::load_path(&paths.local_rules()).and_then(|r| {
+                let rules_path = paths.local_rules();
+                let catalog_path = paths.resources.join("catalog-26.3");
+                if matches!(rules_path.try_exists(), Ok(false))
+                    && !matches!(catalog_path.try_exists(), Ok(false))
+                {
+                    note = match atomic_client::bulk_catalog::BulkCatalog::load(&catalog_path)
+                        .and_then(|catalog| {
+                            Ok((catalog.sections().len(), catalog.ordinary_rules()?))
+                        }) {
+                        Ok((sections, rules)) => {
+                            eprintln!(
+                                "Atomic reference catalog: loaded {sections} pinned sections; only proven ordinary recipes enabled"
+                            );
+                            bulk_reference = Some(Arc::new(rules));
+                            format!(
+                                "{} {sections}",
+                                l.text("Каталог 26.3, разделов:", "26.3 catalog, sections:")
+                            )
+                        }
+                        Err(e) => {
+                            eprintln!(
+                                "Atomic reference catalog: rejected, previous rules preserved: {e}"
+                            );
+                            l.text(
+                                "Каталог не принят. Предыдущий выбор не изменён.",
+                                "Catalog rejected. Previous selection is unchanged.",
+                            )
+                            .into()
+                        }
+                    };
+                    continue;
+                }
+                note = match RuleSet::load_path(&rules_path).and_then(|r| {
                     r.check_practice()?;
                     Ok(r)
                 }) {
@@ -489,6 +527,7 @@ pub(super) async fn run() {
             }
             Some(Action::ResetRules) => {
                 local = None;
+                bulk_reference = None;
                 note = l
                     .text(
                         "Выбраны встроенные правила Рудника",
@@ -579,7 +618,12 @@ pub(super) async fn run() {
             next_frame().await;
             packs.refresh();
             let art = packs.art(p.resources.clone());
-            enter_at(p, mode, true, local.clone(), view, art).await;
+            let rules = match mode {
+                Mode::Survival => bulk_reference.clone(),
+                Mode::MinePractice => local.clone(),
+                _ => None,
+            };
+            enter_at(p, mode, true, rules, view, art).await;
             set_cursor_grab(false);
             show_mouse(true);
             eprintln!("Atomic client menu: returned");

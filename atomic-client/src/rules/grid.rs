@@ -20,6 +20,75 @@ pub struct GridTransaction {
 }
 
 impl RuleSet {
+    /// Select from the normalized grid recipe set, not a list of hard-wired buttons.
+    pub(crate) fn matching_catalog_grids(
+        &self,
+        workbench: bool,
+        grid: &[[Option<&str>; 3]; 3],
+    ) -> Check<Vec<&str>> {
+        let occupied = grid.iter().flatten().flatten().count();
+        let mut matches = Vec::new();
+        if occupied == 0 {
+            return Ok(matches);
+        }
+        for (id, rule) in &self.recipes {
+            if rule.grid_allowed(workbench)
+                && rule.parts().len() == occupied
+                && self.matches(id, workbench, grid)?.is_some()
+            {
+                matches.push(id.as_str());
+            }
+        }
+        Ok(matches)
+    }
+
+    /// Dry transaction discovered from data. Ambiguous source priority is
+    /// rejected, even when outputs agree: the recipe identity is observable.
+    pub(crate) fn catalog_transaction(
+        &self,
+        workbench: bool,
+        original: &[[Option<GridStack>; 3]; 3],
+        limits: impl Fn(&str) -> Option<u16>,
+    ) -> Check<Option<(&str, GridTransaction)>> {
+        self.catalog_transaction_with_policy(workbench, original, limits, true)
+    }
+
+    /// The ordinary game may fall back to its independently proven embedded
+    /// recipes when the larger catalogue only declares a recipe's shape.
+    pub(crate) fn catalog_transaction_if_proven(
+        &self,
+        workbench: bool,
+        original: &[[Option<GridStack>; 3]; 3],
+        limits: impl Fn(&str) -> Option<u16>,
+    ) -> Check<Option<(&str, GridTransaction)>> {
+        self.catalog_transaction_with_policy(workbench, original, limits, false)
+    }
+
+    fn catalog_transaction_with_policy(
+        &self,
+        workbench: bool,
+        original: &[[Option<GridStack>; 3]; 3],
+        limits: impl Fn(&str) -> Option<u16>,
+        error_if_unverified: bool,
+    ) -> Check<Option<(&str, GridTransaction)>> {
+        let grid = std::array::from_fn(|y| {
+            std::array::from_fn(|x| original[y][x].as_ref().map(|s| s.item.as_str()))
+        });
+        let matches = self.matching_catalog_grids(workbench, &grid)?;
+        let id = match matches.as_slice() {
+            [] => return Ok(None),
+            [id] => *id,
+            _ => return Err("Unresolved competing craft recipes".into()),
+        };
+        if !error_if_unverified && self.recipes[id].remainders.is_none() {
+            return Ok(None);
+        }
+        let result = self
+            .grid_transaction(id, workbench, original, limits)?
+            .ok_or("Recipe no longer matches the original slots")?;
+        Ok(Some((id, result)))
+    }
+
     pub(super) fn checked_grid_limit(
         &self,
         id: &str,

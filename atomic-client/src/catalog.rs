@@ -16,6 +16,8 @@ pub(crate) enum Item {
     WoodenPickaxe,
     #[serde(rename = "atomic:cobblestone")]
     Cobblestone,
+    #[serde(rename = "atomic:cobblestone_slab")]
+    CobblestoneSlab,
     #[serde(rename = "atomic:stone_pickaxe")]
     StonePickaxe,
     #[serde(rename = "atomic:coal")]
@@ -44,6 +46,7 @@ impl Item {
             Self::Workbench => "Crafting table",
             Self::WoodenPickaxe => "Wooden pickaxe",
             Self::Cobblestone => "Cobblestone",
+            Self::CobblestoneSlab => "Cobblestone Slab",
             Self::StonePickaxe => "Stone pickaxe",
             Self::Coal => "Coal",
             Self::RawIron => "Raw iron",
@@ -173,7 +176,7 @@ impl Catalog {
                 || format!("invalid stack or durability {:?}", item.id),
             )?;
         }
-        ensure(items.len() == 15, || "incomplete item catalog".into())?;
+        ensure(items.len() == 16, || "incomplete item catalog".into())?;
         for item in self.items.iter().filter(|item| item.id.is_compacted()) {
             ensure(
                 item.stack_limit == 64

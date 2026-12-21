@@ -372,6 +372,15 @@
       "stack_limit": 64,
       "durability": 0,
       "place": "raw_iron_block"
+    },
+    {
+      "id": "atomic:cobblestone_slab",
+      "java_key": "minecraft:cobblestone_slab",
+      "pick_tier": null,
+      "mining_speed_reference": null,
+      "stack_limit": 64,
+      "durability": 0,
+      "place": null
     }
   ],
   "recipes": [
