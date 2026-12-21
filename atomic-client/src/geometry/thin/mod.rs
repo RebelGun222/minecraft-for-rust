@@ -1,6 +1,6 @@
 //! Static projections on a sixteenth lattice. No placement, water, neighbor,
 //! power, model, or lighting behavior. Collision may project into y+1.
-use super::{Aabb, stairs::Facing};
+use super::{Aabb, ShapeHit, micro::trace_grid, stairs::Facing};
 
 const FACINGS: [Facing; 4] = [Facing::North, Facing::East, Facing::South, Facing::West];
 
@@ -74,6 +74,36 @@ impl ThinState {
             let b = b.map(|v| f64::from(v) / 16.);
             Aabb::new([b[0], b[1], b[2]], [b[3], b[4], b[5]]).expect("positive static shape bounds")
         })
+    }
+
+    /// Trace the solid union of the local selection volume of one placed object.
+    /// Inner seams are not barriers; grazing the outer edge is not a hit.
+    /// Other objects touching this one are not considered. Coordinates
+    /// are limited to cells in [-1024, 1024) and origins with abs < 1024
+    /// in each axis, and reach to [0, 32] world units. Invalid input is a miss.
+    pub fn select(
+        self,
+        cell: [i32; 3],
+        origin: [f64; 3],
+        direction: [f64; 3],
+        reach: f64,
+    ) -> Option<ShapeHit> {
+        if !cell.iter().all(|v| (-1024..1024).contains(v)) {
+            return None;
+        }
+        let base = cell.map(|v| v * 16);
+        let b = self.quantized(Channel::Selection);
+        if b[0].is_none() {
+            return None;
+        }
+        // At most (reach 32)*(16 voxels/block)*sqrt(3) crossed planes.
+        trace_grid::<16, 1024>(origin, direction, reach, |q| {
+            let at = std::array::from_fn::<_, 3, _>(|i| q[i] - base[i]);
+            b.iter()
+                .flatten()
+                .any(|e| (0..3).all(|i| i32::from(e[i]) <= at[i] && at[i] < i32::from(e[i + 3])))
+        })
+        .map(|hit| hit.hit)
     }
 
     fn quantized(self, channel: Channel) -> Parts {

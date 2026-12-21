@@ -1,3 +1,4 @@
+use super::super::Face;
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -233,4 +234,185 @@ fn rust_channels_match_all_exact_26_3_thin_vectors_when_supplied() {
         *counts.entry(x.family).or_insert(0) += 1;
     }
     assert_eq!(counts, r.distinct);
+}
+
+#[test]
+fn thin_ray_crosses_real_internal_seam_and_rejects_outer_tangency() {
+    let v = ThinState::Fence([true, false, false, false]);
+    let cell = [-4, -3, -9];
+    // Seam between the north arm and post, tested by pulling straight down.
+    let x = f64::from(cell[0]) + 0.5;
+    let y = f64::from(cell[1]) + 2.;
+    let z = f64::from(cell[2]) + 6. / 16.;
+    let origin = [x, y, z];
+    let dir = [0., -13., 0.];
+    assert!(
+        v.boxes(Channel::Selection)
+            .all(|p| p.at(cell).clip(origin, dir, 1.).is_none())
+    );
+    let hit = v
+        .select(cell, origin, dir, 1.)
+        .expect("seam is inside the solid union");
+    assert_eq!(hit.distance, 1.);
+    assert_eq!(hit.point, [x, -2., z]);
+    assert_eq!(
+        hit.face,
+        Some(Face {
+            axis: 1,
+            positive: true
+        })
+    );
+    assert!(v.select(cell, origin, dir, 1. - f64::EPSILON).is_none());
+    assert!(
+        v.select(cell, [f64::from(cell[0]) + 6. / 16., y, z], dir, 2.)
+            .is_none()
+    );
+    // On the seam, but strictly inside from every spatial side.
+    let hit = v.select(cell, [x, -2.5, z], [1., 0., 0.], 0.).unwrap();
+    assert_eq!(hit.distance, 0.);
+    assert_eq!(hit.face, None);
+    // The disabled south arm and an outer silhouette are not selected.
+    assert!(
+        v.select(cell, [x, y, f64::from(cell[2]) + 0.875], dir, 2.)
+            .is_none()
+    );
+}
+
+#[test]
+fn thin_ray_reports_exact_signed_cardinal_hit_across_an_open_gate() {
+    let s = ThinState::Gate {
+        facing: Facing::North,
+        in_wall: false,
+        open: true,
+    };
+    for tile in [[2, 0, 3], [-13, -3, -4]] {
+        let [x, y, z] = tile.map(f64::from);
+        let got = s
+            .select(tile, [x + 0.5, y + 0.5, z + 2.], [0., 0., -3.], 1.375)
+            .unwrap();
+        assert_eq!(got.distance, 1.375);
+        assert_eq!(got.point, [x + 0.5, y + 0.5, z + 10. / 16.]);
+        assert_eq!(
+            got.face,
+            Some(Face {
+                axis: 2,
+                positive: true
+            })
+        );
+        let reverse = s
+            .select(tile, [x + 0.5, y + 0.5, z - 1.], [0., 0., 3.], 1.375)
+            .unwrap();
+        assert_eq!(reverse.distance, 1.375);
+        assert_eq!(reverse.point, [x + 0.5, y + 0.5, z + 6. / 16.]);
+        assert_eq!(
+            reverse.face,
+            Some(Face {
+                axis: 2,
+                positive: false
+            })
+        );
+        assert!(
+            s.select(tile, [x + 0.5, y + 1., z + 2.], [0., 0., -3.], 3.)
+                .is_none()
+        );
+        assert!(
+            s.select(tile, [x + 0.5, y + 0.5, z + 2.], [0.; 3], 3.)
+                .is_none()
+        );
+        assert!(
+            s.select(tile, [x + 0.5, y + 0.5, z + 2.], [0., 0., -3.], f64::NAN)
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn thin_diagonal_at_exact_reach_matches_the_single_box_oracle() {
+    // Closed/open share a selection box. Use a single analytic box as an
+    // independent check of grid metrics, including strict maximum reach.
+    let mut witnesses = 0;
+    for cell in [[-13, -15, 2], [5, 11, -11]] {
+        let [x, y, z] = cell.map(f64::from);
+        for facing in FACINGS {
+            let g = ThinState::Gate {
+                facing,
+                in_wall: true,
+                open: true,
+            };
+            let solid = g.boxes(Channel::Selection).next().unwrap().at(cell);
+            for aim in [0.41, 0.5, 0.63] {
+                let t = [x + aim, y + 0.32, z + 0.49];
+                for h in [-1.25, 2.1, 3.8] {
+                    for xo in [-3.6, 2.0] {
+                        for zo in [-4.3, 1.9] {
+                            let o = [x + xo, y + h, z + zo];
+                            let d = std::array::from_fn(|i| t[i] - o[i]);
+                            let Some(want) = solid.clip(o, d, 32.) else {
+                                continue;
+                            };
+                            let got=g.select(cell,o,d,want.distance)
+                                .unwrap_or_else(||panic!("no exact-reach hit, {cell:?}/{facing:?}, {o:?}, {d:?}, {want:?}"));
+                            assert!((got.distance - want.distance).abs() <= 2e-14);
+                            assert_eq!(got.face, want.face);
+                            assert!(
+                                got.point
+                                    .into_iter()
+                                    .zip(want.point)
+                                    .all(|(a, b)| (a - b).abs() <= 2e-14)
+                            );
+                            let below = (want.distance - 1e-12).max(0.);
+                            assert!(g.select(cell, o, d, below).is_none());
+                            witnesses += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(witnesses >= 180);
+}
+
+#[test]
+fn thin_reentrant_corner_has_an_exposed_face_even_when_destination_borders_are_internal() {
+    // At x=z=6/16 both one-axis predecessors are occupied arms.
+    // The true NW predecessor is empty. Detect the exposed pair touching it.
+    let f = ThinState::Fence([true, false, false, true]);
+    let found = f
+        .select([0; 3], [5. / 16., 0.5, 5. / 16.], [1., 0., 1.], 1.)
+        .unwrap();
+    assert_eq!(found.point, [6. / 16., 0.5, 6. / 16.]);
+    assert!(found.distance > 0.);
+    assert_eq!(
+        found.face,
+        Some(Face {
+            axis: 0,
+            positive: false
+        })
+    );
+}
+
+#[test]
+fn thin_mixed_signs_from_exact_box_corner_keep_both_entry_axes_at_t0() {
+    let g = ThinState::Gate {
+        facing: Facing::North,
+        in_wall: true,
+        open: false,
+    };
+    let point = [0., 0.5, 10. / 16.];
+    let dir = [1., 0., -1.];
+    let oracle = g
+        .boxes(Channel::Selection)
+        .next()
+        .unwrap()
+        .clip(point, dir, 0.)
+        .unwrap();
+    let actual = g.select([0; 3], point, dir, 0.).unwrap();
+    assert_eq!(
+        oracle.face,
+        Some(Face {
+            axis: 0,
+            positive: false
+        })
+    );
+    assert_eq!(actual, oracle);
 }
