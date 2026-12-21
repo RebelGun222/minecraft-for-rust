@@ -8,6 +8,8 @@ use std::{
 pub(crate) mod armorer;
 mod banner;
 pub use banner::{BannerComponents, BannerLayer, BannerObservation, Rarity, TooltipPolicy};
+mod fixed_enchant;
+pub use fixed_enchant::{Component as FixedEnchantments, EnchantStorage};
 mod grid;
 pub use grid::{GridStack, GridTransaction};
 mod loot_crate;
@@ -90,6 +92,8 @@ pub struct Product {
     pub honey_level: Option<u8>,
     #[serde(skip)]
     pub head: Option<HeadComponents>,
+    #[serde(skip)]
+    pub enchantments: Option<FixedEnchantments>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -107,6 +111,7 @@ impl Product {
             hive: None,
             honey_level: None,
             head: None,
+            enchantments: None,
         }
     }
     pub(crate) fn is_plain(&self) -> bool {
@@ -121,6 +126,7 @@ impl Product {
             && self.hive.is_none()
             && self.honey_level.is_none()
             && self.head.is_none()
+            && self.enchantments.is_none()
     }
 }
 
@@ -672,6 +678,11 @@ enum Action {
         amplifier: Number,
         conditions: Vec<Condition>,
     },
+    SetFixedEnchantments {
+        levels: fixed_enchant::Levels,
+        add: bool,
+        conditions: Vec<Condition>,
+    },
     SetDamage {
         damage: Number,
         add: bool,
@@ -697,6 +708,7 @@ impl Action {
             | Self::CopyPotDecorations { conditions }
             | Self::CopyStatuePose { conditions, .. }
             | Self::SetOminousBottleAmplifier { conditions, .. }
+            | Self::SetFixedEnchantments { conditions, .. }
             | Self::SetDamage { conditions, .. } => conditions,
         }
     }
@@ -778,6 +790,8 @@ pub struct RuleSet {
     items: Vec<String>,
     item_tags: BTreeMap<String, Choices>,
     enchantment_tags: BTreeMap<String, Choices>,
+    #[serde(default)]
+    enchantment_limits: fixed_enchant::Definitions,
     recipes: BTreeMap<String, Recipe>,
     loot: BTreeMap<String, Table>,
 }
@@ -864,6 +878,10 @@ impl RuleSet {
                 format!("invalid enchantment tag {k}")
             })?;
         }
+        require(
+            fixed_enchant::valid_limits(&self.enchantment_limits),
+            || "invalid declared fixed enchantment limits".into(),
+        )?;
         for (n, r) in &self.recipes {
             let valid = match r.kind {
                 RecipeKind::Shaped => {
@@ -1098,6 +1116,14 @@ impl RuleSet {
                 }
                 Action::LimitCount { bounds, .. } => {
                     require(bounds.ok(), || "invalid count limits".into())?
+                }
+                Action::SetFixedEnchantments { levels, .. } => {
+                    require(
+                        fixed_enchant::valid_patch(levels, &self.enchantment_limits),
+                        || {
+                            "fixed enchantment is absent from the declared range or has an invalid level".into()
+                        },
+                    )?;
                 }
                 Action::SetDamage { damage, .. } => {
                     let (a, b) = damage.bounds(0)?;

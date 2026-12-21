@@ -1385,3 +1385,151 @@ fn enchantment_candidate_reference_cannot_run_as_loot() {
         assert!(RuleSet::parse(&bytes).is_err());
     }
 }
+
+fn fixed_enchant_action(id: &str, level: u8, add: bool) -> serde_json::Value {
+    serde_json::json!({"op":"set_fixed_enchantments","levels":{(id):level},"add":add,"conditions":[]})
+}
+
+const FIXED_RULE: &str = "minecraft:atomic_reference/wind_burst_i";
+const WIND: &str = "minecraft:wind_burst";
+const UNBREAKING: &str = "minecraft:unbreaking";
+
+fn fixed_packet(item: &str) -> serde_json::Value {
+    serde_json::json!({"schema":1,"target":"26.3","provenance":"synthetic fixed test",
+        "items":["minecraft:book","minecraft:enchanted_book","minecraft:mace"],
+        "item_tags":{},"enchantment_tags":{},"enchantment_limits":{(WIND):3,(UNBREAKING):3},
+        "recipes":{},"loot":{(FIXED_RULE):{"context":"container","functions":[],"random_sequence":null,
+          "pools":[{"rolls":{"op":"constant","value":1},"bonus_rolls":{"op":"constant","value":0},
+              "conditions":[],"functions":[],"entries":[{"kind":"item","item":item,"weight":1,
+                  "quality":0,"conditions":[],"functions":[fixed_enchant_action(WIND,1,false)]}]}]}}})
+}
+
+fn fixed_ops(x: &mut serde_json::Value) -> &mut Vec<serde_json::Value> {
+    x["loot"][FIXED_RULE]["pools"][0]["entries"][0]["functions"]
+        .as_array_mut()
+        .unwrap()
+}
+
+#[test]
+fn fixed_loot_turns_one_book_into_stored_not_active_enchantment() {
+    let rules = RuleSet::parse(fixed_packet("minecraft:book").to_string().as_bytes()).unwrap();
+    let ctx = LootContext::empty(ContextKind::Container);
+    for seed in 0..64 {
+        let v = rules.roll(FIXED_RULE, &ctx, seed).unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(
+            (v[0].item.as_str(), v[0].count),
+            ("minecraft:enchanted_book", 1)
+        );
+        assert_eq!(
+            v[0].enchantments.as_ref().unwrap().kind,
+            EnchantStorage::Stored
+        );
+        assert_eq!(
+            v[0].enchantments.as_ref().unwrap().entries,
+            [(String::from(WIND), 1)].into()
+        );
+        assert!(!v[0].is_plain());
+    }
+    let mut crate_ = LootCrate::sealed(FIXED_RULE.to_owned(), 0);
+    assert!(
+        crate_
+            .open(&rules, &ctx, |_| Some(64))
+            .unwrap_err()
+            .contains("component-bearing")
+    );
+    assert!(!crate_.generated());
+    assert!(crate_.slots().is_none());
+}
+
+#[test]
+fn fixed_item_writes_keep_unmentioned_values_and_check_relative_range() {
+    let mut p = fixed_packet("minecraft:mace");
+    fixed_ops(&mut p).push(fixed_enchant_action(UNBREAKING, 3, false));
+    fixed_ops(&mut p).push(fixed_enchant_action(WIND, 1, true));
+    let ctx = LootContext::empty(ContextKind::Container);
+    let r = RuleSet::parse(p.to_string().as_bytes()).unwrap();
+    let v = r.roll(FIXED_RULE, &ctx, 0).unwrap();
+    assert_eq!(v[0].item, "minecraft:mace");
+    let e = v[0].enchantments.as_ref().unwrap();
+    assert_eq!(e.kind, EnchantStorage::Active);
+    assert_eq!(e.entries[WIND], 2);
+    assert_eq!(e.entries[UNBREAKING], 3);
+    fixed_ops(&mut p).push(fixed_enchant_action(WIND, 2, true));
+    let r = RuleSet::parse(p.to_string().as_bytes()).unwrap();
+    assert!(r.roll(FIXED_RULE, &ctx, 0).unwrap_err().contains("range"));
+}
+
+#[test]
+fn invalid_fixed_source_stack_and_unregistered_result_fail_closed() {
+    let clean = fixed_packet("minecraft:book");
+    for action in [
+        fixed_enchant_action("minecraft:unknown", 1, false),
+        fixed_enchant_action(WIND, 0, false),
+        fixed_enchant_action(WIND, 4, false),
+    ] {
+        let mut p = clean.clone();
+        fixed_ops(&mut p)[0] = action;
+        assert!(RuleSet::parse(p.to_string().as_bytes()).is_err());
+    }
+    let d = clean.to_string().replace(
+        "\"minecraft:wind_burst\":1",
+        "\"minecraft:wind_burst\":1,\"minecraft:wind_burst\":2",
+    );
+    assert!(
+        RuleSet::parse(d.as_bytes())
+            .unwrap_err()
+            .contains("duplicate")
+    );
+    let ctx = LootContext::empty(ContextKind::Container);
+    let count = serde_json::json!({"op":"set_count","count":{"op":"constant","value":2},"add":false,"conditions":[]});
+    for pos in 0..2 {
+        let mut v = clean.clone();
+        fixed_ops(&mut v).insert(pos, count.clone());
+        let r = RuleSet::parse(v.to_string().as_bytes()).unwrap();
+        assert!(r.roll(FIXED_RULE, &ctx, 0).unwrap_err().contains("stack"));
+    }
+    let mut missing = clean;
+    missing["items"] = serde_json::json!(["minecraft:book", "minecraft:mace"]);
+    let r = RuleSet::parse(missing.to_string().as_bytes()).unwrap();
+    assert!(
+        r.roll(FIXED_RULE, &ctx, 0)
+            .unwrap_err()
+            .contains("unregistered")
+    );
+}
+
+#[test]
+fn exact_private_fixed_wind_burst_fragment_when_supplied() {
+    let Some(path) = std::env::var_os("ATOMIC_TEST_FIXED_EFFECT") else {
+        return;
+    };
+    let r = RuleSet::load_path(std::path::Path::new(&path)).unwrap();
+    assert_eq!(r.counts(), (0, 1));
+    assert!(
+        r.roll(
+            "minecraft:chests/trial_chambers/reward_ominous_rare",
+            &LootContext::empty(ContextKind::Container),
+            0
+        )
+        .is_err()
+    );
+    for seed in 0..64 {
+        let v = r
+            .roll(
+                FIXED_RULE,
+                &LootContext::empty(ContextKind::Container),
+                seed,
+            )
+            .unwrap();
+        assert_eq!(
+            (v[0].item.as_str(), v[0].count),
+            ("minecraft:enchanted_book", 1)
+        );
+        assert_eq!(
+            v[0].enchantments.as_ref().unwrap().kind,
+            EnchantStorage::Stored
+        );
+        assert_eq!(v[0].enchantments.as_ref().unwrap().entries[WIND], 1);
+    }
+}

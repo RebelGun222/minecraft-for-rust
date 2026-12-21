@@ -20,13 +20,20 @@ impl RuleSet {
             .get(id)
             .ok_or_else(|| format!("unknown or unsupported loot table {id}"))?;
         require(t.context == ctx.kind, || "wrong loot context".into())?;
-        Runner {
+        let products = Runner {
             rules: self,
             ctx,
             rng: Random(seed),
             budget: 30000,
         }
-        .table(t, 0)
+        .table(t, 0)?;
+        require(
+            products
+                .iter()
+                .all(|p| p.enchantments.is_none() || p.count == 1),
+            || "cannot return a component-bearing enchantment as a stack".into(),
+        )?;
+        Ok(products)
     }
 }
 
@@ -511,6 +518,9 @@ impl<'a> Runner<'a> {
                     }
                 }
                 Action::FurnaceSmelt { .. } => {
+                    require(p.enchantments.is_none(), || {
+                        "unsupported smelting of fixed enchantment metadata".into()
+                    })?;
                     let outputs = self
                         .rules
                         .recipes
@@ -639,6 +649,24 @@ impl<'a> Runner<'a> {
                         "bottle amplifier is out of range".into()
                     })?;
                     p.ominous_amplifier = Some(n as u8);
+                }
+                Action::SetFixedEnchantments { levels, add, .. } => {
+                    if p.item == "minecraft:book" && !p.is_plain() {
+                        return Err("unsupported transformation of a rich input book".into());
+                    }
+                    let fixed = fixed_enchant::fixed(
+                        &p.item,
+                        p.count,
+                        p.enchantments.as_ref(),
+                        levels,
+                        *add,
+                        &self.rules.enchantment_limits,
+                    )?;
+                    require(self.rules.items.contains(&fixed.item), || {
+                        "fixed enchantment produced an unregistered replacement item".into()
+                    })?;
+                    p.item = fixed.item;
+                    p.enchantments = Some(fixed.component);
                 }
                 Action::SetDamage { damage, add, .. } => {
                     let fraction = damage.value(&mut self.rng, false)?;

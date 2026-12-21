@@ -73,6 +73,7 @@ pub(crate) fn practice_rules() -> &'static RuleSet {
             items: ENTRIES.iter().map(|&(id, ..)| id.to_owned()).collect(),
             item_tags: BTreeMap::new(),
             enchantment_tags: BTreeMap::new(),
+            enchantment_limits: BTreeMap::new(),
             recipes: BTreeMap::new(),
             loot: BTreeMap::from([(
                 TABLE.to_owned(),
