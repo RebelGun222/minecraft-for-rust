@@ -192,6 +192,36 @@ impl<'a> Runner<'a> {
                 Self::matches_damage_actor(direct, &seen.direct)?
                     && Self::matches_damage_actor(source, &seen.source)?
             }
+            Condition::ObservedActorExists { role } => {
+                match (
+                    ctx.actors.contains_key(role),
+                    ctx.absent_actors.contains(role),
+                ) {
+                    (true, false) => true,
+                    (false, true) => false,
+                    (true, true) => return Err("conflicting block actor observations".into()),
+                    (false, false) => {
+                        return Err("loot requires observed actor presence or absence".into());
+                    }
+                }
+            }
+            Condition::VerticalPlantHalf {
+                offset,
+                block,
+                half,
+            } => {
+                match ctx
+                    .neighbors_y
+                    .get(offset)
+                    .ok_or("loot requires observed vertical neighbour")?
+                {
+                    Neighbor::Air => false,
+                    Neighbor::Block { kind, half: value } if kind == block => {
+                        value.ok_or("loot requires observed neighbouring plant half")? == *half
+                    }
+                    Neighbor::Block { .. } => false,
+                }
+            }
             Condition::Biome { biomes } => {
                 let k = ctx.biome.as_deref().ok_or("loot requires biome context")?;
                 biomes.iter().any(|i| i == k)
@@ -223,6 +253,26 @@ impl<'a> Runner<'a> {
             return Ok(actor.frog.ok_or("loot requires known frog variant")? == expected);
         }
         Ok(true)
+    }
+    fn pot_parts(&self) -> Check<&[String; 4]> {
+        require(
+            self.ctx.kind == ContextKind::Block
+                && self.ctx.block.as_deref() == Some("minecraft:decorated_pot"),
+            || "pot part operation requires a decorated pot block context".into(),
+        )?;
+        let parts = self
+            .ctx
+            .pot_parts
+            .as_ref()
+            .ok_or("loot requires four observed pot parts")?;
+        require(
+            parts.iter().all(|id| {
+                self.rules.items.contains(id)
+                    && (id == "minecraft:brick" || id.ends_with("_pottery_sherd"))
+            }),
+            || "unrecognised decorated pot part".into(),
+        )?;
+        Ok(parts)
     }
     fn actor(&self, role: &str) -> Check<&Actor> {
         self.ctx
@@ -343,6 +393,11 @@ impl<'a> Runner<'a> {
                     let generated = match e.kind {
                         EntryKind::Empty => vec![],
                         EntryKind::Item => vec![Product::one(e.item.as_ref().unwrap())],
+                        EntryKind::Sherds => self
+                            .pot_parts()?
+                            .iter()
+                            .map(|id| Product::one(id))
+                            .collect(),
                         EntryKind::Table => {
                             self.table(&self.rules.loot[e.table.as_ref().unwrap()], depth + 1)?
                         }
@@ -475,6 +530,12 @@ impl<'a> Runner<'a> {
                     }
                 }
                 Action::SetPotion { potion, .. } => p.potion = Some(potion.clone()),
+                Action::CopyPotDecorations { .. } => {
+                    require(p.item == "minecraft:decorated_pot", || {
+                        "cannot attach pot parts to a different item".into()
+                    })?;
+                    p.pot_decorations = Some(self.pot_parts()?.clone());
+                }
                 Action::CopyStatuePose { block, .. } => {
                     require(self.ctx.kind == ContextKind::Block, || {
                         "statue pose modifier outside block context".into()

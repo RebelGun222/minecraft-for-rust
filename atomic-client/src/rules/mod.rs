@@ -66,6 +66,8 @@ pub struct Product {
     pub custom_name: Option<String>,
     #[serde(skip)]
     pub copper_pose: Option<StatuePose>,
+    #[serde(skip)]
+    pub pot_decorations: Option<[String; 4]>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -77,6 +79,7 @@ impl Product {
             ominous_amplifier: None,
             custom_name: None,
             copper_pose: None,
+            pot_decorations: None,
         }
     }
     pub(crate) fn is_plain(&self) -> bool {
@@ -85,6 +88,7 @@ impl Product {
             && self.ominous_amplifier.is_none()
             && self.custom_name.is_none()
             && self.copper_pose.is_none()
+            && self.pot_decorations.is_none()
     }
 }
 
@@ -281,6 +285,22 @@ pub enum BlockName {
     Rich,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlantHalf {
+    Upper,
+    Lower,
+}
+
+#[derive(Clone, Debug)]
+pub enum Neighbor {
+    Air,
+    Block {
+        kind: String,
+        half: Option<PlantHalf>,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub struct LootContext {
     pub kind: ContextKind,
@@ -296,6 +316,10 @@ pub struct LootContext {
     pub actors: BTreeMap<String, Actor>,
     pub damage: Option<DamageState>,
     pub block_name: BlockName,
+    pub absent_actors: BTreeSet<String>,
+    pub neighbors_y: BTreeMap<i8, Neighbor>,
+    /// Four independently observed components, including explicit bricks.
+    pub pot_parts: Option<[String; 4]>,
 }
 impl LootContext {
     pub fn empty(kind: ContextKind) -> Self {
@@ -313,6 +337,9 @@ impl LootContext {
             actors: BTreeMap::new(),
             damage: None,
             block_name: BlockName::Unobserved,
+            absent_actors: BTreeSet::new(),
+            neighbors_y: BTreeMap::new(),
+            pot_parts: None,
         }
     }
     pub fn block(k: &str) -> Self {
@@ -520,6 +547,14 @@ enum Condition {
         direct: Option<DamageActorTest>,
         source: Option<DamageActorTest>,
     },
+    ObservedActorExists {
+        role: String,
+    },
+    VerticalPlantHalf {
+        offset: i8,
+        block: String,
+        half: PlantHalf,
+    },
     Biome {
         biomes: Choices,
     },
@@ -567,6 +602,9 @@ enum Action {
         potion: String,
         conditions: Vec<Condition>,
     },
+    CopyPotDecorations {
+        conditions: Vec<Condition>,
+    },
     CopyStatuePose {
         block: String,
         conditions: Vec<Condition>,
@@ -595,6 +633,7 @@ impl Action {
             | Self::FurnaceSmelt { conditions }
             | Self::SetPotion { conditions, .. }
             | Self::CopyBlockName { conditions }
+            | Self::CopyPotDecorations { conditions }
             | Self::CopyStatuePose { conditions, .. }
             | Self::SetOminousBottleAmplifier { conditions, .. }
             | Self::SetDamage { conditions, .. } => conditions,
@@ -611,6 +650,7 @@ enum EntryKind {
     Alternatives,
     Group,
     Sequence,
+    Sherds,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -965,6 +1005,23 @@ impl RuleSet {
                         )?;
                     }
                 }
+                Condition::ObservedActorExists { role } => {
+                    require(role == "this", || "unsupported existence role".into())?
+                }
+                Condition::VerticalPlantHalf {
+                    offset,
+                    block,
+                    half,
+                } => require(
+                    matches!(
+                        (*offset, *half),
+                        (1, PlantHalf::Upper) | (-1, PlantHalf::Lower)
+                    ) && matches!(
+                        block.as_str(),
+                        "minecraft:tall_grass" | "minecraft:large_fern"
+                    ),
+                    || "location condition outside audited plant half".into(),
+                )?,
                 _ => {}
             }
         }
@@ -1095,6 +1152,12 @@ impl RuleSet {
                     },
                     || format!("invalid loot entry in {n}"),
                 )?;
+                if e.kind == EntryKind::Sherds {
+                    require(
+                        n == "minecraft:blocks/decorated_pot" && t.context == ContextKind::Block,
+                        || "dynamic sherds outside the decorated pot block table".into(),
+                    )?;
+                }
                 let expects_item = e.kind == EntryKind::Item;
                 let expects_table = e.kind == EntryKind::Table;
                 let expects_tag = e.kind == EntryKind::Tag;

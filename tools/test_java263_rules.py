@@ -122,6 +122,24 @@ class RuleImportTest(unittest.TestCase):
             with self.assertRaises(rules.Unsupported):
                 rules.modifier(dict(raw,**change),{})
 
+    def test_only_audited_nearby_plant_condition_inherits_no_default_neighbor(self):
+        raw={'type':'minecraft:location_check','offsetY':1,'predicate':{'block':{
+            'blocks':'minecraft:tall_grass','state':{'half':'upper'}}}}
+        self.assertEqual(rules.condition(raw,{}),{'op':'vertical_plant_half','offset':1,
+            'block':'minecraft:tall_grass','half':'upper'})
+        with self.assertRaises(rules.Unsupported):
+            rules.condition(dict(raw,offsetY=2),{})
+        self.assertEqual(rules.condition({'type':'minecraft:entity_properties','entity':'this','predicate':{}},{}),
+                         {'op':'observed_actor_exists','role':'this'})
+
+    def test_pot_shards_and_intact_decorations_are_distinct_operations(self):
+        self.assertEqual(rules.entry({'type':'minecraft:dynamic','name':'minecraft:sherds'},{}),
+            {'kind':'sherds','conditions':[],'functions':[],'weight':1,'quality':0})
+        self.assertEqual(rules.modifier({'type':'minecraft:copy_components','source':'block_entity',
+            'include':['minecraft:pot_decorations']},{}),{'op':'copy_pot_decorations','conditions':[]})
+        with self.assertRaises(rules.Unsupported):
+            rules.entry({'type':'minecraft:dynamic','name':'minecraft:unknown'}, {})
+
     def test_reference_cycle_unknown_and_unsupported_are_not_silently_removed(self):
         self.assertEqual(rules.expand_tags({'minecraft:tools':['minecraft:stick']}, {'minecraft:stick'}),
                          {'minecraft:tools':['minecraft:stick']})

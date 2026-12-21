@@ -845,3 +845,128 @@ fn exact_block_metadata_package_preserves_a_literal_or_the_single_verified_pose(
         }
     }
 }
+
+#[test]
+fn a_dynamic_sherd_entry_without_observed_components_is_not_an_empty_drop() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let key = "minecraft:blocks/decorated_pot";
+    let mut tab = raw["loot"]
+        .as_object_mut()
+        .unwrap()
+        .remove("minecraft:gameplay/fishing")
+        .unwrap();
+    tab["context"] = serde_json::json!("block");
+    tab["pools"][0]["entries"] = serde_json::json!([{"kind":"sherds","weight":1,"quality":0,"conditions":[],"functions":[]}]);
+    raw["loot"][key] = tab;
+    let r = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    let c = LootContext::block("minecraft:decorated_pot");
+    assert!(
+        r.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("observed pot parts")
+    );
+}
+
+#[test]
+fn exact_block_contexts_keep_actor_presence_plant_halves_and_all_pot_parts() {
+    let Some(file) = std::env::var_os("ATOMIC_TEST_BLOCK_CONTEXT") else {
+        return;
+    };
+    let r = RuleSet::load_path(Path::new(&file)).unwrap();
+    assert_eq!(
+        r.loot
+            .values()
+            .filter(|x| x.context == ContextKind::Block)
+            .count(),
+        1165
+    );
+    for (n, item) in [
+        ("snow", "minecraft:snowball"),
+        ("chorus_flower", "minecraft:chorus_flower"),
+    ] {
+        let block = format!("minecraft:{n}");
+        let key = format!("minecraft:blocks/{n}");
+        let mut c = LootContext::block(&block);
+        c.state.insert("layers".into(), "3".into());
+        assert!(r.roll(&key, &c, 0).unwrap_err().contains("observed actor"));
+        c.absent_actors.insert("this".into());
+        assert!(r.roll(&key, &c, 0).unwrap().is_empty());
+        c.actors.insert("this".into(), Actor::default());
+        assert!(r.roll(&key, &c, 0).unwrap_err().contains("conflicting"));
+        c.absent_actors.clear();
+        let result = r.roll(&key, &c, 0).unwrap();
+        assert!(!result.is_empty() && result.iter().all(|d| d.item == item));
+        if n == "snow" {
+            c.enchantments.insert("minecraft:silk_touch".into(), 1);
+            let silk = r.roll(&key, &c, 0).unwrap();
+            assert!(!silk.is_empty() && silk.iter().all(|d| d.item == "minecraft:snow"));
+        }
+    }
+    for (n, item) in [
+        ("tall_grass", "minecraft:short_grass"),
+        ("large_fern", "minecraft:fern"),
+    ] {
+        let block = format!("minecraft:{n}");
+        let key = format!("minecraft:blocks/{n}");
+        for (root, dy, other) in [
+            ("lower", 1, PlantHalf::Upper),
+            ("upper", -1, PlantHalf::Lower),
+        ] {
+            let mut c = LootContext::block(&block);
+            c.state.insert("half".into(), root.into());
+            c.tool = Some("minecraft:shears".into());
+            assert!(
+                r.roll(&key, &c, 0)
+                    .unwrap_err()
+                    .contains("vertical neighbour")
+            );
+            c.neighbors_y.insert(dy, Neighbor::Air);
+            assert!(r.roll(&key, &c, 0).unwrap().is_empty());
+            c.neighbors_y.insert(
+                dy,
+                Neighbor::Block {
+                    kind: block.clone(),
+                    half: None,
+                },
+            );
+            assert!(r.roll(&key, &c, 0).unwrap_err().contains("plant half"));
+            c.neighbors_y.insert(
+                dy,
+                Neighbor::Block {
+                    kind: block.clone(),
+                    half: Some(other),
+                },
+            );
+            assert_eq!(r.roll(&key, &c, 0).unwrap()[0].item, item);
+        }
+    }
+    let key = "minecraft:blocks/decorated_pot";
+    let mut c = LootContext::block("minecraft:decorated_pot");
+    c.state.insert("cracked".into(), "true".into());
+    assert!(
+        r.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("observed pot parts")
+    );
+    let parts = [
+        "minecraft:brick",
+        "minecraft:angler_pottery_sherd",
+        "minecraft:archer_pottery_sherd",
+        "minecraft:brick",
+    ]
+    .map(str::to_owned);
+    c.pot_parts = Some(parts.clone());
+    let pieces = r.roll(key, &c, 0).unwrap();
+    assert_eq!(
+        pieces.iter().map(|d| d.item.as_str()).collect::<Vec<_>>(),
+        parts.iter().map(String::as_str).collect::<Vec<_>>()
+    );
+    c.state.insert("cracked".into(), "false".into());
+    let intact = r.roll(key, &c, 0).unwrap();
+    assert_eq!(intact.len(), 1);
+    assert_eq!(intact[0].item, "minecraft:decorated_pot");
+    assert_eq!(intact[0].pot_decorations, Some(parts));
+    assert!(!intact[0].is_plain());
+    c.pot_parts.as_mut().unwrap()[0] = "minecraft:coal".into();
+    assert!(r.roll(key, &c, 0).unwrap_err().contains("unrecognised"));
+}

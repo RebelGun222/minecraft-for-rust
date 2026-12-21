@@ -202,6 +202,8 @@ def condition(c,predicates,active=frozenset()):
         return {'op':t,'enchantment':ident(c['enchantment']),'chances':chances}
     if t=='entity_properties':
         check(c,'type entity predicate',t); e=c['predicate']; role=c['entity']
+        if e=={} and role=='this':
+            return {'op':'observed_actor_exists','role':role}
         if set(e)=={'minecraft:type_specific/fishing_hook'} and role=='this':
             q=e['minecraft:type_specific/fishing_hook']; check(q,'in_open_water',t)
             return {'op':'open_water','required':boo(q['in_open_water'],t)}
@@ -248,6 +250,15 @@ def condition(c,predicates,active=frozenset()):
             if field+'_entity' in p: data[field]=damage_actor(p[field+'_entity'])
         return data
     if t=='location_check':
+        if set(c)=={'type','offsetY','predicate'}:
+            y=integer(c['offsetY'],'vertical plant offset',-1,1)
+            q=c['predicate']; check(q,'block','neighbor predicate')
+            b=q['block']; check(b,'blocks state','neighbor block')
+            kind=ident(b['blocks']); state=b['state']; check(state,'half','neighbor plant half')
+            half=state['half']
+            need((y,half) in ((1,'upper'),(-1,'lower')) and kind in ('minecraft:tall_grass','minecraft:large_fern'),
+                'location check outside audited plant pair')
+            return {'op':'vertical_plant_half','offset':y,'block':kind,'half':half}
         check(c,'type predicate',t); q=c['predicate']; check(q,'biomes',t)
         return {'op':'biome','biomes':ingredient(q['biomes'])}
     raise Unsupported('loot condition '+t)
@@ -287,6 +298,8 @@ def modifier(m,preds):
         out.update(op='copy_statue_pose',block=key)
     elif t=='copy_components':
         check(m,common+'source include',t)
+        if m.get('source')=='block_entity' and m.get('include')==['minecraft:pot_decorations']:
+            return dict(out,op='copy_pot_decorations')
         need(m.get('source')=='block_entity' and m.get('include')==['minecraft:custom_name'],
              'loot modifier copy_components requires broader block metadata')
         # Admit only the audited name-only operation, never implicit all or
@@ -329,6 +342,10 @@ def entry(d,preds):
     if t=='tag':
         check(d,common+'items expand',t); target=ident(d['items'],True); need(target.startswith('#'),'tag entry requires tag')
         return dict(out,kind='tag',tag=target[1:],expand=boo(d['expand'],t))
+    if t=='dynamic':
+        check(d,common+'name',t)
+        need(ident(d['name'])=='minecraft:sherds','unsupported dynamic entry source')
+        return dict(out,kind='sherds')
     if t=='empty':
         check(d,common,t); return dict(out,kind='empty')
     raise Unsupported('loot entry '+t)
