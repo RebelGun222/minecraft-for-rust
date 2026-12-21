@@ -74,6 +74,7 @@ pub(crate) fn practice_rules() -> &'static RuleSet {
             item_tags: BTreeMap::new(),
             enchantment_tags: BTreeMap::new(),
             enchantment_limits: BTreeMap::new(),
+            instrument_ids: Vec::new(),
             recipes: BTreeMap::new(),
             loot: BTreeMap::from([(
                 TABLE.to_owned(),

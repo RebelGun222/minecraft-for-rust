@@ -7,7 +7,9 @@ use std::{
 };
 pub(crate) mod armorer;
 mod banner;
+mod choose_instrument;
 pub use banner::{BannerComponents, BannerLayer, BannerObservation, Rarity, TooltipPolicy};
+pub use choose_instrument::Instrument;
 mod fixed_enchant;
 pub use fixed_enchant::{Component as FixedEnchantments, EnchantStorage};
 mod grid;
@@ -94,6 +96,8 @@ pub struct Product {
     pub head: Option<HeadComponents>,
     #[serde(skip)]
     pub enchantments: Option<FixedEnchantments>,
+    #[serde(skip)]
+    pub instrument: Option<Instrument>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -112,21 +116,25 @@ impl Product {
             honey_level: None,
             head: None,
             enchantments: None,
+            instrument: None,
         }
     }
+    fn has_other_metadata(&self) -> bool {
+        self.potion.is_some()
+            || self.remaining_fraction.is_some()
+            || self.ominous_amplifier.is_some()
+            || self.custom_name.is_some()
+            || self.copper_pose.is_some()
+            || self.pot_decorations.is_some()
+            || self.banner.is_some()
+            || self.shulker.is_some()
+            || self.hive.is_some()
+            || self.honey_level.is_some()
+            || self.head.is_some()
+            || self.enchantments.is_some()
+    }
     pub(crate) fn is_plain(&self) -> bool {
-        self.potion.is_none()
-            && self.remaining_fraction.is_none()
-            && self.ominous_amplifier.is_none()
-            && self.custom_name.is_none()
-            && self.copper_pose.is_none()
-            && self.pot_decorations.is_none()
-            && self.banner.is_none()
-            && self.shulker.is_none()
-            && self.hive.is_none()
-            && self.honey_level.is_none()
-            && self.head.is_none()
-            && self.enchantments.is_none()
+        !self.has_other_metadata() && self.instrument.is_none()
     }
 }
 
@@ -683,6 +691,10 @@ enum Action {
         add: bool,
         conditions: Vec<Condition>,
     },
+    SelectInstrument {
+        options: Choices,
+        conditions: Vec<Condition>,
+    },
     SetDamage {
         damage: Number,
         add: bool,
@@ -709,6 +721,7 @@ impl Action {
             | Self::CopyStatuePose { conditions, .. }
             | Self::SetOminousBottleAmplifier { conditions, .. }
             | Self::SetFixedEnchantments { conditions, .. }
+            | Self::SelectInstrument { conditions, .. }
             | Self::SetDamage { conditions, .. } => conditions,
         }
     }
@@ -792,6 +805,8 @@ pub struct RuleSet {
     enchantment_tags: BTreeMap<String, Choices>,
     #[serde(default)]
     enchantment_limits: fixed_enchant::Definitions,
+    #[serde(default)]
+    instrument_ids: Choices,
     recipes: BTreeMap<String, Recipe>,
     loot: BTreeMap<String, Table>,
 }
@@ -881,6 +896,10 @@ impl RuleSet {
         require(
             fixed_enchant::valid_limits(&self.enchantment_limits),
             || "invalid declared fixed enchantment limits".into(),
+        )?;
+        require(
+            choose_instrument::valid_declared(&self.instrument_ids),
+            || "invalid declared instrument IDs".into(),
         )?;
         for (n, r) in &self.recipes {
             let valid = match r.kind {
@@ -1106,7 +1125,12 @@ impl RuleSet {
         }
         Ok(())
     }
-    fn check_actions(&self, a: &[Action], known: &BTreeSet<&str>) -> Check<()> {
+    fn check_actions(
+        &self,
+        a: &[Action],
+        known: &BTreeSet<&str>,
+        context: ContextKind,
+    ) -> Check<()> {
         require(a.len() <= 64, || "too many functions".into())?;
         for f in a {
             self.check_conditions(f.when(), known, 0)?;
@@ -1125,6 +1149,12 @@ impl RuleSet {
                         },
                     )?;
                 }
+                Action::SelectInstrument { options, .. } => require(
+                    context == ContextKind::Container
+                        && known.contains("minecraft:goat_horn")
+                        && choose_instrument::valid_selection(options, &self.instrument_ids),
+                    || "unknown instrument choice, unavailable host, or unsupported context".into(),
+                )?,
                 Action::SetDamage { damage, .. } => {
                     let (a, b) = damage.bounds(0)?;
                     require(a >= 0. && b <= 1., || "damage fraction out of range".into())?;
@@ -1200,7 +1230,7 @@ impl RuleSet {
             || format!("table data invalid {n}"),
         )?;
         active.insert(n);
-        self.check_actions(&t.functions, known)?;
+        self.check_actions(&t.functions, known, t.context)?;
         for p in &t.pools {
             let rolls = p.rolls.bounds(0)?;
             let bonus = p.bonus_rolls.bounds(0)?;
@@ -1213,7 +1243,7 @@ impl RuleSet {
                 || format!("pool out of bounds {n}"),
             )?;
             self.check_conditions(&p.conditions, known, 0)?;
-            self.check_actions(&p.functions, known)?;
+            self.check_actions(&p.functions, known, t.context)?;
             let mut work = p
                 .entries
                 .iter()
@@ -1223,7 +1253,7 @@ impl RuleSet {
             while let Some((depth, e)) = work.pop() {
                 require(depth < MAX_DEPTH, || "entry tree too deep".into())?;
                 self.check_conditions(&e.conditions, known, 0)?;
-                self.check_actions(&e.functions, known)?;
+                self.check_actions(&e.functions, known, t.context)?;
                 let composite = matches!(
                     e.kind,
                     EntryKind::Alternatives | EntryKind::Group | EntryKind::Sequence
@@ -1502,3 +1532,6 @@ impl Random {
         (self.next() >> 11) as f64 / (1_u64 << 53) as f64
     }
 }
+
+#[cfg(test)]
+mod instrument_rule_tests;

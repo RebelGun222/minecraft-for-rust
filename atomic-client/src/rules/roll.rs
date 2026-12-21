@@ -33,6 +33,13 @@ impl RuleSet {
                 .all(|p| p.enchantments.is_none() || p.count == 1),
             || "cannot return a component-bearing enchantment as a stack".into(),
         )?;
+        require(
+            products.iter().all(|p| {
+                p.instrument.is_none()
+                    || (p.item == "minecraft:goat_horn" && p.count == 1 && !p.has_other_metadata())
+            }),
+            || "cannot return instrument metadata on a changed host, rich item, or stack".into(),
+        )?;
         Ok(products)
     }
 }
@@ -518,8 +525,8 @@ impl<'a> Runner<'a> {
                     }
                 }
                 Action::FurnaceSmelt { .. } => {
-                    require(p.enchantments.is_none(), || {
-                        "unsupported smelting of fixed enchantment metadata".into()
+                    require(p.enchantments.is_none() && p.instrument.is_none(), || {
+                        "unsupported smelting of fixed enchantment or instrument metadata".into()
                     })?;
                     let outputs = self
                         .rules
@@ -667,6 +674,19 @@ impl<'a> Runner<'a> {
                     })?;
                     p.item = fixed.item;
                     p.enchantments = Some(fixed.component);
+                }
+                Action::SelectInstrument { options, .. } => {
+                    require(
+                        self.ctx.kind == ContextKind::Container && p.is_plain(),
+                        || "unsupported instrument context or prior component".into(),
+                    )?;
+                    p.instrument = Some(choose_instrument::pick(
+                        &p.item,
+                        p.count,
+                        options,
+                        &self.rules.instrument_ids,
+                        |n| self.rng.below(n),
+                    )?);
                 }
                 Action::SetDamage { damage, add, .. } => {
                     let fraction = damage.value(&mut self.rng, false)?;
