@@ -845,8 +845,14 @@ function Gate-SavePose([IntPtr]$Window,[string]$Path) {
     $count=Get-MarkerCount $marker
     $state=Save-And-Read $Window $Path
     Wait-UpdateLog "$root/start.log" $marker ($count+1)
-    $log=[IO.File]::ReadAllText("$root/start.log")
-    $rows=[regex]::Matches($log,'Atomic gate: saved feet -?\d+\.\d+,-?\d+\.\d+,(?<z>-?\d+\.\d+)')
+    # The running child retains a write handle. Read it the same shared way
+    # as Wait-UpdateLog and require a complete new pose record for this F5.
+    $pattern='(?m)^Atomic gate: saved feet -?\d+\.\d{4},-?\d+\.\d{4},(?<z>-?\d+\.\d{4})\r?$'
+    for ($i=0; $i -lt 8; $i++) {
+        $rows=[regex]::Matches([string](Get-Content -Raw "$root/start.log"),$pattern)
+        if ($rows.Count -gt $count) {break}
+        Start-Sleep -Milliseconds 250
+    }
     if ($rows.Count -le $count) {throw 'Could not verify the actual player pose on save'}
     $z=[double]::Parse($rows[$rows.Count-1].Groups['z'].Value,[Globalization.CultureInfo]::InvariantCulture)
     return [PSCustomObject]@{doc=$state;z=$z}
