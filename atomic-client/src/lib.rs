@@ -56,6 +56,7 @@ mod client_nav;
 pub mod crate_app;
 pub mod crate_practice;
 mod furnace;
+pub mod geometry;
 pub use client_nav::{ClientView, ReturnChoice};
 mod hotbar;
 mod materials;
