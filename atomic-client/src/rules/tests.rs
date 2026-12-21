@@ -1367,3 +1367,21 @@ fn a_structural_reference_cannot_be_loaded_as_executable_loot() {
         assert!(RuleSet::parse(&b).is_err());
     }
 }
+
+#[test]
+fn enchantment_candidate_reference_cannot_run_as_loot() {
+    let candidate = serde_json::json!({"schema":"atomic_enchantment_candidates_v1","version":"26.3",
+        "runtime_loadable":false,"rows":[],"coverage":{"operations":0}});
+    assert!(RuleSet::parse(candidate.to_string().as_bytes()).is_err());
+    if let Some(path) = std::env::var_os("ATOMIC_TEST_ENCHANT_CANDIDATES") {
+        let bytes = std::fs::read(path).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(data["coverage"]["operations"], 84);
+        assert_eq!(data["coverage"]["excluded_by_compatibility"], 36);
+        let rows = data["rows"].as_array().unwrap();
+        assert_eq!(rows.iter().filter(|x| x["eligible"].is_array()).count(), 50);
+        assert_eq!(rows.iter().filter(|x| x["eligible"].is_null()).count(), 34);
+        assert!(rows.iter().all(|x| x["probability"].is_null()));
+        assert!(RuleSet::parse(&bytes).is_err());
+    }
+}
