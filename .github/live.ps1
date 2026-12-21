@@ -1375,7 +1375,7 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick) {
         Normal-InventoryClick $w 105 42 -Right
         Normal-InventoryClick $w 157 42 -Right
         # A hole in the occupied row is not a recipe; a real output click must fail.
-        $marker='Atomic survival craft: Cobblestone slab x6'
+        $marker='Atomic survival craft: Cobblestone Slab x6'
         $crafted=Get-MarkerCount $marker
         Normal-InventoryClick $w 222 67
         if ((Get-MarkerCount $marker) -ne $crafted) {throw 'A wrong row crafted slabs'}
