@@ -2,7 +2,12 @@
 mod official;
 mod updates;
 use macroquad::prelude::*;
-use std::{path::PathBuf,process::Child,sync::mpsc};
+use std::sync::mpsc;
+
+enum DownloadEvent {
+    Progress(official::DownloadProgress),
+    Complete(anyhow::Result<official::PortableReady>),
+}
 
 const BG:Color=Color::from_hex(0x141318);
 const RAIL:Color=Color::from_hex(0x18161e);
@@ -70,11 +75,10 @@ async fn run(){
     let f=load_ttf_font_from_bytes(FONT).expect("Bundled Inter font");
     let profile=official::Profile::current();
     let mut game:Option<official::Playing>=None;
-    let mut setup:Option<Child>=None;
-    let mut download:Option<mpsc::Receiver<anyhow::Result<PathBuf>>>=None;
+    let mut download:Option<mpsc::Receiver<DownloadEvent>>=None;
     let mut status=match &profile {
         Ok(p) if p.game_path().is_file()=>"Нажми «Играть». Atomic проверит версию и откроет главное меню.".into(),
-        Ok(_)=>"Не вижу VoxelCraft в стандартной папке. Открой установщик или укажи свой voxelcraft.exe.".into(),
+        Ok(_)=>"Нажми «Скачать VoxelCraft». Отдельный установщик не нужен.".into(),
         Err(e)=>format!("{e:#}"),
     };
     let mut updates=updates::Updates::new();
@@ -91,32 +95,41 @@ async fn run(){
                 Err(e)=>status=format!("Не удалось получить состояние игры: {e}"),
             }
         }
-        if let Some(p)=setup.as_mut(){
-            match p.try_wait(){
-                Ok(Some(exit))=>{setup=None; status=if exit.success(){
-                    "Установщик закрыт. Нажми «Играть»; при другой папке укажи voxelcraft.exe.".into()
-                }else{format!("Установщик завершился: {exit}. Попробуй снова или укажи свою установку.")};},
-                Ok(None)=>{},
-                Err(e)=>status=format!("Не удалось проверить установщик: {e}"),
+        let mut finish = None;
+        if let Some(rx) = &download {
+            loop {
+                use official::DownloadProgress::*;
+                match rx.try_recv() {
+                    Ok(DownloadEvent::Progress(Fetch {tool, bytes, total})) => {
+                        let name = if tool { "распаковщик" } else { "официальную игру" };
+                        status = format!("Скачиваем {name}: {:.1} из {:.1} МиБ.",
+                            bytes as f64/1048576., total as f64/1048576.);
+                    }
+                    Ok(DownloadEvent::Progress(Verify)) => status = "Сверяем контрольные суммы файлов…".into(),
+                    Ok(DownloadEvent::Progress(Extract)) => status = "Распаковываем игру. Установщик не запускается.".into(),
+                    Ok(DownloadEvent::Progress(Commit)) => status = "Проверили файлы. Подготавливаем папку игры…".into(),
+                    Ok(DownloadEvent::Complete(result)) => { finish = Some(result); break; }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        finish = Some(Err(anyhow::anyhow!("Загрузка прервалась.")));
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                }
             }
         }
-        if let Some(rx)=&download {
-            let got=match rx.try_recv(){
-                Ok(v)=>Some(v),
-                Err(mpsc::TryRecvError::Disconnected)=>Some(Err(anyhow::anyhow!("Проверка загрузки прервалась."))),
-                Err(mpsc::TryRecvError::Empty)=>None
+        if let Some(result) = finish {
+            use official::PortableReady::*;
+            download = None;
+            status = match result {
+                Ok(Existing) => "Файлы уже на месте и проверены. Можно играть без сети.".into(),
+                Ok(Downloaded) => "VoxelCraft скачан и проверен. Нажми «Играть».".into(),
+                Ok(Repaired) => "Файлы восстановлены, прежняя папка сохранена. Нажми «Играть».".into(),
+                Err(e) => format!("{e:#} Попробуй ещё раз."),
             };
-            if let Some(result)=got {
-                download=None;
-                status=match result.and_then(|path|official::run_setup(profile.as_ref().unwrap(),&path)) {
-                    Ok(child)=>{setup=Some(child); "Проверка SHA‑256 пройдена. Заверши обычную установку в окне VoxelCraft.".into()},
-                    Err(e)=>format!("{e:#}"),
-                };
-            }
         }
         if is_quit_requested(){
-            if game.is_some(){status="Сначала выйди из игры, чтобы оставить миру время сохраниться.".into();}
-            else if setup.is_some(){status="Сначала закрой официальный установщик.".into();}
+            if game.is_some(){status="Сначала выйди из игры, чтобы мир успел сохраниться.".into();}
+            else if download.is_some(){status="Дождись завершения загрузки и проверки файлов.".into();}
             else{return;}
         }
         clear_background(BG);
@@ -127,7 +140,7 @@ async fn run(){
         for y in [52.,690.] {draw_line(0.,y,W,y,1.,LINE);}
         mark(16.,7.,0.27);
         draw(&f,"A T O M I C    / CORE",61.,33.,18,TEXT);
-        draw(&f,"ATOMIC / OFFICIAL COMPONENT",14.,709.,12,MUTED);
+        draw(&f,concat!("ATOMIC / PREVIEW ",env!("CARGO_PKG_VERSION")),14.,709.,12,MUTED);
         if button(&f,"Главная",Rect::new(10.,110.,175.,40.),false,true){licenses=false;}
         if button(&f,"Лицензии",Rect::new(10.,157.,175.,40.),false,true){licenses=true;}
         if is_key_pressed(KeyCode::Escape){licenses=false;}
@@ -135,7 +148,9 @@ async fn run(){
             draw(&f,"Лицензии",224.,136.,34,TEXT);
             let rows=["Atomic: LGPL-3.0-or-later.",
                 "VoxelCraft 1.11.0: Brendan Hallas, MIT OR Apache-2.0.",
-                "Официальная игра и установщик не входят в Atomic.exe.",
+                "Игра и инструмент распаковки не входят в Atomic.exe.",
+                "Распаковщик: innoextract 1.13.0, Daniel Scharrer и fork CrazyMax (zlib).",
+                "Источник: github.com/crazy-max/innoextract/releases/tag/v1.13.0",
                 "Сайт релиза: github.com/BrendanH18/VoxelCraft/releases/tag/1.11",""]
                 .into_iter().chain(LICENSE.lines()).collect::<Vec<_>>();
             if is_key_pressed(KeyCode::Down)||mouse_wheel().1<0.{scroll=(scroll+3).min(rows.len().saturating_sub(1));}
@@ -151,7 +166,7 @@ async fn run(){
             draw(&f,"ОФИЦИАЛЬНЫЙ VOXELCRAFT / WINDOWS X64",246.,222.,13,ACCENT);
             draw(&f,"ATOMIC + VOXELCRAFT",246.,272.,37,TEXT);
             draw(&f,"Официальная игра 1.11.0 · отдельный профиль",246.,301.,17,MUTED);
-            let ready=game.is_none()&&setup.is_none()&&download.is_none()&&profile.is_ok();
+            let ready=game.is_none()&&download.is_none()&&profile.is_ok();
             let label=if game.is_some(){"Игра запущена"}else{"Играть"};
             if button(&f,label,Rect::new(246.,315.,165.,42.),true,ready)||(ready&&is_key_pressed(KeyCode::Enter)){
                 if let Ok(p)=&profile {
@@ -172,15 +187,19 @@ async fn run(){
             if button(&f,"Проверить обновления",Rect::new(648.,315.,230.,42.),false,updates.ready()){
                 updates.check();
             }
-            let install=if setup.is_some(){"Установщик открыт"}else if download.is_some(){"Проверяем загрузку…"}
-                else{"Установить VoxelCraft 1.11.0"};
-            if button(&f,install,Rect::new(224.,408.,288.,42.),false,ready){
+            let fetch_label=if download.is_some(){ "Подготавливаем игру…" }
+                else if profile.as_ref().is_ok_and(official::Profile::has_runtime){ "Проверить файлы VoxelCraft" }
+                else { "Скачать VoxelCraft 1.11.0" };
+            if button(&f,fetch_label,Rect::new(224.,408.,288.,42.),false,ready){
                 if let Ok(p)=&profile{
                     let p=p.clone();
-                    let(tx,rx)=mpsc::sync_channel(1);
-                    std::thread::spawn(move||{let _=tx.send(official::download_setup(p));});
+                    let(tx,rx)=mpsc::channel();
+                    std::thread::spawn(move||{
+                        let result=official::download_portable(p, |stage| { let _=tx.send(DownloadEvent::Progress(stage)); });
+                        let _=tx.send(DownloadEvent::Complete(result));
+                    });
                     download=Some(rx);
-                    status="Скачиваем официальный Windows Setup и проверяем размер и SHA‑256.".into();
+                    status="Проверяем файлы VoxelCraft…".into();
                 }
             }
             if button(&f,"Указать voxelcraft.exe",Rect::new(532.,408.,235.,42.),false,ready){

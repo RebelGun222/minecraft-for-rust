@@ -1,7 +1,11 @@
 //! Boundary for using a verified official VoxelCraft installation. No engine
 //! or upstream executable can be embedded through this module.
 #![allow(dead_code)]
-use anyhow::{Context,Result,bail,ensure};
+use anyhow::{Context,Result,ensure};
+#[cfg(not(windows))]
+use anyhow::bail;
+mod portable;
+pub use portable::{DownloadProgress, PortableReady, download_portable};
 use sha2::{Digest,Sha256};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self,Read,Write};
@@ -13,10 +17,6 @@ use std::process::Stdio;
 const MARKER:&str="Atomic/Official-VoxelCraft/profile-v1\nupstream=VoxelCraft/1.11.0 (windows x64)\n";
 const COMPONENT:&str="VoxelCraft-1.11.0";
 const GAME_NAME:&str="voxelcraft.exe";
-const SETUP_NAME:&str="VoxelCraft-1.11.0-windows-x64-Setup.exe";
-const SETUP_URL:&str="https://github.com/BrendanH18/VoxelCraft/releases/download/1.11/VoxelCraft-1.11.0-windows-x64-Setup.exe";
-const SETUP_HASH:&str="f30c166b02eabf4ace1747db9d6b404304c2f283439e6817794fd25b9a5da093";
-const SETUP_LEN:u64=14_681_038;
 const MAX_GAME:u64=64*1024*1024;
 // Unchanged app/voxelcraft.exe from the hash-verified official Inno archive.
 const GAME_HASH:&str="97301a5d7f4ca98a185ddc2771cbe59d4887f5df7e23c9897b49a9e98b72bf2c";
@@ -96,7 +96,13 @@ impl Profile {
         let path=PathBuf::from(value);
         check_absolute(&path).ok().map(|()|path)
     }
-    pub fn game_path(&self)->PathBuf { self.selection().unwrap_or_else(||self.standard_game.clone()) }
+    pub fn runtime(&self) -> PathBuf { self.root.join("runtime") }
+    pub fn has_runtime(&self) -> bool { fs::symlink_metadata(self.runtime()).is_ok() }
+    pub fn game_path(&self)->PathBuf {
+        if let Some(selected) = self.selection().filter(|p| p.is_file()) { return selected; }
+        if self.has_runtime() { return self.runtime().join(GAME_NAME); }
+        self.selection().unwrap_or_else(|| self.standard_game.clone())
+    }
     pub fn select(&self,choice:PathBuf)->Result<()> {
         let p=self.root.join("installation-path.txt");
         if p.try_exists()? { regular(&p)?; }
@@ -113,13 +119,25 @@ impl Profile {
         let lock=self.root.join(".atomic-game-window");
         if lock.try_exists()? { regular(&lock)?; }
         let file=OpenOptions::new().read(true).write(true).create(true).open(&lock)?;
-        file.try_lock().map_err(|e|anyhow::anyhow!(e)).context("Игра уже запущена из другого окна Atomic.")?;
+        file.try_lock().map_err(|e|anyhow::anyhow!(e)).context("Игра уже запущена или скачивается в другом окне Atomic.")?;
         Ok(file)
     }
     pub fn play(&self)->Result<Playing> {
         let lease=self.lock()?;
         let exe=self.game_path();
-        let mut command=game_command(&exe,&self.data)?;
+        let managed = self.runtime().join(GAME_NAME);
+        let mut command = if exe == managed {
+            portable::verified_runtime(&self.runtime()).context("Файлы игры неполны или изменились. Нажми «Проверить файлы».")?;
+            game_command(&exe, &self.data, true)?
+        } else {
+            // An explicit legacy path remains useful. If it is broken but we
+            // have our own checked copy, open the same stock game from there.
+            game_command(&exe, &self.data, false).or_else(|earlier| {
+                if !self.has_runtime() { return Err(earlier); }
+                portable::verified_runtime(&self.runtime()).context("Файлы игры неполны или изменились. Нажми «Проверить файлы».")?;
+                game_command(&managed, &self.data, true)
+            })?
+        };
         let child=command.spawn().context("Windows не запустила официальный VoxelCraft.")?;
         Ok(Playing{child,_lease:lease})
     }
@@ -158,42 +176,19 @@ fn verified_game(path:&Path)->Result<()> {
     ensure!(hash==expected,"Нужен неизменённый официальный VoxelCraft 1.11.0. Файл другой версии или повреждён.");
     Ok(())
 }
-fn game_command(exe:&Path,data:&Path)->Result<Command> {
+fn game_command(exe:&Path,data:&Path,managed:bool)->Result<Command> {
     verified_game(exe)?;
     ancestry(data)?;
     let mut c=Command::new(exe);
     // Documented official options; no forced world or dedicated server.
-    c.current_dir(exe.parent().unwrap()).arg("--data-dir").arg(data).arg("--no-update-check");
+    c.current_dir(exe.parent().unwrap()).arg("--data-dir").arg(data);
+    if managed { c.arg("--no-update-check"); }
     Ok(c)
 }
-pub fn download_setup(profile:Profile)->Result<PathBuf>{
-    let cache=profile.root.join("downloads");
-    ensure_dir(&cache)?;
-    let target=cache.join(SETUP_NAME);
-    if target.try_exists()? {
-        regular(&target)?;
-        if digest_file(&target,SETUP_LEN,Some(SETUP_LEN)).is_ok_and(|v|v==SETUP_HASH) {
-            return Ok(target);
-        }
-    }
-    let mut temp=tempfile::NamedTempFile::new_in(&cache)?;
-    get_https(SETUP_URL,SETUP_LEN,"120",temp.as_file_mut())?;
-    temp.as_file().sync_all()?;
-    ensure!(digest_file(temp.path(),SETUP_LEN,Some(SETUP_LEN))?==SETUP_HASH,
-            "Не совпала контрольная сумма официального установщика.");
-    temp.persist(&target).context("Не удалось записать проверенный установщик.")?;
-    Ok(target)
-}
-pub fn run_setup(profile:&Profile,path:&Path)->Result<Child> {
-    ensure!(path==profile.root.join("downloads").join(SETUP_NAME),"Неизвестный путь установщика.");
-    ensure!(digest_file(path,SETUP_LEN,Some(SETUP_LEN))?==SETUP_HASH,"Установщик изменён.");
-    // Ordinary visible wizard, no silent options, forced paths or elevation.
-    Command::new(path).spawn().context("Windows не открыла официальный установщик.")
-}
 #[cfg(not(windows))]
-pub fn get_https(_:&str,_:u64,_:&str,_:&mut impl Write)->Result<()> {bail!("Требуется Windows.");}
+pub fn get_https(_:&str,_:u64,_:&str,_:&mut (impl Write + ?Sized))->Result<()> {bail!("Требуется Windows.");}
 #[cfg(windows)]
-pub fn get_https(url:&str,cap:u64,timeout:&str,out:&mut impl Write)->Result<()> {
+pub fn get_https(url:&str,cap:u64,timeout:&str,out:&mut (impl Write + ?Sized))->Result<()> {
     use std::os::windows::process::CommandExt;
     let windows=PathBuf::from(std::env::var_os("SystemRoot").context("Не найдена папка Windows.")?);
     check_absolute(&windows)?;
@@ -258,6 +253,18 @@ mod tests{
         assert!(p.select(programs.join(GAME_NAME)).is_err());
     }
     #[test]
+    fn discovers_the_managed_runtime_instead_of_requiring_an_installer() {
+        let home = tempfile::tempdir().unwrap();
+        let profile = Profile::open_under(home.path()).unwrap();
+        let runtime = profile.root.join("runtime");
+        fs::create_dir(&runtime).unwrap();
+        let candidate = runtime.join("voxelcraft.exe");
+        fs::write(&candidate, b"place holder for path selection only").unwrap();
+        assert_eq!(profile.game_path(), candidate);
+        assert!(profile.play().is_err(), "path selection does not authorize an unverified executable");
+    }
+
+    #[test]
     fn no_two_launchers_can_hold_the_game_lease(){
         let r=tempfile::tempdir().unwrap();
         let profile=Profile::open_under(r.path()).unwrap();
@@ -267,18 +274,11 @@ mod tests{
         assert!(profile.lock().is_ok());
     }
     #[test]
-    fn refuses_foreign_profile_and_modified_setup(){
-        let r=tempfile::tempdir().unwrap();
-        let wrong=r.path().join("Atomic").join(COMPONENT);
+    fn refuses_unknown_preview_profile_without_writing_its_data() {
+        let r = tempfile::tempdir().unwrap();
+        let wrong = r.path().join("Atomic").join(COMPONENT);
         fs::create_dir_all(&wrong).unwrap();
         assert!(Profile::open_under(r.path()).is_err());
-        fs::write(wrong.join(".atomic-voxelcraft-profile"),MARKER).unwrap();
-        let p=Profile::open_under(r.path()).unwrap();
-        let cache=wrong.join("downloads");
-        fs::create_dir(&cache).unwrap();
-        let setup=cache.join(SETUP_NAME);
-        fs::write(&setup,b"foreign executable").unwrap();
-        assert!(run_setup(&p,&setup).is_err());
-        assert_eq!(fs::read(setup).unwrap(),b"foreign executable");
+        assert!(!wrong.join("game").exists());
     }
 }

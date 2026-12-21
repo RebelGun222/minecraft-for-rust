@@ -1,0 +1,71 @@
+name: Atomic portable VoxelCraft Windows Preview
+on:
+  push:
+    branches: [atomic/voxelcraft-portable-ci]
+    paths:
+      - 'official-voxelcraft-launcher/**'
+      - '.github/workflows/atomic-voxelcraft-portable-ci.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'RebelGun222/minecraft-for-rust' && github.ref == 'refs/heads/atomic/voxelcraft-portable-ci'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: official-voxelcraft-launcher
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test and build Atomic on native Windows x64
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          cargo +1.100.0 test --locked
+          if ($LASTEXITCODE) { throw 'Atomic unit tests failed' }
+          cargo +1.100.0 build --release --locked
+          if ($LASTEXITCODE) { throw 'Atomic build failed' }
+          Get-FileHash target/release/Atomic.exe -Algorithm SHA256
+      - name: Drive actual Atomic Download and Play on a clean Windows profile
+        shell: powershell
+        run: |
+          # Windows CI Hyper-V's desktop lacks the launcher's required WGL.
+          # Reuse the same pinned CPU OpenGL implementation as prior preview
+          # CI. Only beside a checked copy of Atomic; never beside the game,
+          # never distributed. The app itself downloads the game inputs.
+          $stage = Join-Path $env:RUNNER_TEMP 'atomic-portable-gui-renderer'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $archive = Join-Path $stage 'mesa.7z'
+          curl.exe -q -fsSL --proto '=https' --proto-redir '=https' --max-redirs 4 --retry 2 --max-time 150 --max-filesize 66302820 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'CI Mesa archive digest mismatch' }
+          & 7z e $archive "-o$stage" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path -LiteralPath (Join-Path $stage 'opengl32.dll') -PathType Leaf)) { throw 'CI OpenGL renderer unavailable' }
+          $env:GALLIUM_DRIVER = 'llvmpipe'
+          $env:LIBGL_ALWAYS_SOFTWARE = 'true'
+          $copy = Join-Path $stage 'Atomic.exe'
+          $candidate = 'target/release/Atomic.exe'
+          Copy-Item -LiteralPath $candidate -Destination $copy
+          $expected = (Get-FileHash -LiteralPath $candidate).Hash
+          if ((Get-FileHash -LiteralPath $copy).Hash -ne $expected) { throw 'Smoke binary differs from candidate' }
+          & .\ci\test-portable-gui.ps1 -AtomicExe $copy
+          if ((Get-FileHash -LiteralPath $copy).Hash -ne $expected) { throw 'Smoke binary was modified' }
+      - name: Retain verified launcher-only Windows CI artifact (not a release)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Atomic-0.9.1-Preview-Windows-x64
+          path: official-voxelcraft-launcher/target/release/Atomic.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain screenshots and tests, never VoxelCraft or third-party executables
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Atomic-portable-Windows-test-evidence
+          path: |
+            ${{ runner.temp }}/atomic-gui-diagnostics/*.png
+            ${{ runner.temp }}/atomic-gui-diagnostics/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
