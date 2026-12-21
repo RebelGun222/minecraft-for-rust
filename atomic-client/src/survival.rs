@@ -320,6 +320,68 @@ impl Survival {
         Ok(())
     }
 
+    /// Commit a temporary one-unit-per-cell grid. Reservations don't hold
+    /// ownership until this checks the actual hotbar and fits all results.
+    pub fn craft_reserved_shape(
+        &mut self,
+        shape: [[Option<Item>; 3]; 3],
+        station: Station,
+        output: Item,
+    ) -> Result<(), &'static str> {
+        if !self.practice || station != Station::Workbench {
+            return Err("The positional recipes require a workbench in Ore practice");
+        }
+        let (id, rules) = match output {
+            Item::StonePickaxe => ("minecraft:stone_pickaxe", self.rules()),
+            Item::Furnace => ("minecraft:furnace", RuleSet::embedded_processing()),
+            _ => return Err("This recipe is not yet available in the positional grid"),
+        };
+        let grid = shape.map(|row| {
+            row.map(|maybe| {
+                maybe.map(|item| crate::rules::GridStack {
+                    item: catalog().item(item).java_key.clone(),
+                    count: 1,
+                })
+            })
+        });
+        let outcome = rules
+            .grid_transaction(id, true, &grid, |key| {
+                catalog()
+                    .item_from_java(key)
+                    .map(|item| u16::from(catalog().item(item).stack_limit))
+            })
+            .map_err(|_| "The recipe requires an unverified ingredient or remainder")?
+            .ok_or("The pattern does not match the selected recipe")?;
+        if catalog().item(output).java_key != outcome.output.item || outcome.output.count != 1 {
+            return Err("The selected recipe output changed");
+        }
+        let mut candidate = self.slots;
+        for item in shape.into_iter().flatten().flatten() {
+            if Self::remove(&mut candidate, item, 1) != 0 {
+                return Err("Not enough owned ingredients");
+            }
+        }
+        for stack in outcome
+            .remaining
+            .into_iter()
+            .flatten()
+            .flatten()
+            .chain(outcome.overflow)
+            .chain(std::iter::once(outcome.output))
+        {
+            let item = catalog()
+                .item_from_java(&stack.item)
+                .ok_or("Unavailable output item")?;
+            let count = u8::try_from(stack.count).map_err(|_| "Unsupported output count")?;
+            if Self::insert(&mut candidate, item, count) != 0 {
+                return Err("No room for all output and remainder items");
+            }
+        }
+        self.slots = candidate;
+        self.processing_format |= output == Item::Furnace;
+        Ok(())
+    }
+
     pub fn place_against(
         &mut self,
         world: &mut World,
@@ -724,6 +786,39 @@ mod tests {
             assert!(s.save(&w, &path).is_err(), "{field}");
             assert_eq!(std::fs::read(&path).unwrap(), changed);
         }
+    }
+
+    #[test]
+    fn reserved_grid_wrong_shape_and_overbooking_never_change_live_hotbar() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_, mut s) = Survival::open_practice(&temp.path().join("practice.json")).unwrap();
+        s.add(Item::Cobblestone, 3);
+        s.add(Item::Stick, 2);
+        let c = Some(Item::Cobblestone);
+        let stick = Some(Item::Stick);
+        let inventory = s.slots;
+        let wrong = [[c; 3], [stick, None, None], [None, stick, None]];
+        assert!(
+            s.craft_reserved_shape(wrong, Station::Workbench, Item::StonePickaxe)
+                .is_err()
+        );
+        let shape = [[c; 3], [None, stick, None], [None, stick, None]];
+        assert!(
+            s.craft_reserved_shape(shape, Station::Hands, Item::StonePickaxe)
+                .is_err()
+        );
+        assert_eq!(s.slots, inventory);
+        s.craft_reserved_shape(shape, Station::Workbench, Item::StonePickaxe)
+            .unwrap();
+        assert_eq!(s.count(Item::StonePickaxe), 1);
+        assert_eq!(s.count(Item::Stick), 0);
+        assert_eq!(s.count(Item::Cobblestone), 0);
+        let before = s.slots;
+        assert!(
+            s.craft_reserved_shape(shape, Station::Workbench, Item::StonePickaxe)
+                .is_err()
+        );
+        assert_eq!(s.slots, before);
     }
 
     fn recipe(s: &mut Survival, recipe: usize, station: Station) {

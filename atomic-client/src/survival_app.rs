@@ -29,6 +29,57 @@ fn capture(value: bool) {
 enum Overlay {
     Craft(Station),
     Furnace(Cell),
+    ReservedGrid,
+}
+
+struct ReservedGrid {
+    shape: [[Option<Item>; 3]; 3],
+    cursor: usize,
+    choice: Item,
+}
+
+impl Default for ReservedGrid {
+    fn default() -> Self {
+        Self {
+            shape: [[None; 3]; 3],
+            cursor: 0,
+            choice: Item::StonePickaxe,
+        }
+    }
+}
+
+impl ReservedGrid {
+    fn reserve(&mut self, cell: usize, item: Item, owned: u16) -> Result<(), &'static str> {
+        if cell >= 9 {
+            return Err("Cell outside this grid");
+        }
+        let other = self
+            .shape
+            .iter()
+            .flatten()
+            .enumerate()
+            .filter(|(index, occupied)| *index != cell && **occupied == Some(item))
+            .count();
+        if other >= usize::from(owned) {
+            return Err("Not enough of this item in the hotbar");
+        }
+        self.shape[cell / 3][cell % 3] = Some(item);
+        Ok(())
+    }
+
+    fn clear(&mut self, cell: usize) {
+        if cell < 9 {
+            self.shape[cell / 3][cell % 3] = None;
+        }
+    }
+
+    fn switch_choice(&mut self) {
+        self.choice = if self.choice == Item::Furnace {
+            Item::StonePickaxe
+        } else {
+            Item::Furnace
+        };
+    }
 }
 
 fn recipe_label(recipe: &RecipeDef) -> String {
@@ -146,6 +197,7 @@ fn craft_panel(
     click: bool,
     recipes: &[String],
     state: &Survival,
+    grid_requested: &mut bool,
 ) -> Option<usize> {
     let w = (screen_width() - 20.).clamp(140., 588.);
     let h = if state.recipe_visible(5) {
@@ -163,6 +215,23 @@ fn craft_panel(
         Station::Workbench => "Crafting table",
     };
     draw_text(title, x + 12., y + 26., 24., WHITE);
+    if station == Station::Workbench && state.recipe_visible(5) {
+        let picker = Rect::new(x + (w - 137.).max(95.), y + 6., 128., 25.);
+        let over = picker.contains(pointer);
+        draw_rectangle(
+            picker.x,
+            picker.y,
+            picker.w,
+            picker.h,
+            if over {
+                Color::from_rgba(74, 81, 101, 255)
+            } else {
+                Color::from_rgba(42, 49, 60, 255)
+            },
+        );
+        draw_text("3x3 grid [G]", picker.x + 7., picker.y + 17., 15., WHITE);
+        *grid_requested = over && click || is_key_pressed(KeyCode::G);
+    }
     draw_text(
         if state.recipe_visible(5) {
             "Click recipe or press 1-6 | E / Esc: close"
@@ -223,6 +292,207 @@ fn craft_panel(
         }
     }
     recipe
+}
+
+fn reserved_layout(width: f32, height: f32) -> (Rect, f32) {
+    let k = ((width - 16.) / 560.)
+        .min((height - 16.) / 300.)
+        .clamp(0.25, 1.);
+    let (w, h) = (560. * k, 300. * k);
+    (Rect::new((width - w) / 2., (height - h) / 2., w, h), k)
+}
+
+fn reserved_cell(panel: Rect, k: f32, i: usize) -> Rect {
+    Rect::new(
+        panel.x + (16. + 69. * (i % 3) as f32) * k,
+        panel.y + (70. + 69. * (i / 3) as f32) * k,
+        64. * k,
+        64. * k,
+    )
+}
+
+fn reserved_confirm(panel: Rect, k: f32) -> Rect {
+    Rect::new(panel.x + 250. * k, panel.y + 136. * k, 291. * k, 37. * k)
+}
+
+fn panel_button(rect: Rect, label: &str, pointer: Vec2, k: f32) {
+    let hovered = rect.contains(pointer);
+    draw_rectangle(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        if hovered {
+            Color::from_rgba(76, 80, 105, 255)
+        } else {
+            Color::from_rgba(49, 57, 74, 255)
+        },
+    );
+    draw_text(label, rect.x + 8. * k, rect.y + 24. * k, 17. * k, WHITE);
+}
+
+fn reserved_panel(
+    grid: &mut ReservedGrid,
+    state: &mut Survival,
+    selected: &mut usize,
+    pointer: Vec2,
+    input: bool,
+    message: &mut String,
+) {
+    let (panel, k) = reserved_layout(screen_width(), screen_height());
+    draw_rectangle(
+        panel.x,
+        panel.y,
+        panel.w,
+        panel.h,
+        Color::from_rgba(22, 24, 31, 250),
+    );
+    let x = panel.x + 16. * k;
+    let y = panel.y;
+    draw_text("Workbench: 3x3", x, y + 27. * k, 23. * k, WHITE);
+    draw_text(
+        "A preview only until Craft. E / Esc closes safely.",
+        x,
+        y + 49. * k,
+        16. * k,
+        LIGHTGRAY,
+    );
+    let hotkeys = [
+        KeyCode::Key1,
+        KeyCode::Key2,
+        KeyCode::Key3,
+        KeyCode::Key4,
+        KeyCode::Key5,
+        KeyCode::Key6,
+        KeyCode::Key7,
+        KeyCode::Key8,
+        KeyCode::Key9,
+    ];
+    let choice = Rect::new(panel.x + 250. * k, panel.y + 85. * k, 291. * k, 37. * k);
+    let confirm = reserved_confirm(panel, k);
+    if input {
+        if let Some(i) = hotkeys.into_iter().position(is_key_pressed) {
+            *selected = i;
+        }
+        if is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Right) {
+            grid.cursor = (grid.cursor + 1) % 9;
+        }
+        if is_key_pressed(KeyCode::Left) {
+            grid.cursor = (grid.cursor + 8) % 9;
+        }
+        if is_key_pressed(KeyCode::Down) {
+            grid.cursor = (grid.cursor + 3) % 9;
+        }
+        if is_key_pressed(KeyCode::Up) {
+            grid.cursor = (grid.cursor + 6) % 9;
+        }
+        let left = is_mouse_button_pressed(MouseButton::Left);
+        let right = is_mouse_button_pressed(MouseButton::Right);
+        if is_key_pressed(KeyCode::K) || left && choice.contains(pointer) {
+            grid.switch_choice();
+            message.clear();
+        }
+        let hit = (0..9).find(|i| reserved_cell(panel, k, *i).contains(pointer));
+        if let Some(i) = hit.filter(|_| left || right) {
+            grid.cursor = i;
+        }
+        if is_key_pressed(KeyCode::Delete) || right && hit.is_some() {
+            grid.clear(grid.cursor);
+            message.clear();
+        } else if is_key_pressed(KeyCode::Space) || left && hit.is_some() {
+            *message = match state.slots[*selected] {
+                Some(stack) => match grid.reserve(grid.cursor, stack.item, state.count(stack.item))
+                {
+                    Ok(()) => String::new(),
+                    Err(e) => e.into(),
+                },
+                None => "Selected hotbar slot is empty".into(),
+            };
+        }
+        if is_key_pressed(KeyCode::Enter) || left && confirm.contains(pointer) {
+            *message = match state.craft_reserved_shape(grid.shape, Station::Workbench, grid.choice)
+            {
+                Ok(()) => {
+                    let result = grid.choice.label();
+                    eprintln!("Atomic crafting grid: crafted {result}");
+                    grid.shape = [[None; 3]; 3];
+                    format!("Crafted {result}")
+                }
+                Err(e) => e.into(),
+            };
+        }
+    }
+
+    for i in 0..9 {
+        let cell = reserved_cell(panel, k, i);
+        draw_rectangle(
+            cell.x,
+            cell.y,
+            cell.w,
+            cell.h,
+            if i == grid.cursor || cell.contains(pointer) {
+                Color::from_rgba(76, 80, 105, 255)
+            } else {
+                Color::from_rgba(43, 48, 62, 255)
+            },
+        );
+        if i == grid.cursor {
+            draw_rectangle_lines(cell.x, cell.y, cell.w, cell.h, 2. * k, LIGHTGRAY);
+        }
+        if let Some(item) = grid.shape[i / 3][i % 3] {
+            let label: String = item.label().chars().take(11).collect();
+            draw_text(&label, cell.x + 3. * k, cell.y + 36. * k, 11. * k, WHITE);
+        }
+    }
+    let right = panel.x + 250. * k;
+    let selected_item = state.slots[*selected]
+        .map(|s| s.item.label())
+        .unwrap_or("Empty");
+    draw_text(
+        &format!("Hotbar [{}]: {selected_item}", selected.saturating_add(1)),
+        right,
+        y + 73. * k,
+        16. * k,
+        LIGHTGRAY,
+    );
+    panel_button(
+        choice,
+        &format!("Recipe [K]: {}", grid.choice.label()),
+        pointer,
+        k,
+    );
+    panel_button(confirm, "Craft [Enter]", pointer, k);
+    draw_text(
+        "1-9: choose hotbar ingredient",
+        right,
+        y + 197. * k,
+        15. * k,
+        LIGHTGRAY,
+    );
+    draw_text(
+        "Click or Space: reserve one",
+        right,
+        y + 218. * k,
+        15. * k,
+        LIGHTGRAY,
+    );
+    draw_text(
+        "Right click / Delete: clear",
+        right,
+        y + 239. * k,
+        15. * k,
+        LIGHTGRAY,
+    );
+    draw_text(
+        "Tab/arrows: move cell focus",
+        right,
+        y + 260. * k,
+        15. * k,
+        LIGHTGRAY,
+    );
+    if !message.is_empty() {
+        draw_text(message, x, y + 288. * k, 15. * k, WHITE);
+    }
 }
 
 type FurnaceAction = (FurnaceSlot, bool);
@@ -454,6 +724,7 @@ pub async fn play_with_art(
     let (mut yaw, mut pitch) = (0_f32, -0.55_f32);
     let mut captured = false;
     let mut menu = None;
+    let mut grid = ReservedGrid::default();
     let mut selected = 0;
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
@@ -479,6 +750,7 @@ pub async fn play_with_art(
         if let Some((_, resume)) = menu {
             if escape || e {
                 menu = None;
+                grid = ReservedGrid::default();
                 captured = resume;
                 capture(captured);
                 switched = true;
@@ -703,8 +975,22 @@ pub async fn play_with_art(
             },
         );
         match menu {
-            Some((Overlay::Craft(station), _)) => {
-                if let Some(i) = craft_panel(station, pointer, click && !switched, &recipes, &state)
+            Some((Overlay::Craft(station), resume)) => {
+                let mut open_grid = false;
+                let quick = craft_panel(
+                    station,
+                    pointer,
+                    click && !switched,
+                    &recipes,
+                    &state,
+                    &mut open_grid,
+                );
+                if open_grid && !switched {
+                    grid = ReservedGrid::default();
+                    menu = Some((Overlay::ReservedGrid, resume));
+                    message.clear();
+                    eprintln!("Atomic crafting grid: opened");
+                } else if let Some(i) = quick
                     && !switched
                 {
                     message = match state.craft(i, station) {
@@ -735,6 +1021,16 @@ pub async fn play_with_art(
                     };
                 }
             }
+            Some((Overlay::ReservedGrid, _)) => {
+                reserved_panel(
+                    &mut grid,
+                    &mut state,
+                    &mut selected,
+                    pointer,
+                    !switched,
+                    &mut message,
+                );
+            }
             None => {}
         }
         next_frame().await;
@@ -744,6 +1040,43 @@ pub async fn play_with_art(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserved_layout_keeps_nine_cell_hits_and_confirmation_separate() {
+        for (w, h) in [(320., 210.), (550., 420.), (1280., 720.), (1920., 1080.)] {
+            let (panel, k) = reserved_layout(w, h);
+            assert!(
+                panel.x >= 0. && panel.y >= 0. && panel.x + panel.w <= w && panel.y + panel.h <= h
+            );
+            let cells: Vec<_> = (0..9).map(|i| reserved_cell(panel, k, i)).collect();
+            let confirm = reserved_confirm(panel, k);
+            assert!(panel.contains(vec2(confirm.x + confirm.w / 2., confirm.y + confirm.h / 2.)));
+            for (i, b) in cells.iter().enumerate() {
+                let center = vec2(b.x + b.w / 2., b.y + b.h / 2.);
+                assert!(panel.contains(center) && !confirm.contains(center));
+                assert!(
+                    cells
+                        .iter()
+                        .enumerate()
+                        .all(|(j, q)| q.contains(center) == (i == j))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reservation_is_positional_and_cannot_repeat_an_unowned_slot() {
+        let mut grid = ReservedGrid::default();
+        assert_eq!(grid.choice, Item::StonePickaxe);
+        grid.reserve(0, Item::Cobblestone, 1).unwrap();
+        assert!(grid.reserve(1, Item::Cobblestone, 1).is_err());
+        assert_eq!(grid.shape[0][0], Some(Item::Cobblestone));
+        assert_eq!(grid.shape[0][1], None);
+        grid.reserve(0, Item::Cobblestone, 1).unwrap();
+        grid.clear(0);
+        grid.reserve(8, Item::Cobblestone, 1).unwrap();
+        assert_eq!(grid.shape[2][2], Some(Item::Cobblestone));
+    }
 
     #[test]
     fn furnace_actions_fit_and_hit_separately_at_small_and_large_sizes() {

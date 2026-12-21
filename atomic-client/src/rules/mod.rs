@@ -5,6 +5,8 @@ use std::{
     path::Path,
     sync::OnceLock,
 };
+mod grid;
+pub use grid::{GridStack, GridTransaction};
 mod roll;
 mod strict;
 #[cfg(test)]
