@@ -722,10 +722,40 @@ function Slab-Click([IntPtr]$Window,[switch]$Right) {
     Send-Click $Window ([int]($rect.Right/2)) ([int]($rect.Bottom/2)) -Right:$Right
 }
 function Slab-State($Doc,[string]$Cell) {
-    $rows=@($Doc.slabs | Where-Object { ($_[0] -join ',') -eq $Cell })
-    if ($rows.Count -gt 1) {throw "Slab was duplicated at $Cell"}
-    if ($rows.Count -eq 1) {return [string]$rows[0][1]}
-    return ''
+    if ($null -eq $Doc) {throw 'No slab save document received'}
+    $property=$Doc.PSObject.Properties['slabs']
+    if ($null -eq $property) {return ''} # Ordinary Survival omits an empty list.
+    if ($null -eq $property.Value -or -not ($property.Value -is [array])) {
+        throw 'Malformed slab list'
+    }
+    $seen=[Collections.Generic.HashSet[string]]::new()
+    $result=''
+    foreach ($row in $property.Value) {
+        if (-not ($row -is [array]) -or $row.Count -ne 2 -or
+            -not ($row[0] -is [array]) -or $row[0].Count -ne 3 -or
+            -not ($row[1] -is [string]) -or @('bottom','top','double') -cnotcontains $row[1]) {
+            throw 'Malformed slab row'
+        }
+        foreach ($axis in $row[0]) {
+            if (-not ($axis -is [int] -or $axis -is [long])) {throw 'Invalid slab coordinate'}
+        }
+        $coord=$row[0] -join ','
+        if (!$seen.Add($coord)) {throw "Slab was duplicated at $coord"}
+        if ($coord -eq $Cell) {$result=$row[1]}
+    }
+    return $result
+}
+function Test-SlabReaderFixture {
+    if ((Slab-State ('{}' | ConvertFrom-Json) '0,1,2') -ne '' -or
+        (Slab-State ('{"slabs":[]}' | ConvertFrom-Json) '0,1,2') -ne '' -or
+        (Slab-State ('{"slabs":[[[0,1,2],"double"]]}' | ConvertFrom-Json) '0,1,2') -ne 'double') {
+        throw 'Slab reader did not preserve omitted, empty and nested save records'
+    }
+    foreach ($case in @('{"slabs":[null]}','{"slabs":[[[0,1,2],"double"],[[0,1,2],"top"]]}')) {
+        $rejected=$false
+        try { [void](Slab-State ($case | ConvertFrom-Json) '0,1,2') } catch {$rejected=$true}
+        if (!$rejected) {throw 'Slab reader accepted malformed or duplicate state'}
+    }
 }
 function Test-SlabPractice($Launcher,[switch]$Quick) {
     $dir=Split-Path $world
@@ -1415,6 +1445,7 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick) {
             throw 'Normal right click did not merge into exactly one double slab'
         }
         Assert-Count $state 'atomic:cobblestone_slab' 4
+        Write-Host 'Native 819 ordinary Survival: two RMB placements consumed exactly two slabs and stored one double.'
 
         Choose-Item $w $state 'atomic:wooden_pickaxe'
         Hold-Mine $w 1770
@@ -1424,6 +1455,7 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick) {
             throw 'Double slab did not produce exactly one loose stack of two'
         }
         Assert-Count $broken 'atomic:cobblestone_slab' 4
+        Write-Host 'Native 819 ordinary Survival: breaking removed the double and left a single loose stack x2.'
         if ((Get-ItemStack $broken 'atomic:wooden_pickaxe').wear -ne 1) {throw 'Exactly one tool use expected'}
         Hold-Key $w 87 0x11 410
         $picked=Save-And-Read $w $survival
@@ -1472,6 +1504,7 @@ function Assert-HorizontalLog($Doc,[string]$Cell) {
 
 try {
     Test-GateReaderFixture
+    Test-SlabReaderFixture
     if ($VerifyUpdate) {
         curl.exe -q -fsSL --retry 2 --max-time 90 -o $starterPath 'https://github.com/RebelGun222/minecraft-for-rust/releases/download/atomic-standalone-win-818/Atomic.exe'
         if ($LASTEXITCODE -or (Get-FileHash $starterPath).Hash -ne '62021db8d2ea3ee838d9bf273c02eb7d1eeeba1391a5f00df469298bb2e31274') {
