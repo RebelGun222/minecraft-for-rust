@@ -278,6 +278,20 @@ def modifier(m,preds):
         check(m,common,t)
     elif t=='set_potion':
         check(m,common+'id',t); out['potion']=ident(m['id'])
+    elif t=='copy_state':
+        check(m,common+'block properties',t); key=ident(m['block'])
+        stateful=('minecraft:'+wax+oxid+'copper_golem_statue' for wax in ('','waxed_')
+                  for oxid in ('','exposed_','weathered_','oxidized_'))
+        need(m['properties']==['copper_golem_pose'] and key in stateful,
+             'loot modifier copy_state outside audited copper statue pose')
+        out.update(op='copy_statue_pose',block=key)
+    elif t=='copy_components':
+        check(m,common+'source include',t)
+        need(m.get('source')=='block_entity' and m.get('include')==['minecraft:custom_name'],
+             'loot modifier copy_components requires broader block metadata')
+        # Admit only the audited name-only operation, never implicit all or
+        # a mixed include list (containers, profile, tags, styles, etc.).
+        out['op']='copy_block_name'
     elif t=='set_ominous_bottle_amplifier':
         check(m,common+'amplifier',t)
         amp=provider(m['amplifier'])

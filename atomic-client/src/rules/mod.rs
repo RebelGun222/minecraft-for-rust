@@ -31,6 +31,26 @@ fn key(k: &str) -> bool {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatuePose {
+    Standing,
+    Sitting,
+    Running,
+    Star,
+}
+
+fn statue_key(id: &str) -> bool {
+    id.strip_prefix("minecraft:").is_some_and(|k| {
+        matches!(
+            k.strip_prefix("waxed_").unwrap_or(k),
+            "copper_golem_statue"
+                | "exposed_copper_golem_statue"
+                | "weathered_copper_golem_statue"
+                | "oxidized_copper_golem_statue"
+        )
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Product {
@@ -42,6 +62,10 @@ pub struct Product {
     pub remaining_fraction: Option<f64>,
     #[serde(skip)]
     pub ominous_amplifier: Option<u8>,
+    #[serde(skip)]
+    pub custom_name: Option<String>,
+    #[serde(skip)]
+    pub copper_pose: Option<StatuePose>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -51,12 +75,16 @@ impl Product {
             potion: None,
             remaining_fraction: None,
             ominous_amplifier: None,
+            custom_name: None,
+            copper_pose: None,
         }
     }
     pub(crate) fn is_plain(&self) -> bool {
         self.potion.is_none()
             && self.remaining_fraction.is_none()
             && self.ominous_amplifier.is_none()
+            && self.custom_name.is_none()
+            && self.copper_pose.is_none()
     }
 }
 
@@ -242,6 +270,17 @@ pub struct Actor {
     pub frog: Option<FrogVariant>,
     pub cube_size: Option<u16>,
 }
+/// No structural equivalence with a full chat component is implied. A caller
+/// must explicitly identify an absent name or supply a plain display literal.
+#[derive(Clone, Debug, Default)]
+pub enum BlockName {
+    #[default]
+    Unobserved,
+    Absent,
+    Literal(String),
+    Rich,
+}
+
 #[derive(Clone, Debug)]
 pub struct LootContext {
     pub kind: ContextKind,
@@ -256,6 +295,7 @@ pub struct LootContext {
     pub biome: Option<String>,
     pub actors: BTreeMap<String, Actor>,
     pub damage: Option<DamageState>,
+    pub block_name: BlockName,
 }
 impl LootContext {
     pub fn empty(kind: ContextKind) -> Self {
@@ -272,6 +312,7 @@ impl LootContext {
             biome: None,
             actors: BTreeMap::new(),
             damage: None,
+            block_name: BlockName::Unobserved,
         }
     }
     pub fn block(k: &str) -> Self {
@@ -526,6 +567,13 @@ enum Action {
         potion: String,
         conditions: Vec<Condition>,
     },
+    CopyStatuePose {
+        block: String,
+        conditions: Vec<Condition>,
+    },
+    CopyBlockName {
+        conditions: Vec<Condition>,
+    },
     SetOminousBottleAmplifier {
         amplifier: Number,
         conditions: Vec<Condition>,
@@ -546,6 +594,8 @@ impl Action {
             | Self::ExplosionDecay { conditions }
             | Self::FurnaceSmelt { conditions }
             | Self::SetPotion { conditions, .. }
+            | Self::CopyBlockName { conditions }
+            | Self::CopyStatuePose { conditions, .. }
             | Self::SetOminousBottleAmplifier { conditions, .. }
             | Self::SetDamage { conditions, .. } => conditions,
         }
@@ -965,6 +1015,11 @@ impl RuleSet {
                         lo >= 0. && hi <= 4. && amplifier.literal_or_uniform_integer(),
                         || "bottle amplifier must have a proven integer 0..4 range".into(),
                     )?;
+                }
+                Action::CopyStatuePose { block, .. } => {
+                    require(statue_key(block), || {
+                        "pose copy must name an audited copper statue".into()
+                    })?;
                 }
                 Action::SetPotion { potion, .. } => {
                     require(key(potion), || "invalid potion key".into())?

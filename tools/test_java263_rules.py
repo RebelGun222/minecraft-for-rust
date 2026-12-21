@@ -101,6 +101,27 @@ class RuleImportTest(unittest.TestCase):
         child['pools'][0]['entries'][0]['conditions']=[{'op':'open_water','required':True}]
         self.assertFalse(rules.shared_static_fish('entity',key,child))
 
+    def test_copy_block_name_only_preserves_the_exact_supported_source_and_include(self):
+        raw={'type':'minecraft:copy_components','source':'block_entity','include':['minecraft:custom_name']}
+        self.assertEqual(rules.modifier(raw,{}),{'op':'copy_block_name','conditions':[]})
+        for include in (None, [], ['minecraft:custom_name','minecraft:container'], ['minecraft:profile']):
+            broken=raw.copy()
+            if include is None: del broken['include']
+            else: broken['include']=include
+            with self.assertRaises((rules.Unsupported, KeyError)):
+                rules.modifier(broken,{})
+        with self.assertRaises(rules.Unsupported):
+            rules.modifier(dict(raw,source='killer_entity'),{})
+
+    def test_statue_pose_copy_is_not_an_unrestricted_block_state_copy(self):
+        raw={'type':'minecraft:copy_state','block':'minecraft:waxed_weathered_copper_golem_statue',
+             'properties':['copper_golem_pose']}
+        self.assertEqual(rules.modifier(raw,{}),{'op':'copy_statue_pose','conditions':[],
+            'block':'minecraft:waxed_weathered_copper_golem_statue'})
+        for change in ({'properties':['facing']},{'block':'minecraft:stone'}):
+            with self.assertRaises(rules.Unsupported):
+                rules.modifier(dict(raw,**change),{})
+
     def test_reference_cycle_unknown_and_unsupported_are_not_silently_removed(self):
         self.assertEqual(rules.expand_tags({'minecraft:tools':['minecraft:stick']}, {'minecraft:stick'}),
                          {'minecraft:tools':['minecraft:stick']})

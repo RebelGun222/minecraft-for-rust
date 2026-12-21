@@ -708,3 +708,140 @@ fn actual_26_3_entity_models_cover_damage_frogs_sizes_and_shared_fish() {
         );
     }
 }
+
+#[test]
+fn a_name_copy_remains_typed_rather_than_creating_an_unmarked_plain_stack() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let old = "minecraft:gameplay/fishing";
+    let key = "minecraft:blocks/test";
+    let mut tab = raw["loot"].as_object_mut().unwrap().remove(old).unwrap();
+    tab["context"] = serde_json::json!("block");
+    tab["pools"][0]["entries"] = serde_json::json!([{
+        "kind":"item","item":"minecraft:coal","weight":1,"quality":0,"conditions":[],
+        "functions":[{"op":"copy_block_name","conditions":[]}]
+    }]);
+    raw["loot"][key] = tab;
+    let r = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    let mut ctx = LootContext::block("minecraft:test");
+    assert!(
+        r.roll(key, &ctx, 0)
+            .unwrap_err()
+            .contains("observed block name")
+    );
+    ctx.block_name = BlockName::Absent;
+    assert!(r.roll(key, &ctx, 0).unwrap()[0].is_plain());
+    ctx.block_name = BlockName::Literal("Учебная печь".into());
+    let product = &r.roll(key, &ctx, 0).unwrap()[0];
+    assert_eq!(product.custom_name.as_deref(), Some("Учебная печь"));
+    assert!(!product.is_plain());
+    ctx.block_name = BlockName::Literal("я".repeat(129));
+    assert!(r.roll(key, &ctx, 0).is_err());
+    ctx.block_name = BlockName::Rich;
+    assert!(
+        r.roll(key, &ctx, 0)
+            .unwrap_err()
+            .contains("rich block name")
+    );
+}
+
+#[test]
+fn a_specific_statue_pose_copy_requires_observation_but_not_unrelated_fields() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let old = "minecraft:gameplay/fishing";
+    let id = "minecraft:waxed_weathered_copper_golem_statue";
+    let key = "minecraft:blocks/waxed_weathered_copper_golem_statue";
+    raw["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!(id));
+    let mut tab = raw["loot"].as_object_mut().unwrap().remove(old).unwrap();
+    tab["context"] = serde_json::json!("block");
+    tab["pools"][0]["entries"] = serde_json::json!([{
+        "kind":"item","item":id,"weight":1,"quality":0,"conditions":[],
+        "functions":[{"op":"copy_statue_pose","block":id,"conditions":[]}]
+    }]);
+    raw["loot"][key] = tab;
+    let r = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    let mut c = LootContext::block(id);
+    assert!(
+        r.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("observed statue pose")
+    );
+    c.state.insert("copper_golem_pose".into(), "flying".into());
+    assert!(
+        r.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("unknown statue pose")
+    );
+    c.state.insert("copper_golem_pose".into(), "star".into());
+    c.state.insert("facing".into(), "north".into());
+    let product = &r.roll(key, &c, 0).unwrap()[0];
+    assert_eq!(product.copper_pose, Some(StatuePose::Star));
+    assert!(!product.is_plain());
+    c.block = Some("minecraft:furnace".into());
+    assert!(r.roll(key, &c, 0).unwrap()[0].is_plain());
+}
+
+#[test]
+fn exact_block_metadata_package_preserves_a_literal_or_the_single_verified_pose() {
+    let Some(file) = std::env::var_os("ATOMIC_TEST_BLOCK_METADATA") else {
+        return;
+    };
+    let r = RuleSet::load_path(Path::new(&file)).unwrap();
+    assert_eq!(
+        r.loot
+            .values()
+            .filter(|t| t.context == ContextKind::Block)
+            .count(),
+        1160
+    );
+    for id in ["furnace", "barrel", "chest", "waxed_exposed_copper_chest"] {
+        let block = format!("minecraft:{id}");
+        let key = format!("minecraft:blocks/{id}");
+        let mut c = LootContext::block(&block);
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap_err()
+                .contains("observed block name")
+        );
+        c.block_name = BlockName::Absent;
+        let default = r.roll(&key, &c, 0).unwrap();
+        assert_eq!(default.len(), 1);
+        assert!(default[0].is_plain());
+        c.block_name = BlockName::Literal("Пример №7".into());
+        let names = r.roll(&key, &c, 0).unwrap();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].item, default[0].item);
+        assert_eq!(names[0].custom_name.as_deref(), Some("Пример №7"));
+    }
+    for wax in ["", "waxed_"] {
+        for oxidation in ["", "exposed_", "weathered_", "oxidized_"] {
+            let id = format!("{wax}{oxidation}copper_golem_statue");
+            let block = format!("minecraft:{id}");
+            let key = format!("minecraft:blocks/{id}");
+            let mut c = LootContext::block(&block);
+            c.block_name = BlockName::Absent;
+            assert!(
+                r.roll(&key, &c, 0)
+                    .unwrap_err()
+                    .contains("observed statue pose")
+            );
+            for (s, v) in [
+                ("standing", StatuePose::Standing),
+                ("sitting", StatuePose::Sitting),
+                ("running", StatuePose::Running),
+                ("star", StatuePose::Star),
+            ] {
+                c.state.insert("copper_golem_pose".into(), s.into());
+                c.state.insert("waterlogged".into(), "true".into());
+                let a = r.roll(&key, &c, 0).unwrap();
+                assert_eq!(a.len(), 1);
+                assert_eq!(a[0].item, block);
+                assert_eq!(a[0].copper_pose, Some(v));
+                c.state.insert("waterlogged".into(), "false".into());
+                assert_eq!(a, r.roll(&key, &c, 0).unwrap());
+            }
+        }
+    }
+}

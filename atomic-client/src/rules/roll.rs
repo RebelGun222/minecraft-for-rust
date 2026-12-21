@@ -475,6 +475,54 @@ impl<'a> Runner<'a> {
                     }
                 }
                 Action::SetPotion { potion, .. } => p.potion = Some(potion.clone()),
+                Action::CopyStatuePose { block, .. } => {
+                    require(self.ctx.kind == ContextKind::Block, || {
+                        "statue pose modifier outside block context".into()
+                    })?;
+                    let observed = self
+                        .ctx
+                        .block
+                        .as_ref()
+                        .ok_or("loot requires observed statue block identity")?;
+                    if observed == block {
+                        require(p.item == *block, || "pose copy on a different item".into())?;
+                        let v = self
+                            .ctx
+                            .state
+                            .get("copper_golem_pose")
+                            .ok_or("loot requires observed statue pose")?;
+                        p.copper_pose = Some(match v.as_str() {
+                            "standing" => StatuePose::Standing,
+                            "sitting" => StatuePose::Sitting,
+                            "running" => StatuePose::Running,
+                            "star" => StatuePose::Star,
+                            _ => return Err("unknown statue pose".into()),
+                        });
+                    }
+                }
+                Action::CopyBlockName { .. } => {
+                    require(self.ctx.kind == ContextKind::Block, || {
+                        "block name modifier outside block context".into()
+                    })?;
+                    match &self.ctx.block_name {
+                        BlockName::Absent => {}
+                        BlockName::Unobserved => {
+                            return Err("loot requires an explicitly observed block name".into());
+                        }
+                        BlockName::Rich => {
+                            return Err(
+                                "rich block name is not supported by this loot storage".into()
+                            );
+                        }
+                        BlockName::Literal(name) => {
+                            require(
+                                name.len() <= 256 && !name.chars().any(char::is_control),
+                                || "unknowable or too large literal block name".into(),
+                            )?;
+                            p.custom_name = Some(name.clone());
+                        }
+                    }
+                }
                 Action::SetOminousBottleAmplifier { amplifier, .. } => {
                     require(p.item == "minecraft:ominous_bottle", || {
                         "bottle modifier on a non-bottle item".into()
