@@ -39,6 +39,7 @@ public class AtomicInput {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect rect);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr target, uint flags);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
 }
@@ -1513,7 +1514,27 @@ try {
         # Explorer is intentionally separate from the repeated process and GPU
         # tests. Verify the genuine command, then navigate and play in the same
         # client after explicitly returning to it from the shell foreground.
+        # The direct legacy processes above were not launcher children. Bring
+        # the same existing launcher forward as a user would before clicking.
+        $launcher.Refresh()
+        $lh=$launcher.MainWindowHandle
+        $rect=[AtomicInput+Rect]::new()
+        if ($launcher.HasExited -or !$lh -or ![AtomicInput]::GetClientRect($lh,[ref]$rect) -or $rect.Right -lt 400) {
+            throw 'Launcher no longer has a usable window after native legacy entry checks'
+        }
+        $shell=New-Object -ComObject WScript.Shell
+        if ([AtomicInput]::GetForegroundWindow() -ne $lh -and !$shell.AppActivate($launcher.Id)) {
+            throw 'Could not activate the existing launcher after closing direct legacy clients'
+        }
+        for ($i=0; $i -lt 12 -and [AtomicInput]::GetForegroundWindow() -ne $lh; $i++) {
+            Start-Sleep -Milliseconds 250
+        }
+        if ([AtomicInput]::GetForegroundWindow() -ne $lh) {throw 'Launcher never returned to the foreground before Play'}
+        Start-Sleep -Milliseconds 350
+        Write-Host 'The existing launcher is foreground and has a usable window before clicking Home Play after both direct clients.'
+        $entry=Get-MarkerCount 'Atomic client entry: --atomic-menu'
         $folderGame=Start-Client $launcher
+        Wait-UpdateLog "$root/start.log" 'Atomic client entry: --atomic-menu' ($entry+1)
         $fw=$folderGame.MainWindowHandle
         Open-Resources $fw
         $opened=Get-MarkerCount 'Atomic resources: folder open requested'
