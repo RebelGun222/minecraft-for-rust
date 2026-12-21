@@ -561,27 +561,21 @@ impl<'a> Runner<'a> {
                         });
                     }
                 }
+                Action::CopyBanner { .. } => {
+                    let (name, meta) = banner::capture(self.ctx, &p.item)?;
+                    if let Some(name) = name {
+                        p.custom_name = Some(name);
+                    }
+                    if let Some(meta) = meta {
+                        p.banner = Some(meta);
+                    }
+                }
                 Action::CopyBlockName { .. } => {
                     require(self.ctx.kind == ContextKind::Block, || {
                         "block name modifier outside block context".into()
                     })?;
-                    match &self.ctx.block_name {
-                        BlockName::Absent => {}
-                        BlockName::Unobserved => {
-                            return Err("loot requires an explicitly observed block name".into());
-                        }
-                        BlockName::Rich => {
-                            return Err(
-                                "rich block name is not supported by this loot storage".into()
-                            );
-                        }
-                        BlockName::Literal(name) => {
-                            require(
-                                name.len() <= 256 && !name.chars().any(char::is_control),
-                                || "unknowable or too large literal block name".into(),
-                            )?;
-                            p.custom_name = Some(name.clone());
-                        }
+                    if let Some(name) = banner::observed_literal(&self.ctx.block_name)? {
+                        p.custom_name = Some(name.to_owned());
                     }
                 }
                 Action::SetOminousBottleAmplifier { amplifier, .. } => {

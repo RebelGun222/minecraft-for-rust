@@ -298,6 +298,12 @@ def modifier(m,preds):
         out.update(op='copy_statue_pose',block=key)
     elif t=='copy_components':
         check(m,common+'source include',t)
+        banner_fields=('minecraft:custom_name','minecraft:item_name','minecraft:tooltip_display',
+                       'minecraft:banner_patterns','minecraft:rarity')
+        includes=m.get('include')
+        if m.get('source')=='block_entity' and isinstance(includes,list) and len(includes)==len(banner_fields) \
+                and all(isinstance(k,str) for k in includes) and set(includes)==set(banner_fields):
+            return dict(out,op='copy_banner')
         if m.get('source')=='block_entity' and m.get('include')==['minecraft:pot_decorations']:
             return dict(out,op='copy_pot_decorations')
         need(m.get('source')=='block_entity' and m.get('include')==['minecraft:custom_name'],

@@ -6,6 +6,8 @@ use std::{
     sync::OnceLock,
 };
 pub(crate) mod armorer;
+mod banner;
+pub use banner::{BannerComponents, BannerLayer, BannerObservation, Rarity, TooltipPolicy};
 mod grid;
 pub use grid::{GridStack, GridTransaction};
 mod loot_crate;
@@ -68,6 +70,8 @@ pub struct Product {
     pub copper_pose: Option<StatuePose>,
     #[serde(skip)]
     pub pot_decorations: Option<[String; 4]>,
+    #[serde(skip)]
+    pub banner: Option<BannerComponents>,
 }
 impl Product {
     fn one(k: &str) -> Self {
@@ -80,6 +84,7 @@ impl Product {
             custom_name: None,
             copper_pose: None,
             pot_decorations: None,
+            banner: None,
         }
     }
     pub(crate) fn is_plain(&self) -> bool {
@@ -89,6 +94,7 @@ impl Product {
             && self.custom_name.is_none()
             && self.copper_pose.is_none()
             && self.pot_decorations.is_none()
+            && self.banner.is_none()
     }
 }
 
@@ -320,6 +326,7 @@ pub struct LootContext {
     pub neighbors_y: BTreeMap<i8, Neighbor>,
     /// Four independently observed components, including explicit bricks.
     pub pot_parts: Option<[String; 4]>,
+    pub banner: Option<BannerObservation>,
 }
 impl LootContext {
     pub fn empty(kind: ContextKind) -> Self {
@@ -340,6 +347,7 @@ impl LootContext {
             absent_actors: BTreeSet::new(),
             neighbors_y: BTreeMap::new(),
             pot_parts: None,
+            banner: None,
         }
     }
     pub fn block(k: &str) -> Self {
@@ -609,6 +617,9 @@ enum Action {
         block: String,
         conditions: Vec<Condition>,
     },
+    CopyBanner {
+        conditions: Vec<Condition>,
+    },
     CopyBlockName {
         conditions: Vec<Condition>,
     },
@@ -633,6 +644,7 @@ impl Action {
             | Self::FurnaceSmelt { conditions }
             | Self::SetPotion { conditions, .. }
             | Self::CopyBlockName { conditions }
+            | Self::CopyBanner { conditions }
             | Self::CopyPotDecorations { conditions }
             | Self::CopyStatuePose { conditions, .. }
             | Self::SetOminousBottleAmplifier { conditions, .. }

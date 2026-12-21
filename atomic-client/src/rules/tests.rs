@@ -970,3 +970,116 @@ fn exact_block_contexts_keep_actor_presence_plant_halves_and_all_pot_parts() {
     c.pot_parts.as_mut().unwrap()[0] = "minecraft:coal".into();
     assert!(r.roll(key, &c, 0).unwrap_err().contains("unrecognised"));
 }
+
+#[test]
+fn a_banner_copy_requires_an_explicit_observed_payload() {
+    let mut raw: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let old = "minecraft:gameplay/fishing";
+    let key = "minecraft:blocks/red_banner";
+    let id = "minecraft:red_banner";
+    raw["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!(id));
+    let mut tab = raw["loot"].as_object_mut().unwrap().remove(old).unwrap();
+    tab["context"] = serde_json::json!("block");
+    tab["pools"][0]["entries"] = serde_json::json!([{
+        "kind":"item","item":id,"weight":1,"quality":0,"conditions":[],
+        "functions":[{"op":"copy_banner","conditions":[]}]
+    }]);
+    raw["loot"][key] = tab;
+    let rule = RuleSet::parse(raw.to_string().as_bytes()).unwrap();
+    let c = LootContext::block(id);
+    assert!(
+        rule.roll(key, &c, 0)
+            .unwrap_err()
+            .contains("observed banner metadata")
+    );
+}
+
+#[test]
+fn exact_sixteen_banner_tables_keep_order_visibility_and_observed_names() {
+    let Some(file) = std::env::var_os("ATOMIC_TEST_BANNER_LOOT") else {
+        return;
+    };
+    let r = RuleSet::load_path(Path::new(&file)).unwrap();
+    assert_eq!(
+        r.loot
+            .values()
+            .filter(|x| x.context == ContextKind::Block)
+            .count(),
+        1181
+    );
+    let layers = vec![
+        BannerLayer {
+            pattern: "minecraft:border".into(),
+            dye: Fleece::Red,
+        },
+        BannerLayer {
+            pattern: "minecraft:flower".into(),
+            dye: Fleece::White,
+        },
+    ];
+    let tooltip = TooltipPolicy {
+        hide_tooltip: false,
+        hidden_components: BTreeSet::from(["minecraft:banner_patterns".into()]),
+    };
+    let colors = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    for color in colors {
+        let block = format!("minecraft:{color}_banner");
+        let key = format!("minecraft:blocks/{color}_banner");
+        let mut c = LootContext::block(&block);
+        assert!(
+            r.roll(&key, &c, 0)
+                .unwrap_err()
+                .contains("observed banner metadata")
+        );
+        c.block_name = BlockName::Absent;
+        c.banner = Some(BannerObservation {
+            item_name: BlockName::Absent,
+            ..Default::default()
+        });
+        let plain = r.roll(&key, &c, 0).unwrap();
+        assert!(!plain.is_empty() && plain[0].is_plain());
+        c.block_name = BlockName::Literal("Проверка 26.3".into());
+        c.banner = Some(BannerObservation {
+            item_name: BlockName::Literal("Синтетическое знамя".into()),
+            tooltip: Some(tooltip.clone()),
+            patterns: Some(layers.clone()),
+            rarity: Some(Rarity::Rare),
+        });
+        let full = r.roll(&key, &c, 0).unwrap();
+        assert_eq!(full.len(), 1);
+        assert_eq!(full[0].item, block);
+        assert_eq!(full[0].custom_name.as_deref(), Some("Проверка 26.3"));
+        assert_eq!(
+            full[0].banner.as_ref(),
+            Some(&BannerComponents {
+                item_name: Some("Синтетическое знамя".into()),
+                tooltip: Some(tooltip.clone()),
+                patterns: Some(layers.clone()),
+                rarity: Some(Rarity::Rare),
+            })
+        );
+        assert!(!full[0].is_plain());
+        c.banner.as_mut().unwrap().item_name = BlockName::Rich;
+        assert!(r.roll(&key, &c, 0).unwrap_err().contains("rich block name"));
+    }
+}
