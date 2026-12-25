@@ -21,12 +21,21 @@
       "executable_count": 0,
       "java_equal_count": 0,
       "scope": "production CLI replay pending"
+    },
+    {
+      "feature": "world_integrity",
+      "unit": "Linux acceptance tests",
+      "available_count": 3,
+      "admitted_count": 3,
+      "executable_count": 3,
+      "java_equal_count": 0,
+      "scope": "legacy duplicate refusal, 96 cells at boundaries, exclusive writer"
     }
   ],
   "verification": {
     "linux": {
-      "client": 222,
-      "launcher": 28,
+      "client": 224,
+      "launcher": 29,
       "python": 103,
       "ignored_launcher_child": 1
     },

@@ -136,6 +136,11 @@ impl GamePaths {
             use std::os::windows::fs::OpenOptionsExt;
             options.share_mode(0);
         }
-        options.open(self.world.with_extension("lock"))
+        let file = options.open(self.world.with_extension("lock"))?;
+        // Windows already excludes a second open via share_mode(0).
+        // Keep the advisory lock alive with the same RAII handle on Unix.
+        #[cfg(not(windows))]
+        file.try_lock()?;
+        Ok(file)
     }
 }

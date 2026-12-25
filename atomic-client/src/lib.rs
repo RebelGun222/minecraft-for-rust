@@ -182,8 +182,8 @@ impl World {
         }
         let raw_block_count = doc.blocks.len();
         let blocks: BTreeSet<_> = doc.blocks.into_iter().collect();
-        if shared && raw_block_count != blocks.len() {
-            return Err("Duplicate Creative world occupancy".into());
+        if raw_block_count != blocks.len() {
+            return Err("Duplicate world occupancy".into());
         }
         let mut materials = BTreeMap::new();
         for (cell, kind) in doc.materials {
