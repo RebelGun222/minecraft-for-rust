@@ -73,29 +73,42 @@ fn click_stack(held: &mut Option<Stack>, dest: &mut Option<Stack>, mouse: Mouse)
     }
 }
 
+// Two passes across all destinations: merge like stacks before taking an empty slot.
+fn transfer<'a>(
+    mut stack: Stack,
+    slots: impl Iterator<Item = &'a mut Option<Stack>>,
+) -> Option<Stack> {
+    let mut empty = None;
+    for slot in slots {
+        match slot {
+            Some(dest) if matches_stack(*dest, stack) => {
+                let n = stack
+                    .count
+                    .min(capacity(stack.item).saturating_sub(dest.count));
+                dest.count += n;
+                stack.count -= n;
+                if stack.count == 0 {
+                    return None;
+                }
+            }
+            None if empty.is_none() => empty = Some(slot),
+            _ => {}
+        }
+    }
+    if let Some(slot) = empty {
+        *slot = Some(stack);
+        None
+    } else {
+        Some(stack)
+    }
+}
+
 fn fit(
     hot: &mut [Option<Stack>; SLOT_COUNT],
     bag: &mut [Option<Stack>; STORAGE_COUNT],
-    mut stack: Stack,
+    stack: Stack,
 ) -> bool {
-    let max = capacity(stack.item);
-    for dest in hot.iter_mut().chain(bag.iter_mut()).flatten() {
-        if matches_stack(stack, *dest) {
-            let n = stack.count.min(max.saturating_sub(dest.count));
-            dest.count += n;
-            stack.count -= n;
-            if stack.count == 0 {
-                return true;
-            }
-        }
-    }
-    if let Some(slot) = hot.iter_mut().chain(bag.iter_mut()).find(|s| s.is_none()) {
-        // The carried grid/inventory stack is already a validated plain stack.
-        *slot = Some(stack);
-        true
-    } else {
-        false
-    }
+    transfer(stack, hot.iter_mut().chain(bag)).is_none()
 }
 
 impl Crafting {
@@ -288,6 +301,101 @@ impl Crafting {
         }
         state.slots = hot;
         state.storage = bag;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "quick_move_tests.rs"]
+mod quick_move_tests;
+
+impl Crafting {
+    pub(crate) fn quick_move(&mut self, slot: Slot) -> Result<(), String> {
+        match slot {
+            Slot::Hot(i) => {
+                let src = self.hot.get_mut(i).ok_or("Invalid hotbar slot")?;
+                if let Some(stack) = *src {
+                    *src = transfer(stack, self.bag.iter_mut());
+                }
+            }
+            Slot::Bag(i) => {
+                let src = self.bag.get_mut(i).ok_or("Invalid inventory slot")?;
+                if let Some(stack) = *src {
+                    *src = transfer(stack, self.hot.iter_mut());
+                }
+            }
+            Slot::Ingredient(i) if i / 3 < self.side() && i % 3 < self.side() => {
+                let src = &mut self.ingredients[i / 3][i % 3];
+                if let Some(stack) = *src {
+                    *src = transfer(stack, self.bag.iter_mut().chain(&mut self.hot));
+                }
+            }
+            Slot::Ingredient(_) => return Err("Grid slot outside the current crafting area".into()),
+            Slot::Output => {
+                let mut first = None;
+                // A plain recipe consumes one from each participating stack. A new pattern
+                // revealed below the original must not be crafted by the same click.
+                let limit = self
+                    .ingredients
+                    .iter()
+                    .flatten()
+                    .flatten()
+                    .map(|s| s.count)
+                    .min()
+                    .unwrap_or(0);
+                for _ in 0..limit {
+                    let Some(tx) = self.product()? else { break };
+                    let out = Self::concrete(&tx.output).ok_or("Unsupported recipe result")?;
+                    if first.is_some_and(|s| s != out) {
+                        break;
+                    }
+                    first = Some(out);
+                    let mut remaining = [[None; 3]; 3];
+                    for (dst, src) in remaining
+                        .iter_mut()
+                        .flatten()
+                        .zip(tx.remaining.iter().flatten())
+                    {
+                        *dst = src
+                            .as_ref()
+                            .map(|r| Self::concrete(r).ok_or("Unsupported recipe remainder"))
+                            .transpose()?;
+                    }
+                    // Stage every effect. If a batch cannot fit in full, keep the exact grid.
+                    let (mut h, mut b) = (self.hot, self.bag);
+                    if transfer(out, h.iter_mut().rev().chain(b.iter_mut().rev())).is_some() {
+                        break;
+                    }
+                    let mut fits = true;
+                    for rem in &tx.overflow {
+                        let rem = Self::concrete(rem).ok_or("Unsupported recipe remainder")?;
+                        if !fit(&mut h, &mut b, rem) {
+                            fits = false;
+                            break;
+                        }
+                    }
+                    if !fits {
+                        break;
+                    }
+                    // The editor doesn't drop leftovers into the world when closed. Reserve
+                    // space for unconsumed ingredients and the held cursor before committing.
+                    let (mut close_h, mut close_b) = (h, b);
+                    if !remaining
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .flatten()
+                        .chain(self.carried)
+                        .all(|s| fit(&mut close_h, &mut close_b, s))
+                    {
+                        break;
+                    }
+                    self.hot = h;
+                    self.bag = b;
+                    self.ingredients = remaining;
+                }
+            }
+        }
         Ok(())
     }
 }

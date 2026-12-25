@@ -273,10 +273,11 @@ fn normal_inventory_panel(
             } else {
                 None
             };
-            match editor.click(slot, button) {
+            let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+            match if shift { editor.quick_move(slot) } else { editor.click(slot, button) } {
                 Ok(()) => {
                     message.clear();
-                    if let Some(stack) = before {
+                    if !shift && let Some(stack) = before {
                         eprintln!(
                             "Atomic survival craft: {} x{}",
                             stack.item.label(),
