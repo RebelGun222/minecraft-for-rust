@@ -42,3 +42,8 @@ tools/loot-nonblock264/report.json text eol=lf
 tools/ore-visual264/reference.tsv text eol=lf
 tools/worldgen-probe264/admission-matrix.json text eol=lf
 tools/ore-admission264/ore-family.tsv text eol=lf
+
+# These manifests/oracles are verified against original byte hashes on Windows.
+atomic-client/assets/catalog-v1.json text eol=lf
+tools/ore-visual264/reference-items.tsv text eol=lf
+tools/worldgen-probe264/u6_expected.json text eol=lf

@@ -14,7 +14,10 @@ class MatrixTests(unittest.TestCase):
         # Re-evaluate the independent Atomic facts and named policy against the
         # committed counts: this fast test does NOT regenerate donor chunks.
         names={r['donor_id']:r['donor_name'] for r in self.matrix['rows']}
-        self.assertEqual(build_matrix(self.matrix['chunks'],names),self.matrix)
+        result=build_matrix(self.matrix['chunks'],names)
+        for path, digest in self.matrix['asset_sha256'].items():
+            self.assertEqual(result['asset_sha256'][path], digest, f'Checkout changed pinned bytes: {path}')
+        self.assertEqual(result,self.matrix)
         self.assertFalse(self.matrix['game_admission'])
         self.assertEqual(self.matrix['unique_donor_id_states'],20)
         self.assertEqual(sum(r['cells'] for r in self.matrix['rows']),196608)
