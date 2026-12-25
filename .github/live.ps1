@@ -353,7 +353,8 @@ function Test-LocalPacks($Game,$Launcher) {
     foreach ($key in @('block/coal_ore','block/iron_ore','block/crafting_table_top','block/crafting_table_front','block/crafting_table_side','item/wooden_pickaxe')) {
         Wait-UpdateLog "$root/start.log" "Atomic game texture: $key.png / 32x32 / LocalPack"
     }
-    Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/cobblestone.png / 16x16 / Placeholder'
+    if ($integration) {Wait-UpdateLog "$root/start.log" 'Atomic GUI texture upload: block/cobblestone.png 32x32 rgba=e2a24da583619b8900baca5ac73b98a5417b57dc7d36dcd803bbec1ef19fbe66'}
+    else {Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/cobblestone.png / 16x16 / Placeholder'}
     Start-Sleep -Milliseconds 750
     Save-ClientScreenshot $pw 'Atomic-821-synthetic-ore-render' -RequireSyntheticOre
     $save=Save-And-Read $pw $fixtureSave

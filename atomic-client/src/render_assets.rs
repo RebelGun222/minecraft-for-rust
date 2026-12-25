@@ -405,10 +405,18 @@ pub(crate) struct GpuArt {
     equipment: HashMap<&'static str, Texture2D>,
     shared: HashMap<&'static str, usize>,
 }
+// A QA-only receipt of the actual decoded pixels handed to the native renderer.
+fn gpu_input_receipt(key:&str, rgba:&RgbaImage) {
+    if matches!(key, "block/andesite.png" | "block/cobblestone.png") && std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1") {
+        use sha2::{Digest,Sha256};
+        eprintln!("Atomic GUI texture upload: {key} {w}x{h} rgba={:x}",Sha256::digest(rgba.as_raw()),w=rgba.width(),h=rgba.height());
+    }
+}
 impl GpuArt {
     pub fn new(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
         let upload = |key: Key, pixels: Pixels| {
             let (w, h) = pixels.rgba.dimensions();
+            gpu_input_receipt(key.relative_path(),&pixels.rgba);
             if pixels.source != Source::Own || previously_embedded(key).is_none() || std::env::var_os("ATOMIC_VISUAL_FRAME_SAMPLE").is_some() {
                 eprintln!(
                     "Atomic game texture: {} / {w}x{h} / {:?}",
@@ -472,6 +480,7 @@ impl GpuArt {
                 continue;
             }
             let index = if let Some(pixels) = shared_resolved(art, key) {
+                gpu_input_receipt(key,&pixels.rgba);
                 let (w, h) = pixels.rgba.dimensions();
                 eprintln!("Atomic game texture: {key} / {w}x{h} / {:?}", pixels.source);
                 let index = gpu.blocks.len();

@@ -29,10 +29,10 @@ function Test-CreativeMasonry264($Launcher) {
         $cube='atomic:andesite'
         $game=Start-Client $Launcher
         $w=$game.MainWindowHandle
-        $placeholder='Atomic game texture: block/andesite.png / 16x16 / Placeholder'
-        $textures=Get-MarkerCount $placeholder
+        $stock='Atomic GUI texture upload: block/andesite.png 32x32 rgba=3914734019e61115e67cbc03c5942d6990720c8782f4d6d6e97656e867795d4a'
+        $textures=Get-MarkerCount $stock
         Select-World $w 1
-        Wait-UpdateLog "$root/start.log" $placeholder ($textures+1)
+        Wait-UpdateLog "$root/start.log" $stock ($textures+1)
         if ((Get-FileHash $world).Hash -ne $before) {throw 'Opening legacy v7 modified it'}
         Send-Key $w 13 0x1c
         $opened=Get-MarkerCount 'Atomic creative: palette open'
@@ -86,7 +86,7 @@ function Test-CreativeMasonry264($Launcher) {
             $bitmap.Save($ownTile,[Drawing.Imaging.ImageFormat]::Png)
         } finally {$paint.Dispose();$bitmap.Dispose()}
         $ownHash=(Get-FileHash -LiteralPath $ownTile).Hash
-        $ownMarker='Atomic game texture: block/andesite.png / 32x32 / Own'
+        $ownMarker='Atomic GUI texture upload: block/andesite.png 32x32 rgba=df06b45adb4acec4a0bf20be8099a50c9915050eab4709ed148bc8aff016e76c'
         $n=Get-MarkerCount $ownMarker
         $game=Start-Client $Launcher
         $w=$game.MainWindowHandle
@@ -123,7 +123,10 @@ function Test-CreativeMasonry264($Launcher) {
         $game=$null
         Write-Host 'Native 26.4 Creative masonry page: actual E/two page arrows/click/RMB, v7 untouched until v8 write, LMB/F5/reopen, downgraded v7 rejected and backup protected.'
     } finally {
-        if ($game -and !$game.HasExited) {Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue}
+        if ($game -and !$game.HasExited) {
+            Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue
+            if (!$game.WaitForExit(8000)) {throw "Creative cleanup: game retained fixture lock after 8 s"}
+        }
         if ($ownCreated -and (Test-Path -LiteralPath $ownTile -PathType Leaf)) {Remove-Item -LiteralPath $ownTile}
         [IO.File]::WriteAllBytes($world,$original)
         if ((Get-FileHash $world).Hash -ne $originalHash) {throw 'Synthetic world restoration failed'}
