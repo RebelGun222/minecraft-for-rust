@@ -30,3 +30,5 @@ atomic-client/src/loot_program264.rs text eol=lf
 third_party/voxel-loot/LICENSE-MIT text eol=lf
 tools/loot-reference264/expected.json text eol=lf
 docs/loot-program-denied-26.4.tsv text eol=lf
+tools/loot-gap264/loot-gap53.tsv text eol=lf
+tools/loot-gap264/summary.json text eol=lf

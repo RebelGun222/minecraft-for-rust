@@ -314,35 +314,44 @@
       "feature": "loot264_common_whole_block_tables",
       "unit": "cross-checked exact 26.4 block tables",
       "available_count": 1226,
-      "admitted_count": 1028,
-      "executable_count": 1028,
+      "admitted_count": 1039,
+      "executable_count": 1039,
       "java_equal_count": 0,
-      "scope": "Ordinary non-explosion, known plain item, harvest eligibility preconfirmed; includes 723 self-one, 106 slab and 199 additional whole programs; 198 explicitly denied. Other 110 entities/58 chests/26 gameplay tables structurally checked only; no claim that 1028 blocks are playable."
+      "scope": "Ordinary non-explosion, known plain item, harvest preconfirmed; 723 self-one, 106 slab and 210 additional whole programs including the 11 ore_drops cases. 187 blocked. Entity/chest/gameplay data not silently activated."
     },
     {
       "feature": "loot264_common_exact_state_outcomes",
       "unit": "complete state registry IDs for bare hand and known plain pick with identical preconfirmed harvest",
       "available_count": 37840,
-      "admitted_count": 34420,
-      "executable_count": 34420,
+      "admitted_count": 34431,
+      "executable_count": 34431,
       "java_equal_count": 0,
-      "scope": "Independent source-form evaluator and explicit stateId-to-properties mapping vs compiled runtime; 28,805 previously covered states + 5,615 new. 2,931 no drop, 899 distinct nonempty item IDs. Excluded 3,420 states are not estimated. Reference is not a running vanilla client/server."
+      "scope": "Pinned raw-source interpreter and explicit state IDs vs compiled Rust: 28,805 historically covered, 5,626 additional. 2,931 empty and 905 distinct nonempty item IDs. Empty hand and plain item receive identical supplied eligible harvest; not Java client testing."
     },
     {
       "feature": "loot264_common_ordinary_hook",
       "unit": "distinct ordinary playable block IDs routed through one table interpreter",
-      "available_count": 9,
-      "admitted_count": 9,
-      "executable_count": 9,
+      "available_count": 10,
+      "admitted_count": 10,
+      "executable_count": 10,
       "java_equal_count": 0,
-      "scope": "Oak log, stone, cobblestone, oak planks, crafting table, dry cobblestone slab, and the 3 separately admitted stone-brick variants. Production tool, state and source outcome are checked before mutation. Exact native witnesses are per Windows run; not a claim of 9/9 GUI cases."
+      "scope": "Nine existing ordinary block paths plus the real iron_ore→raw_iron harvest route through the same executor. No offline Creative-only ore is called playable. Native receipts and exact pre/post-save tests recorded per build."
+    },
+    {
+      "feature": "loot264_unpaired_53_source_audit",
+      "unit": "additional source keys in twelve groups without a paired body in this archive",
+      "available_count": 53,
+      "admitted_count": 0,
+      "executable_count": 0,
+      "java_equal_count": 0,
+      "scope": "79 JSON members scanned. 33 suffix-only collisions and one independent reference to till/rooted_dirt without its body; no verified additional table. Compact provenance and per-ID reasons in tools/loot-gap264; no raw assets."
     }
   ],
   "verification": {
     "linux": {
-      "client": 295,
+      "client": 297,
       "launcher": 32,
-      "python": 137,
+      "python": 140,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
@@ -363,7 +372,7 @@
       "thermal_break_contexts": 24,
       "native_feed_policy": "deterministic production decision and PowerShell event transcript; actual Home click and remote status reported only from Windows; distinct from real post-publication download",
       "craft_probe_264": "14,760/14,760 source-index cases; 10,935 complete transactions. Old 34 mismatches are retained and reproducible.",
-      "loot_reference_264": "All 34,420 admitted state outputs vs original source-form evaluator and explicit stateId map, bare/plain with preconfirmed eligibility; 2,931 empty and 899 distinct nonempty item IDs."
+      "loot_reference_264": "All 34,431 admitted state IDs, with 11 additional ore_drops tables and zero RNG draws in exactly the supported unenchanted context. No claim for Fortune I+ or a random-stream implementation."
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",

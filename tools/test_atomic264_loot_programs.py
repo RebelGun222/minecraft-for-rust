@@ -25,6 +25,22 @@ class Programs(unittest.TestCase):
             with self.subTest(change=change):
                 t=copy.deepcopy(TABLE);change(t)
                 with self.assertRaises(Denied):self.accept(t)
+    def test_ore_bonus_exact_plain_family_only(self):
+        bonus={'type':'minecraft:apply_bonus','enchantment':'minecraft:fortune','formula':'minecraft:ore_drops'}
+        t=copy.deepcopy(TABLE);t['pools'][0]['entries'][0]['modifier']=[bonus]
+        self.assertEqual(self.accept(t)['entry']['kind']['modifiers'],[{'op':'fortune_ore_drops_plain'}])
+        # Do not silently skip RNG in zero-level uniform/binomial, use any
+        # other enchantment, or accept unreviewed condition/parameter fields.
+        for change in (
+            {'formula':'minecraft:uniform_bonus_count','parameters':{'bonusMultiplier':1}},
+            {'formula':'minecraft:binomial_with_bonus_count','parameters':{'extra':3,'probability':0.5}},
+            {'enchantment':'minecraft:looting'},
+            {'condition':{'type':'minecraft:survives_explosion'}},
+            {'parameters':{}},
+        ):
+            with self.subTest(change=change):
+                t=copy.deepcopy(TABLE);t['pools'][0]['entries'][0]['modifier']=[{**bonus,**change}]
+                with self.assertRaises(Denied):self.accept(t)
     def test_alternative_unknown_child_is_rejected_even_if_unreachable(self):
         t=copy.deepcopy(TABLE)
         t['pools'][0]['entries']=[{'type':'minecraft:alternatives','children':[

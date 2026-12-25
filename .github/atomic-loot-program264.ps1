@@ -63,7 +63,7 @@ function Test-NormalLootProgram264($Launcher) {
                     Assert-Count $doc $case.result 0
                     if ($doc.drops.Count -ne 1 -or $doc.drops[0].item -cne $case.result -or
                         ($doc.drops[0].cell -join ',') -ne '0,0,1' -or
-                        ($doc.drops[0].count -and $doc.drops[0].count -ne 1)) {throw 'Expected one loose stack x1 at the actual broken cell'}
+                        ($null -ne $doc.drops[0].PSObject.Properties['count'] -and $doc.drops[0].count -ne 1)) {throw 'Expected one loose stack x1 at the actual broken cell'}
                 }
                 $total=($doc.slots | Where-Object {$_} | Measure-Object -Property count -Sum).Sum
                 $expected=[int][bool]$case.tool+[int][bool]$Collected

@@ -34,6 +34,9 @@ def resolve_entry(e,key,state):
     for m in e.get('modifier',[]):
         if not condition(m.get('condition'),key,state): continue
         if m['type']=='minecraft:explosion_decay': continue
+        if m=={'type':'minecraft:apply_bonus','enchantment':'minecraft:fortune','formula':'minecraft:ore_drops'}: continue
+        # Exact ore_drops at confirmed plain Fortune 0 is identity with no RNG;
+        # do not treat any other bonus formula as deterministic.
         check(m['type']=='minecraft:set_count' and type(m['count']) is int,'unexpected number provider/function')
         count=m['count']
     return (e['name'],count) if count else ('-',0)
@@ -51,7 +54,7 @@ def build(archive,index,programs):
     idx=json.loads(index.read_bytes())
     # Admission only: our operator tree and expected results are never read.
     admitted=[row[0] for row in json.loads(programs.read_bytes())['rows']]
-    check(len(admitted)==len(set(admitted))==1028,'bad admission rows')
+    check(len(admitted)==len(set(admitted))==1039,'bad admission rows')
     h=hashlib.sha256(); groups={}; outputs={}; records={}; old=0; count_tables=0
     with zipfile.ZipFile(archive) as z:
         def data(f): return json.loads(z.read('net/minestom/data/'+f+'.json'))

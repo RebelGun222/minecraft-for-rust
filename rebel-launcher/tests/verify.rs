@@ -22,7 +22,7 @@ fn verify_uses_a_disposable_world_and_the_normal_gameplay_path() {
     assert_eq!(report["ordinary_furnace_26_4"], "passed");
     assert_eq!(report["ordinary_iron_26_4"], "passed");
     assert_eq!(report["loot_26_4"],serde_json::json!([1420,723,106,591]));
-    assert_eq!(report["loot_common_plain_26_4"],serde_json::json!({"tables":1028,"states":34420,"no_drop":2931,"sha256":"3c5406600aa86f1994d3645828c7322dcf717c14b7cd73fffe64a4fbee371848"}));
+    assert_eq!(report["loot_common_plain_26_4"],serde_json::json!({"tables":1039,"states":34431,"no_drop":2931,"sha256":"a2f53a2595040f1d3c6369ac9ce8c8e3742813b876d6f19bcc002513038311b7"}));
     assert_eq!(report["registry_26_4"], serde_json::json!([1686,1311,37840,163,241,318]));
     assert_eq!(report["physical_shapes_26_4"],serde_json::json!([1311,37840,936,956]));
     assert_eq!(report["bottom_slab_ray_distance"],2.5);

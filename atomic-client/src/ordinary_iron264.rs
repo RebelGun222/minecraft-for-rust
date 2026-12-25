@@ -1,16 +1,13 @@
 //! Narrow ordinary iron-ore / verified pickaxe admission, not generic worldgen.
 //! Iron ore table mcmeta 7161196877ca83314bf2ebf209f4def73fe0456f,
 //! Minestom 26.4-rv1 (whole block-table structural equality, atomic264_loot.py).
-//! Both canonical table hashes are 5454d5a5...c933c. Only unenchanted,
-//! non-explosion break with known harvest eligibility is supported.
+//! The ordinary shared 26.4 program resolves the whole iron loot table.
+//! This module supplies only the verified plain/dry harvest plan.
 use crate::{
     catalog::{Item, catalog},
     harvest264::{HarvestPlan, dry_plan},
     survival::Stack,
 };
-
-const IRON_ORE_TABLE: &str = "minecraft:blocks/iron_ore";
-const IRON_ORE_HASH: &str = "5454d5a53f6ec0c1e21328454028c3ad55c5296008b1135f3e9054997c6c933c";
 
 pub(super) fn named_pick(item: Option<Item>) -> bool {
     matches!(
@@ -35,25 +32,6 @@ pub(super) fn plan(block: &str, held: Option<Stack>) -> Result<HarvestPlan, Stri
     }
     let held_key = held.map(|s| catalog().item(s.item).java_key.as_str());
     dry_plan(block, held_key, held.map_or(0, |s| s.wear))
-}
-
-pub(super) fn raw_iron_drop() -> Result<(Item, u8), String> {
-    let table = crate::loot264::index()
-        .table(IRON_ORE_TABLE)
-        .ok_or("Missing pinned iron ore table")?;
-    // The full canonical hash covers both alternatives, the silk predicate,
-    // the fortune ore_drops modifier, and explosion_decay. A plain stack has
-    // no enchantments and this path is a direct player break, never explosion.
-    if table.sha256 != IRON_ORE_HASH {
-        return Err("Unrecognized 26.4 iron ore loot table".into());
-    }
-    let item = catalog()
-        .item_from_java("minecraft:raw_iron")
-        .ok_or("Missing raw iron registry item")?;
-    if item != Item::RawIron {
-        return Err("Unrecognized raw iron mapping".into());
-    }
-    Ok((item, 1))
 }
 
 #[cfg(test)]

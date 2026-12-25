@@ -26,7 +26,6 @@ minecraft:cherry_leaves	not zero/one deterministic pool
 minecraft:chest	unsupported modifier list
 minecraft:chorus_flower	unknown/missing fields
 minecraft:chorus_plant	unsupported count modifier
-minecraft:coal_ore	unknown/missing fields
 minecraft:cobweb	unknown/missing fields
 minecraft:composter	not zero/one deterministic pool
 minecraft:copper_chest	unsupported modifier list
@@ -39,19 +38,12 @@ minecraft:cyan_shulker_box	unsupported modifier list
 minecraft:dark_oak_leaves	not zero/one deterministic pool
 minecraft:dead_bush	unknown predicate ref
 minecraft:decorated_pot	unsupported entry
-minecraft:deepslate_coal_ore	unknown/missing fields
 minecraft:deepslate_copper_ore	unsupported count modifier
-minecraft:deepslate_diamond_ore	unknown/missing fields
-minecraft:deepslate_emerald_ore	unknown/missing fields
-minecraft:deepslate_gold_ore	unknown/missing fields
-minecraft:deepslate_iron_ore	unknown/missing fields
 minecraft:deepslate_lapis_ore	unsupported count modifier
 minecraft:deepslate_redstone_ore	unsupported count modifier
-minecraft:diamond_ore	unknown/missing fields
 minecraft:dispenser	unsupported modifier list
 minecraft:dragon_head	unsupported modifier list
 minecraft:dropper	unsupported modifier list
-minecraft:emerald_ore	unknown/missing fields
 minecraft:enchanting_table	unsupported modifier list
 minecraft:exposed_copper_chest	unsupported modifier list
 minecraft:exposed_copper_golem_statue	unknown/missing fields
@@ -61,7 +53,6 @@ minecraft:furnace	unsupported modifier list
 minecraft:gilded_blackstone	unknown/missing fields
 minecraft:glow_lichen	unknown predicate ref
 minecraft:glowstone	unsupported count modifier
-minecraft:gold_ore	unknown/missing fields
 minecraft:gravel	unknown/missing fields
 minecraft:gray_banner	unsupported modifier list
 minecraft:gray_shulker_box	unsupported modifier list
@@ -69,7 +60,6 @@ minecraft:green_banner	unsupported modifier list
 minecraft:green_shulker_box	unsupported modifier list
 minecraft:hanging_roots	unknown predicate ref
 minecraft:hopper	unsupported modifier list
-minecraft:iron_ore	unknown/missing fields
 minecraft:jungle_leaves	not zero/one deterministic pool
 minecraft:lapis_ore	unsupported count modifier
 minecraft:large_fern	not zero/one deterministic pool
@@ -87,7 +77,6 @@ minecraft:mangrove_propagule	unknown/missing fields
 minecraft:melon	unsupported count modifier
 minecraft:melon_stem	unknown/missing fields
 minecraft:nether_gold_ore	unsupported count modifier
-minecraft:nether_quartz_ore	unknown/missing fields
 minecraft:nether_sprouts	unknown predicate ref
 minecraft:nether_wart	unknown/missing fields
 minecraft:oak_leaves	not zero/one deterministic pool

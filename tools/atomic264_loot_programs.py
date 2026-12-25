@@ -26,6 +26,10 @@ def compile_modifiers(v,key,domains,item_limit):
     mods=[]
     for f in v:
         if f=={'type':'minecraft:explosion_decay'}:mods.append({'op':'explosion_decay'});continue
+        # Only the exact ore_drops formula, known plain Fortune level zero.
+        # Uniform and binomial may consume draws even at level zero.
+        if f=={'type':'minecraft:apply_bonus','enchantment':'minecraft:fortune','formula':'minecraft:ore_drops'}:
+            mods.append({'op':'fortune_ore_drops_plain'});continue
         fields(f,('type','count'),('condition',))
         check(f['type']=='minecraft:set_count' and type(f['count']) is int and 0<=f['count']<=item_limit,'unsupported count modifier')
         mods.append({'op':'set_count','count':f['count'],'test':optional_condition(f,key,domains)})

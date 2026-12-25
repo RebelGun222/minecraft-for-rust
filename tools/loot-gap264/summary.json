@@ -1,0 +1,1505 @@
+{
+  "all_mcmeta_loot_tables": 1473,
+  "archive_loot_shaped_dicts_per_member": {
+    "net/minestom/data/loot_tables/block_loot_tables.json": 1212,
+    "net/minestom/data/loot_tables/chest_loot_tables.json": 58,
+    "net/minestom/data/loot_tables/entity_loot_tables.json": 80,
+    "net/minestom/data/loot_tables/gameplay_loot_tables.json": 26
+  },
+  "exact_body_other_id_rows": 0,
+  "full_id_matches": 0,
+  "full_id_mention_rows": 1,
+  "groups": {
+    "archaeology": 6,
+    "barrels": 1,
+    "brush": 1,
+    "carve": 1,
+    "charged_creeper": 6,
+    "dispensers": 3,
+    "equipment": 3,
+    "harvest": 3,
+    "pots": 1,
+    "shearing": 22,
+    "spawners": 5,
+    "till": 1
+  },
+  "ignoring_sequence_body_rows": 0,
+  "json_archive_members_scanned": 79,
+  "mcmeta_commit": "7161196877ca83314bf2ebf209f4def73fe0456f",
+  "minestom_archive_sha256": "e51451806c20f8030fa9c2b54d94c748fe0fee0dda9f4111df52ca69882ebaeb",
+  "other_archive_candidate_count": 0,
+  "other_candidate_match_rows": 0,
+  "previous_twin_scope": 1420,
+  "primary_version": {
+    "datapack": "129.0",
+    "friendly_name": "26.4",
+    "name": "26.4",
+    "protocol": 778,
+    "resourcepack": "104.0",
+    "world": 5136
+  },
+  "rows": {
+    "minecraft:archaeology/desert_pyramid": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:chest",
+          "key": "minecraft:chests/desert_pyramid",
+          "sha256": "9a68ff91988a23ade5747278ae4fea436d183f85e3adba4e22db04ef0fb11d06"
+        }
+      ],
+      "canonical_sha256": "5dd80fb7ae50d37782d5123942678fcb5a807d87df4bbcf55bad89f53c90544b",
+      "context": "minecraft:archaeology",
+      "git_blob": "8cf4736e872fbe94f535051759ef4ffcaaeb4b94",
+      "group": "archaeology",
+      "no_sequence_sha256": "51118e5e8c51504c88dcc41e96fdabae3cd605851dbec7161b93e42b09881ffd",
+      "pools": 1,
+      "raw_sha256": "94ac998b97e7b1bf50ba5df51bac4fe74e1824fd4a3fd284acf85283b0c579f2",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:desert_pyramid",
+      "typed_nodes": {
+        "minecraft:archaeology": 1,
+        "minecraft:item": 8
+      }
+    },
+    "minecraft:archaeology/desert_well": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "abd40a63d806d9ef9aa988ff6b950c886dc2826a6b074c4ad222a0cc0d7c1fef",
+      "context": "minecraft:archaeology",
+      "git_blob": "73098441ea3c3daa959f640c2796e86990e113ee",
+      "group": "archaeology",
+      "no_sequence_sha256": "89435ab53ef4e5edd8b06bc7af6eafa4f0248974824dac858b96a6d880c6d180",
+      "pools": 1,
+      "raw_sha256": "06536733eb10470a3a113ac52d4de502205c9c24c99854ffed123c71065dbbd0",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:desert_well",
+      "typed_nodes": {
+        "minecraft:archaeology": 1,
+        "minecraft:blindness": 1,
+        "minecraft:item": 6,
+        "minecraft:jump_boost": 1,
+        "minecraft:night_vision": 1,
+        "minecraft:poison": 1,
+        "minecraft:saturation": 1,
+        "minecraft:set_stew_effect": 1,
+        "minecraft:uniform": 6,
+        "minecraft:weakness": 1
+      }
+    },
+    "minecraft:archaeology/ocean_ruin_cold": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "56078c1967eb310a9fe90273e39156e53a18728c54dc4f46dcb1536959609435",
+      "context": "minecraft:archaeology",
+      "git_blob": "2c38cd4751945eee52c2f2ca2154d3e66230e20e",
+      "group": "archaeology",
+      "no_sequence_sha256": "bb314db27dcfdc61805fc9bef210cb11a10acc4c8b1a74e92bd3f33c885f18fb",
+      "pools": 1,
+      "raw_sha256": "631807140b18a147c14860f220b140693b3596f1d53e9692581c6b20804150eb",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:ocean_ruin_cold",
+      "typed_nodes": {
+        "minecraft:archaeology": 1,
+        "minecraft:item": 10
+      }
+    },
+    "minecraft:archaeology/ocean_ruin_warm": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "9e46e30e907401d92882b156e9186c3941992de90cb04d534d762a0c5cfa348f",
+      "context": "minecraft:archaeology",
+      "git_blob": "b018ae48c471e693b363bd58f1739321caa20c4e",
+      "group": "archaeology",
+      "no_sequence_sha256": "9aa20ad3065f5afd60449bcbb0df0ef4a50f2bd733fe821e87c1e710fd699237",
+      "pools": 1,
+      "raw_sha256": "b1cde868aba247016a09a541194f3f73c22dbc532fd19be5207ce01e9a650742",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:ocean_ruin_warm",
+      "typed_nodes": {
+        "minecraft:archaeology": 1,
+        "minecraft:item": 10
+      }
+    },
+    "minecraft:archaeology/trail_ruins_common": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "3d3979b573cfea8e207a6b4541bf32e17c3bd3dcf12c783df45215e863d62ad0",
+      "context": "minecraft:archaeology",
+      "git_blob": "7447c5f318d3c6cf4fc368bf649f1ac7a9805224",
+      "group": "archaeology",
+      "no_sequence_sha256": "1937106aad43f3e5a4db407ed8f0a2d365ea71cb78de1cc2d760c00a9c5a063d",
+      "pools": 1,
+      "raw_sha256": "3b8ba37dae350bab1e25c133919c0e36fad4c0d158d2c2149ff16b8c5d7facf6",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trail_ruins_common",
+      "typed_nodes": {
+        "minecraft:archaeology": 1,
+        "minecraft:item": 31
+      }
+    },
+    "minecraft:archaeology/trail_ruins_rare": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "86be9935f5fdc174f16169c98fe55f34dc04ded6653211951b5a6e229ff5432c",
+      "context": "minecraft:archaeology",
+      "git_blob": "e21a1081befd1009b3a846d5f58c8d18239c1f80",
+      "group": "archaeology",
+      "no_sequence_sha256": "1c4f9437c9fdfbae6b20b105962d4e0cdbd54352dea44e8940be55d54dbbff36",
+      "pools": 1,
+      "raw_sha256": "d45b69deff0d692c0562ea219783d2a49bd1574b25fbbae5c279f388a8207710",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trail_ruins_rare",
+      "typed_nodes": {
+        "minecraft:archaeology": 1,
+        "minecraft:item": 12
+      }
+    },
+    "minecraft:barrels/abandoned_camp_barrel": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "fa70668cfdcc0eef14926a885d1874d1b112af0127f7b1ee5e68575cff7b0aaa",
+      "context": "minecraft:chest",
+      "git_blob": "dbc41c26fa6706bfa0cca884e8442b2605b26ae9",
+      "group": "barrels",
+      "no_sequence_sha256": "5709c8a529a550baed07ae90725dc47844fe5020e57d73c904627fda4f973785",
+      "pools": 2,
+      "raw_sha256": "98f7c131de780a06a2ee9bcec32a71b82072a79b8279717e330a536e9bc46f1f",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:abandoned_camp_barrel",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 17,
+        "minecraft:set_count": 17,
+        "minecraft:uniform": 14
+      }
+    },
+    "minecraft:brush/armadillo": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/armadillo",
+          "sha256": "72f4816ccb0266611aa7a0482f057cc34f9acb9f37baaccd3742a3a53fd62833"
+        }
+      ],
+      "canonical_sha256": "273999e3693deb97842eca7b05da55932bc80e05c071fc6ad046c22a939cc7e5",
+      "context": "minecraft:entity_interact",
+      "git_blob": "5bf3a2088992d61a8b9a583e55c2d0c126f550cc",
+      "group": "brush",
+      "no_sequence_sha256": "420867f71114f609c96c56d0bae5b1bd713855e46db4a7f791996ccda45a6eee",
+      "pools": 1,
+      "raw_sha256": "5fed09ce1e7c7d4ed672c37fae1f603afeda34147b276c6cf48d476162510127",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:armadillo",
+      "typed_nodes": {
+        "minecraft:entity_interact": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:carve/pumpkin": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:block",
+          "key": "minecraft:blocks/pumpkin",
+          "sha256": "ebf26db3334198ee0f243ade4aed626f5dc9ef8c07d7a36b3f3b606f088d5e87"
+        }
+      ],
+      "canonical_sha256": "f98cef6ca8d6105fa31b588b12564b4dc66172b6883716e2b824ce6235821beb",
+      "context": "minecraft:block_interact",
+      "git_blob": "3f7e1df39d49b7da3807e0d86213810f999a9441",
+      "group": "carve",
+      "no_sequence_sha256": "dcd078d3aeef0b88c65237810eae674b567dc2bf7c897aff67eee0f39eee0d43",
+      "pools": 1,
+      "raw_sha256": "d8186f704324fd6cc314dda541f500d7f74b58de6a910045b1bd842752f88e30",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:pumpkin",
+      "typed_nodes": {
+        "minecraft:block_interact": 1,
+        "minecraft:item": 1,
+        "minecraft:set_count": 1
+      }
+    },
+    "minecraft:charged_creeper/creeper": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/creeper",
+          "sha256": "c3596b25aa7adf1f6a479cad4e4f0a22d3ca33316144acfa50404b17ae60b36a"
+        }
+      ],
+      "canonical_sha256": "77e2b6eefb2ee4420a354ec64b2130219835c5cbf66b602c00e440d086e490a6",
+      "context": "minecraft:entity",
+      "git_blob": "011dc76354e7c032d5a0b548d845c359b9af335d",
+      "group": "charged_creeper",
+      "no_sequence_sha256": "431d5ad92f0f8bde6d35afb370be7a8a79c00a6f6c593db12f252e0bc896346c",
+      "pools": 1,
+      "raw_sha256": "fb03c769ac4f267884260d8dd170486818b2ce2a7bd01a11b348b8d98d5d884f",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:creeper",
+      "typed_nodes": {
+        "minecraft:entity": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:charged_creeper/piglin": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/piglin",
+          "sha256": "f7e61533107b89b3ad5d649dce3c44b2c710bf5ff14e9bc03e3d94ccf30443d2"
+        }
+      ],
+      "canonical_sha256": "019467f121c67874752c73122922f69b513386c3e7d3031b007f7ac39e6e09a8",
+      "context": "minecraft:entity",
+      "git_blob": "633c9afa27e3aa73b3b122298d7572c9c4abfa73",
+      "group": "charged_creeper",
+      "no_sequence_sha256": "2fb65e818f8e0b3f0c18512e42a3af629e60a9f796bbaa8ba60e6bdca8abf867",
+      "pools": 1,
+      "raw_sha256": "0c777df694fc9874f3114c107d56ca849bf56f211d2089f119f0d3b2ec100173",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:piglin",
+      "typed_nodes": {
+        "minecraft:entity": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:charged_creeper/root": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "ad0785db04b19768391b8b816729541761be3a4505d038c211bfb0ae94b7fa4a",
+      "context": "minecraft:entity",
+      "git_blob": "6691d38967fd6ebf2d17de5eb501bc2f481753f9",
+      "group": "charged_creeper",
+      "no_sequence_sha256": "593253f753b3a3a8c77a598b509a2f060e4bb9a32af9136026d10592a5712df2",
+      "pools": 1,
+      "raw_sha256": "0bdf5e7093e23ea5912a50b008670697861cc72087d010547e76a4381a27aa71",
+      "status": "summary_only_unverified",
+      "table_refs": {
+        "minecraft:charged_creeper/creeper": 1,
+        "minecraft:charged_creeper/piglin": 1,
+        "minecraft:charged_creeper/skeleton": 1,
+        "minecraft:charged_creeper/wither_skeleton": 1,
+        "minecraft:charged_creeper/zombie": 1
+      },
+      "tail": "minecraft:root",
+      "typed_nodes": {
+        "minecraft:alternatives": 1,
+        "minecraft:entity": 1,
+        "minecraft:entity_properties": 5,
+        "minecraft:loot_table": 5
+      }
+    },
+    "minecraft:charged_creeper/skeleton": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/skeleton",
+          "sha256": "072ffcce70676eba1415e10372c3c7c2870783e58e8ff8f89a7d3843a13195cc"
+        }
+      ],
+      "canonical_sha256": "83cfe945960e8c7e747643ea9b1adbc4ed12ddbdb08ab1fa1bc452232e4d8990",
+      "context": "minecraft:entity",
+      "git_blob": "8c0a382eb4da35a12fe5df888b73a18c536dbd91",
+      "group": "charged_creeper",
+      "no_sequence_sha256": "a09265f770f58c7b8687d34a34b0e105e22a0f1387c4fd0878a351eb71832cc4",
+      "pools": 1,
+      "raw_sha256": "39f37f4879a3dac316d41f487f6b40ae320331996e914ed5f81821873e4ae98b",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:skeleton",
+      "typed_nodes": {
+        "minecraft:entity": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:charged_creeper/wither_skeleton": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/wither_skeleton",
+          "sha256": "a12431311a5f58de12e4e2eb3e732e305a4179c566ad5e0515b0b9beb4b0509d"
+        }
+      ],
+      "canonical_sha256": "6c91a0f3844b120e43157dec931b1c1fcb9e67dffc017165ab2c7b45fda71d2d",
+      "context": "minecraft:entity",
+      "git_blob": "4e96d08e9b5a19b7dfc24958e84320f4b5b9d103",
+      "group": "charged_creeper",
+      "no_sequence_sha256": "48364cad623f7d6159fd2825271fec204fb3110da697f63e3c56505574a4bb76",
+      "pools": 1,
+      "raw_sha256": "506302a1cde351d62472b1eb0287f3ff98dfed9998eff1a6002072c2513ecdd6",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:wither_skeleton",
+      "typed_nodes": {
+        "minecraft:entity": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:charged_creeper/zombie": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/zombie",
+          "sha256": "38183882b78ea8e15b1de9fbc1c31ac74aed4fc313260da5de74540ea78bf225"
+        }
+      ],
+      "canonical_sha256": "5ab61dfe5dec10b73c4830692fab2de1581803c3fe2a03076d6d1a18a361f381",
+      "context": "minecraft:entity",
+      "git_blob": "805b5c933e88d09b107db340730c4dae08e64738",
+      "group": "charged_creeper",
+      "no_sequence_sha256": "58a25049fef6d894eeb7272aff8c2a301fd2d09d57aba0a774a49e215c26e50d",
+      "pools": 1,
+      "raw_sha256": "48b397cbc366711142929b61c9c6f442437ed8871ebdf823c4183a2ea10dba93",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:zombie",
+      "typed_nodes": {
+        "minecraft:entity": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:dispensers/trial_chambers/chamber": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "aca13f78802811f89d999890a5f23839ebccb75ccd452ac3d62581bf2bdcc441",
+      "context": "minecraft:chest",
+      "git_blob": "d8f95ce79755aaab15900fbfd9ba8daa4eb70b32",
+      "group": "dispensers",
+      "no_sequence_sha256": "faeb9a7340f0a04fe146357e96504c28f771652e9efdc9dbecb12e66ff6b882c",
+      "pools": 1,
+      "raw_sha256": "11a4c51fe577e73b118daf593af23857fea3c4a604f69f7975ed7d162b64c667",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chambers/chamber",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 12,
+        "minecraft:set_count": 12,
+        "minecraft:set_potion": 7,
+        "minecraft:uniform": 11
+      }
+    },
+    "minecraft:dispensers/trial_chambers/corridor": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:chest",
+          "key": "minecraft:chests/trial_chambers/corridor",
+          "sha256": "ed57c76b40083b5107e4dc5ce2977ecd0d5543e52b3022fb36aa335dd206b923"
+        }
+      ],
+      "canonical_sha256": "a330e5d1e444f9232d5626e1813439c120b3c2e4ca721139d1e727066ff3a218",
+      "context": "minecraft:chest",
+      "git_blob": "4d6d6870d5a4e6fec9fde2ea0b30a1c40145b0be",
+      "group": "dispensers",
+      "no_sequence_sha256": "0cdf94346cb3f9a0adad58fb5e184fe6faeb1358473ad5e864c33af50e4b93f8",
+      "pools": 1,
+      "raw_sha256": "6af1b8436df38fcb44b1a5b14f341d536b8c854ca7d052189c6ab457eef652c4",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chambers/corridor",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 1,
+        "minecraft:set_count": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:dispensers/trial_chambers/water": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "d08828f844cc9bffd399ee15534c92a21b4cd841584fd7c5808c5f3989baf95e",
+      "context": "minecraft:chest",
+      "git_blob": "85ca807187902a576b91af5e3c880051173e0b4d",
+      "group": "dispensers",
+      "no_sequence_sha256": "8baf5baf38156fb8e563973f897f6b18033b7792a2b01705ce04adeded1062d6",
+      "pools": 1,
+      "raw_sha256": "7ff836bd37bb92d4f04c31fea508992f42606944aa4a47112728def66a8b5d44",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chambers/water",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 1,
+        "minecraft:set_count": 1
+      }
+    },
+    "minecraft:equipment/trial_chamber": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "aef9fef4feadf9271f9b0b46cbf491df60e5a256221c2d3eea75f5f0a445aeef",
+      "context": "minecraft:equipment",
+      "git_blob": "453f9b8a814fee7c7fcecd0c82c809d13010e555",
+      "group": "equipment",
+      "no_sequence_sha256": "df69166163adcf6bb054f53672413a9ba9c7fe96f9ffe634ebd528bd1949d49f",
+      "pools": 1,
+      "raw_sha256": "515d81c37481a21a2aeeaf9462a87c93df6be0924b5fdfaf36d19d724b6a79d1",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chamber",
+      "typed_nodes": {
+        "minecraft:equipment": 1,
+        "minecraft:item": 6,
+        "minecraft:loot_table": 3,
+        "minecraft:random_chance": 6,
+        "minecraft:set_components": 6,
+        "minecraft:set_enchantments": 6
+      }
+    },
+    "minecraft:equipment/trial_chamber_melee": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "9a3305e905436b205b00c2bb082f115c01a1ce1b17e416d7257c2ccb0ac21271",
+      "context": "minecraft:equipment",
+      "git_blob": "65ba380c46eeda0b8376aa5c3459cc0dcf42eb87",
+      "group": "equipment",
+      "no_sequence_sha256": "c6648e02516b874f16314964bef144a8fb5017b26467a1c1a19c114d69856af0",
+      "pools": 2,
+      "raw_sha256": "724833ba5a144a3588a2636d69254b0ab3cb9895da1afada666a83bf1deb619d",
+      "status": "summary_only_unverified",
+      "table_refs": {
+        "minecraft:equipment/trial_chamber": 1
+      },
+      "tail": "minecraft:trial_chamber_melee",
+      "typed_nodes": {
+        "minecraft:equipment": 1,
+        "minecraft:item": 4,
+        "minecraft:loot_table": 1,
+        "minecraft:set_enchantments": 2
+      }
+    },
+    "minecraft:equipment/trial_chamber_ranged": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "4bcc01537349ed57282ece95a2ea548c016023d5c1759af50f98231801c5ae37",
+      "context": "minecraft:equipment",
+      "git_blob": "eed8a5eba4145a596af4c51715d3b887cb700854",
+      "group": "equipment",
+      "no_sequence_sha256": "dd9d908bce806a620b7cdd32ef78ec0826f84989dd9434440ca3b8377a79ffec",
+      "pools": 2,
+      "raw_sha256": "01e03feb5200101b52820d4de15a666e5d28463fb8d693f2511ac35aa13e4811",
+      "status": "summary_only_unverified",
+      "table_refs": {
+        "minecraft:equipment/trial_chamber": 1
+      },
+      "tail": "minecraft:trial_chamber_ranged",
+      "typed_nodes": {
+        "minecraft:equipment": 1,
+        "minecraft:item": 3,
+        "minecraft:loot_table": 1,
+        "minecraft:set_enchantments": 2
+      }
+    },
+    "minecraft:harvest/beehive": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:block",
+          "key": "minecraft:blocks/beehive",
+          "sha256": "8f79663ee3f26cee4b77477fa1b6325409e8d801ea73c77ce8d7962719cad01c"
+        }
+      ],
+      "canonical_sha256": "34118686e0d78e3c1b4e3aa99728a2a8ead82e299168104d8935e80da25337d1",
+      "context": "minecraft:block_interact",
+      "git_blob": "fdd68d0f26f1999fd890e68271c765d4ea7edeb5",
+      "group": "harvest",
+      "no_sequence_sha256": "b6ce250011eb881ab6e7d749a4aee28518636f2871326dc49d1e4abaa7730bf0",
+      "pools": 1,
+      "raw_sha256": "805895150b224e65653a45715ed9ee0a218eb54b5bff6ea2c4cda14e06f663a4",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:beehive",
+      "typed_nodes": {
+        "minecraft:block_interact": 1,
+        "minecraft:item": 1,
+        "minecraft:set_count": 1
+      }
+    },
+    "minecraft:harvest/cave_vine": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "2bfb12c07552b34eeb991fe60e1a76491d53b42601119288c3dc15499bba5a97",
+      "context": "minecraft:block_interact",
+      "git_blob": "8f46e3cddf9c69c893f0328c0d2d945200ca0624",
+      "group": "harvest",
+      "no_sequence_sha256": "14228f934e35540fdb776ff53adae2e4929fdd2c41d15f5dee610e5ba52bcd6e",
+      "pools": 1,
+      "raw_sha256": "7fa6eaa0efdb7e73cd24c860dce1a8ac20f6061f7472de5acdd9067e9c35b44f",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:cave_vine",
+      "typed_nodes": {
+        "minecraft:block_interact": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:harvest/sweet_berry_bush": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:block",
+          "key": "minecraft:blocks/sweet_berry_bush",
+          "sha256": "b45fba398760744ad13514b1a6c987714d0423e03f1b6f4c687af96072cd39d5"
+        }
+      ],
+      "canonical_sha256": "ffbeff8f9309c38381aba80cd754123848263a0030d85e07f4eb0839a73966d2",
+      "context": "minecraft:block_interact",
+      "git_blob": "c528d2867813b5a7ea3b4af5b961feb8c6937e79",
+      "group": "harvest",
+      "no_sequence_sha256": "a77276b15cca89f295a9265dbecf025908eae190bd5b19621484f648bc80eeab",
+      "pools": 2,
+      "raw_sha256": "127490c836523fb696304a9448b64960d9358b61486a089ad14cc29dd767dc3b",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sweet_berry_bush",
+      "typed_nodes": {
+        "minecraft:block_interact": 1,
+        "minecraft:item": 2,
+        "minecraft:match_block": 1,
+        "minecraft:set_count": 2,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:pots/trial_chambers/corridor": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:chest",
+          "key": "minecraft:chests/trial_chambers/corridor",
+          "sha256": "ed57c76b40083b5107e4dc5ce2977ecd0d5543e52b3022fb36aa335dd206b923"
+        }
+      ],
+      "canonical_sha256": "910e3ca2175fc3b5c5970b798bed26ba60df2f0e3431ba44d1a335e82af9d610",
+      "context": "minecraft:chest",
+      "git_blob": "a4fc9cbb37d352cef6cb92550ceaff806bd2c2ff",
+      "group": "pots",
+      "no_sequence_sha256": "ca04f4d5d1b50f2eb202395ff7636262beebec6a13f68d968254656cf296510a",
+      "pools": 1,
+      "raw_sha256": "86464f99090e296e61728018a7125502f33e00e8e92c75e536c6dd0705303636",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chambers/corridor",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 8,
+        "minecraft:set_count": 7,
+        "minecraft:uniform": 4
+      }
+    },
+    "minecraft:shearing/bogged": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/bogged",
+          "sha256": "104e4dabe5e5fc6511ad6e4650baa5c96abf2c0850202dfdd4dc27611ed49b56"
+        }
+      ],
+      "canonical_sha256": "4095d1b876b2185fcac6d7d849177054fc091e554f6b6501370abaf452a7b278",
+      "context": "minecraft:shearing",
+      "git_blob": "cdf11cb0ee61c41aa3dcf99d72d7dfb6a5498534",
+      "group": "shearing",
+      "no_sequence_sha256": "6903b2a5fcfdd774723d0d652710e56a2cbea6aab943b6641f1e55d6e3cce602",
+      "pools": 1,
+      "raw_sha256": "17e8672b80de958237596dc1ede47fc0d5bc58d3d48474c06767c19b5282c9f8",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:bogged",
+      "typed_nodes": {
+        "minecraft:item": 2,
+        "minecraft:set_count": 2,
+        "minecraft:shearing": 1
+      }
+    },
+    "minecraft:shearing/mooshroom": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/mooshroom",
+          "sha256": "99e8b9d184d7638c58038b7ebcc0932f69970b7466252ec72c23eacf417d276d"
+        }
+      ],
+      "canonical_sha256": "1bed0a1e7eebb583ffdb4830734b0780da8c0f5174b39be360a99ddbfe9bbc9e",
+      "context": "minecraft:shearing",
+      "git_blob": "f973bdc0331fd18b9e3c91af94e2d03b0c2ee6b4",
+      "group": "shearing",
+      "no_sequence_sha256": "0bfdca35147df00461b8e830205060e7782d36c5361584e70fd9cfc552b354ce",
+      "pools": 1,
+      "raw_sha256": "3b395365b1ff44dc5674962dc53681709d55ad571d918ff06b827ae2741fda63",
+      "status": "summary_only_unverified",
+      "table_refs": {
+        "minecraft:shearing/mooshroom/brown": 1,
+        "minecraft:shearing/mooshroom/red": 1
+      },
+      "tail": "minecraft:mooshroom",
+      "typed_nodes": {
+        "minecraft:alternatives": 1,
+        "minecraft:entity_properties": 2,
+        "minecraft:loot_table": 2,
+        "minecraft:shearing": 1
+      }
+    },
+    "minecraft:shearing/mooshroom/brown": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "24056c39656e8b4e84f5e013bdc23297a10bd25f2624c5fb24578d4053837f09",
+      "context": "minecraft:shearing",
+      "git_blob": "f63d9a7822ee3e722da5058b83ef45863b91f1f4",
+      "group": "shearing",
+      "no_sequence_sha256": "c75973fe1d5bebda38c83e7a9f85e055a147278186abc4dd8d11979ebead49d0",
+      "pools": 1,
+      "raw_sha256": "0011adc596e7e8561d9f5eaa771af67e20c4055d4ffe6e8c9e7cb6c6ec8ac222",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:mooshroom/brown",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1
+      }
+    },
+    "minecraft:shearing/mooshroom/red": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "d00288b92629d76f1855d83a713c5d71f9e7a779c8f052793661eba110d2bb7e",
+      "context": "minecraft:shearing",
+      "git_blob": "e002ad40f2abe80ba9547a0b50771fdaddf121ef",
+      "group": "shearing",
+      "no_sequence_sha256": "37b63b5cf58084d00d8e02250f6744d6c82a2faa24378ad6de7c792f70164f8d",
+      "pools": 1,
+      "raw_sha256": "e2b5c3cbf0a9d3500d8094ab080e5c28fd12311c44355517ca53637b6bff8a99",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:mooshroom/red",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1
+      }
+    },
+    "minecraft:shearing/sheep": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep",
+          "sha256": "a754a436ec842bff6f3ac42e6b0fa5e67e342c5af3ac36fc6480e3669afcd328"
+        }
+      ],
+      "canonical_sha256": "3d622becf90d8d84548be2e83497095df73871849a259a262cea936f08ce3916",
+      "context": "minecraft:shearing",
+      "git_blob": "21a39226f1ad9ff7df5e26c100abe8e86169aa2a",
+      "group": "shearing",
+      "no_sequence_sha256": "38d2441eec3794a4c0c078c277dc94a3936c3685f813d4bcd915fa6203f09c3c",
+      "pools": 1,
+      "raw_sha256": "e84ee45bb0977b71e24a5c1c03767bcfbe10b87501fe4cd1c37d6935e4963dfc",
+      "status": "summary_only_unverified",
+      "table_refs": {
+        "minecraft:shearing/sheep/black": 1,
+        "minecraft:shearing/sheep/blue": 1,
+        "minecraft:shearing/sheep/brown": 1,
+        "minecraft:shearing/sheep/cyan": 1,
+        "minecraft:shearing/sheep/gray": 1,
+        "minecraft:shearing/sheep/green": 1,
+        "minecraft:shearing/sheep/light_blue": 1,
+        "minecraft:shearing/sheep/light_gray": 1,
+        "minecraft:shearing/sheep/lime": 1,
+        "minecraft:shearing/sheep/magenta": 1,
+        "minecraft:shearing/sheep/orange": 1,
+        "minecraft:shearing/sheep/pink": 1,
+        "minecraft:shearing/sheep/purple": 1,
+        "minecraft:shearing/sheep/red": 1,
+        "minecraft:shearing/sheep/white": 1,
+        "minecraft:shearing/sheep/yellow": 1
+      },
+      "tail": "minecraft:sheep",
+      "typed_nodes": {
+        "minecraft:alternatives": 1,
+        "minecraft:entity_properties": 16,
+        "minecraft:loot_table": 16,
+        "minecraft:shearing": 1
+      }
+    },
+    "minecraft:shearing/sheep/black": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/black",
+          "sha256": "cc6c8184716ad206ae8358f993650c76500364fb2052f3644d6ff423acf1eda9"
+        }
+      ],
+      "canonical_sha256": "c51cd22c27cfc047d5d55979cd096b5a4372334b045b056a6c4545d3545e90af",
+      "context": "minecraft:shearing",
+      "git_blob": "2f50c552faa98f68e9369e882c8417e7f0ebaf37",
+      "group": "shearing",
+      "no_sequence_sha256": "f5b00a575e2d412d3e5509e88ee3814efb648d368014d0a3a28220b636dc40cf",
+      "pools": 1,
+      "raw_sha256": "6e60c492cddf988c251ef1212227d3de481822925315ad35e0a7a372061dcc87",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/black",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/blue": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/blue",
+          "sha256": "5236640dee87c2ae67042de0fcc280ea83291c1a0823e8bcbc309e3a34acb363"
+        }
+      ],
+      "canonical_sha256": "7064d3372c2bbdb3c0e6661562fa4bb6612d59efbfeaaff07f5c53f9d902e633",
+      "context": "minecraft:shearing",
+      "git_blob": "5fe1c115030f764322f7c57c9a4b318655fa8886",
+      "group": "shearing",
+      "no_sequence_sha256": "df9f0e29caef5321747327199077153d82d6b23be9c7155d8ca37a8ef32d37bf",
+      "pools": 1,
+      "raw_sha256": "463d19af758f4e59195607943736c56f678a498f42d54afcdc810e8b405cb546",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/blue",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/brown": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/brown",
+          "sha256": "55d17b60295c645b475dfa5ebc96076fd5119dd31db3d0f51a8aff22785966a6"
+        }
+      ],
+      "canonical_sha256": "71a1d0a6320cafde6f01047ec3398bbf60e95a7aa63cb835918ca89f77d13cfc",
+      "context": "minecraft:shearing",
+      "git_blob": "b7f61cd14195eae8ac4111cae5d3c85b2131109e",
+      "group": "shearing",
+      "no_sequence_sha256": "7761583845f2a883a84cd8ba02c2fa8293c4514e6a888ccdd4916d9512c96c9f",
+      "pools": 1,
+      "raw_sha256": "acd125d22de1efe4b2ea1e107893b4b19c0d0f54878f44c0c3611a5da88c9e43",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/brown",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/cyan": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/cyan",
+          "sha256": "71e1b2e2fac2382426364a3986da274401bbe15f45124ff530aa6c88f0e41167"
+        }
+      ],
+      "canonical_sha256": "dc94c0f685ef1976b944ea29c8be04279ef86125318ced97781a85148bcf5b14",
+      "context": "minecraft:shearing",
+      "git_blob": "7240c2b7c77f8217ddba7335143484c597811816",
+      "group": "shearing",
+      "no_sequence_sha256": "ad9aee04adfb68249259a98a44ae2aec9b5bf1ccc7d003a91a6b3775d6042fb1",
+      "pools": 1,
+      "raw_sha256": "536a79d95666bc0b995e168a64922f4ba7237d96ec5271b3eb90c3e13f24e856",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/cyan",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/gray": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/gray",
+          "sha256": "fde73aea787ce45bbfe3b66b01029e4dc06d3c847548dc7312a5c1d203d05fd3"
+        }
+      ],
+      "canonical_sha256": "cd230b7ad6f971c92bc9b842adace54b8918dc6ce829fb4c99aa72fcf891711b",
+      "context": "minecraft:shearing",
+      "git_blob": "fc76a896ffa5a5d128cff5dbc834f49a15f51e54",
+      "group": "shearing",
+      "no_sequence_sha256": "1b0f95a2bb8383b54ed320efd26709161cf95fec1ecb53a9c4702b30cd26ad86",
+      "pools": 1,
+      "raw_sha256": "c5e1b5a4ad885a31f0a5df89161bf6eaa18dec1a0a6dd7d8ae93769e27722cd5",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/gray",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/green": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/green",
+          "sha256": "2cae277df0def816b2866a6f01adda188ee9b824a3f3ef7581b4569e3cf3ddd2"
+        }
+      ],
+      "canonical_sha256": "2b8000b50b7272a52da62e50dfe60c19f52a04d458d041f46d46d8b8cd788d38",
+      "context": "minecraft:shearing",
+      "git_blob": "ffe36d80ff1ef816bb460e0065dd2b67836481a4",
+      "group": "shearing",
+      "no_sequence_sha256": "4cdfea05e51a476a353b1dda85302361d3bc36d2af188ec40adc1719c7f6b57a",
+      "pools": 1,
+      "raw_sha256": "72306893a71bc09b9d67eb5cb69bbedea0eb4670b97f9d94f942e0c7c9f7cd66",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/green",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/light_blue": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/light_blue",
+          "sha256": "25044f0cef9804498195eef9e2deb7b0a819276266dbf9608603d0f66d60f670"
+        }
+      ],
+      "canonical_sha256": "b1bac144ffa5d6e3cfdc09357af91862c3128131d528ea483e273afe81443915",
+      "context": "minecraft:shearing",
+      "git_blob": "2b4a8f8006cc04f5a22abf22fc2f105e0e3bd9db",
+      "group": "shearing",
+      "no_sequence_sha256": "ef50344738c558a5cca8b3363bf3d444208ff558c21bdc28e674fac2dcbae426",
+      "pools": 1,
+      "raw_sha256": "f21c9766813ba059511a223e09557b97333ae89d3bd24aeb3d8986de9ec02cf3",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/light_blue",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/light_gray": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/light_gray",
+          "sha256": "68e4d32b7222aed02d05018d7d38b75beb0eff39189a3453cb41091c48fc9c82"
+        }
+      ],
+      "canonical_sha256": "26622ace27aa76c01b63bd899c3e60ab4670b1d96c78f5d86510199215d81899",
+      "context": "minecraft:shearing",
+      "git_blob": "60c2d81736947beae1b78fb0577e56a81ce977c7",
+      "group": "shearing",
+      "no_sequence_sha256": "bc06cf8cea3bf637f6173e5fc6022948627e742f675a46b27c9ccbc4dbb095eb",
+      "pools": 1,
+      "raw_sha256": "3e8011883e62062faf03853d36d1f88a1a030d49a94a40aa206e3c16ed3336eb",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/light_gray",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/lime": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/lime",
+          "sha256": "8d27c04f36c7785695a28f98b599fb89d36ad2c636aa2e6e2885ce056736676a"
+        }
+      ],
+      "canonical_sha256": "6288aedae5e0cce8b42d11a5d44f89a1836e71fd6bb27469c59bad5f41f303de",
+      "context": "minecraft:shearing",
+      "git_blob": "08da9189d96eba39ab220dd4e0e2f353305f27ea",
+      "group": "shearing",
+      "no_sequence_sha256": "b2ad70409f25a88b2c35cd72c86683c658fcdde0dfd7138ee36b860d13bb42a6",
+      "pools": 1,
+      "raw_sha256": "f35e231fa8d82c3e5688bcf2afc6d6e26192fcfede0da9562e07d6e1b9fde8f2",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/lime",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/magenta": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/magenta",
+          "sha256": "8dc370f0eeca3ff07ecaf9c519a88f34a825fcda9b72ccc65c4fbc0d7cffb52e"
+        }
+      ],
+      "canonical_sha256": "4c673990633e6d300b46230af84b0b30a238f0039f4638ac520a2bbcc37acad0",
+      "context": "minecraft:shearing",
+      "git_blob": "c621b4979b5e011405200ee37ae26d08a487aa61",
+      "group": "shearing",
+      "no_sequence_sha256": "b07ad13d75a1eb462840f8d554edd04f3a54f0a2ea97a9c41c1fa05e91f59d6b",
+      "pools": 1,
+      "raw_sha256": "d291e032a43c44a9542c0f8e3a9d4083b9f655501ba9c97f61c6e0612009cb04",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/magenta",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/orange": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/orange",
+          "sha256": "5d094e5e5b9825f37d19e25176943904dd803ebfaf107f50ea1bab292dcd041a"
+        }
+      ],
+      "canonical_sha256": "c382271948e90364937790359f5e4ef52b6b7adefc08ccf7166b745b5e7cda19",
+      "context": "minecraft:shearing",
+      "git_blob": "6a655e022ec056fb09793b5be32889f9eb88d9ca",
+      "group": "shearing",
+      "no_sequence_sha256": "4f595be8daf5773eeaecfc3e3ed6678fb832aa8766d106e2b73da1bbf771f049",
+      "pools": 1,
+      "raw_sha256": "96895374b2580ce700451a855e10eba44300428a3208bf2552a76a8984a082fd",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/orange",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/pink": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/pink",
+          "sha256": "b1875a2ddc81b78fb6ad602579eef6d1d216962b0dbd815f0c4ff64b1a8b24f6"
+        }
+      ],
+      "canonical_sha256": "d142491ace66767071070282b4b9b88764fd2ea3409fbc9848d06bcad6e9d581",
+      "context": "minecraft:shearing",
+      "git_blob": "6bc1ec66b854326426ee89bfcaf1291f4d2357fa",
+      "group": "shearing",
+      "no_sequence_sha256": "efe5ddebbdbbc15f7178fb8f8acc2f6364c035b56f3313be74de781a38d8aebb",
+      "pools": 1,
+      "raw_sha256": "898d41a06322607af74932bc598b54bce1850977f992422d496e82dcfceef083",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/pink",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/purple": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/purple",
+          "sha256": "c301d6f9b5d7dde62bef0ded7ee9c43674b32b0cae79a3a65fc2760f3d6ba2b3"
+        }
+      ],
+      "canonical_sha256": "45badaec4cc28d3d6829cb7fde9d953b13352408701fefe2220fb1245cdc8d54",
+      "context": "minecraft:shearing",
+      "git_blob": "6786781db31c19b8a6672379a8038e2c9183995b",
+      "group": "shearing",
+      "no_sequence_sha256": "79e669f096eb56cc43bfa97756477a7a2444d3da370ed365a9653ad7a57a1999",
+      "pools": 1,
+      "raw_sha256": "a28e7a4d3ddfc8def8b9dcdf2b405d499a4af94ec549d1253ff664859543a701",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/purple",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/red": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/red",
+          "sha256": "409943ae8f883125c2a1750a1899594d0be51759c47054be7659b934817d09eb"
+        }
+      ],
+      "canonical_sha256": "370f6a302f8406ac121163f80b8a4228856b09a8d68dfd6c91660fcb4bf266fc",
+      "context": "minecraft:shearing",
+      "git_blob": "3e106dc46c03669d853ab532e8484250d84afcb7",
+      "group": "shearing",
+      "no_sequence_sha256": "7a092c97c07b44bf805f976fd883d41beb31404f40cf5700f8bdadfdfce1fbd2",
+      "pools": 1,
+      "raw_sha256": "d83c758082025f4a34fe67501dfe2097dc3bbb52ef866ba96d286b4bcf4e99c9",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/red",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/white": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/white",
+          "sha256": "a9c490c43d5c731fe5a75b5c8a516afbdfeab826d4298d9b3fb27c1c4c3727b3"
+        }
+      ],
+      "canonical_sha256": "0d6b88d2247febb70beb4678dc4b3ce3448c2b6fddcba7a97b9c20065de48581",
+      "context": "minecraft:shearing",
+      "git_blob": "7f097a0f7524dcd5086c97a6cee6cee7b220c645",
+      "group": "shearing",
+      "no_sequence_sha256": "6d79c97c4df5fc1327ff2093b70d5968f1f0187ca60318c4f64823915f76e6aa",
+      "pools": 1,
+      "raw_sha256": "ee8e5924eb9d990e2382ee89959dd9e8f8ae3e47e7e9902a71be5802e63ce3fb",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/white",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/sheep/yellow": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/sheep/yellow",
+          "sha256": "c83117c63da0022f7a9a7c912364898089836c7964bf5903d7e7607803de9bd9"
+        }
+      ],
+      "canonical_sha256": "196a13a8d20647bf42bdc1dbee7d4563cb12fa0210ee6793306a19a990fa2be8",
+      "context": "minecraft:shearing",
+      "git_blob": "1c663cc18f85c19a7489912cbf3453ceb7eb8edc",
+      "group": "shearing",
+      "no_sequence_sha256": "2ee4401090f3e59cc74402b7fd4ee4bc96efe303b98a3cca99b29bb33c655c47",
+      "pools": 1,
+      "raw_sha256": "09c25987428445a14f744fa0c8f960380b1bd0071abda9c9fc2017f6ea2f89c7",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:sheep/yellow",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1,
+        "minecraft:uniform": 1
+      }
+    },
+    "minecraft:shearing/snow_golem": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:entity",
+          "key": "minecraft:entities/snow_golem",
+          "sha256": "f4e122ba4387151a798cf84e3f6dfc636208521351e2585dcb61b7dbce51eeef"
+        }
+      ],
+      "canonical_sha256": "d6c320e9e96b65ee9e72621816ad37c442ff0be4087612fa381dd88e076c2754",
+      "context": "minecraft:shearing",
+      "git_blob": "1584e329c7b3dec185499dab6e0acea8dedfc675",
+      "group": "shearing",
+      "no_sequence_sha256": "b2fe8ec1763efe71c687bf923b9037129b44cf3342d2efec843b54f5fb1ef23e",
+      "pools": 1,
+      "raw_sha256": "22b515c3468631d34b19ed1c88c709caa3639344ec9b1efdb15d38be077525c3",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:snow_golem",
+      "typed_nodes": {
+        "minecraft:item": 1,
+        "minecraft:shearing": 1
+      }
+    },
+    "minecraft:spawners/ominous/trial_chamber/consumables": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "bcefb81dd30c2830d1fa7bc40a731dfbb42e69db7f6798090e9911fe56ce7eaa",
+      "context": "minecraft:chest",
+      "git_blob": "f4a34b6faee325ed65fedaf84bfddfe7bd2a161a",
+      "group": "spawners",
+      "no_sequence_sha256": "ded51bd3bf57ed447b0238742d7ea18266f89a46ebb48929c06edc9424e8bb8a",
+      "pools": 1,
+      "raw_sha256": "0346bfd065ebfbf9e774b95b9827d959c9986ed00c6ebacb67d2956c90779a47",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:ominous/trial_chamber/consumables",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 5,
+        "minecraft:set_count": 5,
+        "minecraft:set_potion": 2,
+        "minecraft:uniform": 3
+      }
+    },
+    "minecraft:spawners/ominous/trial_chamber/key": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "1de0ccb1889fa58f3d67387975f04e112a1fdc6dd8003b40061f4a715955b965",
+      "context": "minecraft:chest",
+      "git_blob": "b5c1b7bf3472b545c9f8de5db096bd5c3a0b1c7e",
+      "group": "spawners",
+      "no_sequence_sha256": "b28c3897ad1941009bd7c4510cbdb4dd65a8cf8a807f5fa55441902cef7b87ed",
+      "pools": 1,
+      "raw_sha256": "b40796a08f415ae3d596ff5b34f69c92bf6730725837789e73f4ccc2f5543afd",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:ominous/trial_chamber/key",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:spawners/trial_chamber/consumables": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "b048baca3262ee02a65095a53d7c7abdf8f968dddc919228a925f83b7d1dacc9",
+      "context": "minecraft:chest",
+      "git_blob": "4a4f68418ba04e9220ab63bd59cb3bde3e02970f",
+      "group": "spawners",
+      "no_sequence_sha256": "819a3774ec2f844f4ca994ac2a613079029a0c1323007465137146e3ea61bb00",
+      "pools": 1,
+      "raw_sha256": "8cfbe655a6121f6e7a4398fb9649efab18b79f0014de2de0e96c7297973bb38f",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chamber/consumables",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 5,
+        "minecraft:set_count": 5,
+        "minecraft:set_potion": 2,
+        "minecraft:uniform": 2
+      }
+    },
+    "minecraft:spawners/trial_chamber/items_to_drop_when_ominous": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "37a383c9d72ef522dd5ef16807eee61b1b69b6b1f46da6fc18ab6c4ec2996a87",
+      "context": "minecraft:chest",
+      "git_blob": "2e3e1351282f227c0aa8079a549759d6e1fe62e1",
+      "group": "spawners",
+      "no_sequence_sha256": "830ca44df5b2d04f7b41822a0650205ae89993b262ee40df5d55ab838462e9f8",
+      "pools": 2,
+      "raw_sha256": "3cfb60638721cb73e73e66ef01701bfda37d806ea9478d01160c7408a150d874",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chamber/items_to_drop_when_ominous",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 12,
+        "minecraft:set_count": 12,
+        "minecraft:set_potion": 9,
+        "minecraft:uniform": 2
+      }
+    },
+    "minecraft:spawners/trial_chamber/key": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {},
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [],
+      "canonical_sha256": "8bd7e583a78d591a3d2336f9991a721ef62160ccdbc98a32dff54a4a6438da4e",
+      "context": "minecraft:chest",
+      "git_blob": "ff7d457129dc1d490b8f91f2d6bec09da532e7da",
+      "group": "spawners",
+      "no_sequence_sha256": "f5e64ad8a3e1e1db1937c5fc0668c77cec7e171dd0da076d887e8dc654e9bb22",
+      "pools": 1,
+      "raw_sha256": "27782a97fd722f17cef4a3d293f61cf9aa01f786cf964796b1bfb008d31e4748",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:trial_chamber/key",
+      "typed_nodes": {
+        "minecraft:chest": 1,
+        "minecraft:item": 1
+      }
+    },
+    "minecraft:till/rooted_dirt": {
+      "archive_body_ignoring_sequence": [],
+      "archive_exact_body_other_id": [],
+      "archive_exact_full_id": false,
+      "archive_full_id_mentions": {
+        "net/minestom/data/block_transformer.json": 1
+      },
+      "archive_other_candidate_body_match": [],
+      "archive_same_suffix": [
+        {
+          "context": "minecraft:block",
+          "key": "minecraft:blocks/rooted_dirt",
+          "sha256": "27acd679abd458280e0ad81b475b04a7b30303ef8a768764e4a3c3d8b5d813a7"
+        }
+      ],
+      "canonical_sha256": "d219c6f247af803b45a232c99ad6b01c43733161945f0928ef24b89bd3048d64",
+      "context": "minecraft:block_interact",
+      "git_blob": "80a3b0365bf59672ac91e6e0131e583800073844",
+      "group": "till",
+      "no_sequence_sha256": "a42a2749418463601cea7cd3b18a7b289abb4cc4a9172e8df59848a56fe36595",
+      "pools": 1,
+      "raw_sha256": "c7561b127ebda80aea288d0dde28c194819c4dcab1069536d785b9425f6085fc",
+      "status": "summary_only_unverified",
+      "table_refs": {},
+      "tail": "minecraft:rooted_dirt",
+      "typed_nodes": {
+        "minecraft:block_interact": 1,
+        "minecraft:item": 1,
+        "minecraft:set_count": 1
+      }
+    }
+  },
+  "suffix_collision_rows": 33,
+  "verified_additional": 0
+}

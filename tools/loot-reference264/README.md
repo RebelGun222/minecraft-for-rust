@@ -12,3 +12,15 @@ cargo test --locked --manifest-path atomic-client/Cargo.toml independently_match
 ```
 
 Source identities in expected.json; previously cross-checked mcmeta commit: 7161196877ca83314bf2ebf209f4def73fe0456f. A changed input is rejected rather than silently updating the golden. The no-components silk predicate is matched against its approved exact digest.
+
+
+The next plain-ore extension adds only the exact Fortune ore_drops formula
+known to make no RNG call at level zero. The optional source-only dev
+probe verifies this using independently counted draws in the original MIT
+VoxelCraft match arms (no game or assets). Supply the pinned
+`src/loot_data/function.rs` file:
+
+    python3 -B tools/loot-reference264/ore_zero_reference.py /path/to/pinned/function.rs
+
+The script refuses a different source SHA. This is a draw-count/state
+boundary test of the formula, **not** a Java RNG parity claim.

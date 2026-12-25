@@ -843,11 +843,6 @@ impl Survival {
                 Ok(drop) => Some(drop),
                 Err(message) => return Mining::Failed(message),
             }
-        } else if !self.practice && block == Material::IronOre {
-            match ordinary_iron264::raw_iron_drop() {
-                Ok(drop) => Some(drop),
-                Err(message) => return Mining::Failed(message),
-            }
         } else if let Some(table) = &def.loot_table {
             if !self.practice {
                 return Mining::Failed("Ores can only be harvested in Ore practice".into());

@@ -59,6 +59,7 @@ enum EntryKind {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Modifier {
     ExplosionDecay,
+    FortuneOreDropsPlain,
     SetCount { count: u16, test: Condition },
 }
 struct Program {
@@ -99,7 +100,7 @@ fn programs() -> Result<&'static BTreeMap<String, Program>, String> {
                     return Err("duplicate loot program".into());
                 }
             }
-            if out.len() != 1028 {
+            if out.len() != 1039 {
                 return Err("wrong compiled loot family size".into());
             }
             Ok(out)
@@ -118,7 +119,33 @@ pub(crate) enum PlainTool<'a> {
 }
 struct Context {
     state: u16,
+    // This context is constructed only after validating a known plain Stack
+    // or bare hand. No enchantment-bearing or unknown context is admitted.
+    fortune_level: u8,
 }
+
+// VoxelCraft MIT function.rs Formula::OreDrops: level zero returns the
+// input without invoking the generator. Kept as an explicit separate
+// primitive so the no-draw property can be tested with a counted generator.
+fn ore_drops_count(
+    count: u16,
+    fortune_level: u8,
+    mut bounded: impl FnMut(u32) -> Result<u32, String>,
+) -> Result<u16, String> {
+    if fortune_level == 0 {
+        return Ok(count);
+    }
+    let bound = u32::from(fortune_level) + 2;
+    let draw = bounded(bound)?;
+    if draw >= bound {
+        return Err("ore bonus RNG outside bound".into());
+    }
+    let multiplier = draw.saturating_sub(1) + 1;
+    count
+        .checked_mul(u16::try_from(multiplier).map_err(|_| "ore bonus multiplier overflow")?)
+        .ok_or("ore bonus count overflow".into())
+}
+
 impl Condition {
     fn test(&self, ctx: &Context) -> Result<bool, String> {
         Ok(match self {
@@ -178,6 +205,16 @@ impl Pool {
         for modifier in modifiers {
             match modifier {
                 Modifier::ExplosionDecay => {}
+                Modifier::FortuneOreDropsPlain => {
+                    // There is deliberately no RNG in this deterministic program.
+                    // An accidental draw attempt or nonplain context fails closed.
+                    if ctx.fortune_level != 0 {
+                        return Err("nonplain ore bonus context".into());
+                    }
+                    count = ore_drops_count(count, ctx.fortune_level, |_| {
+                        Err("unexpected RNG draw in deterministic ore bonus".into())
+                    })?;
+                }
                 Modifier::SetCount { count: n, test } if test.test(ctx)? => count = *n,
                 Modifier::SetCount { .. } => {}
             }
@@ -216,8 +253,11 @@ pub(crate) fn roll(state: u16, tool: PlainTool<'_>, eligibility: HarvestEligibil
             HarvestEligibility::ConfirmedEligible => {}
         }
         if let Some(pool) = &program.pool {
-            pool.roll(&Context { state })
-                .map_err(|why| format!("{}: {why}", program.source_sha256))
+            pool.roll(&Context {
+                state,
+                fortune_level: 0,
+            })
+            .map_err(|why| format!("{}: {why}", program.source_sha256))
         } else {
             Ok(Outcome::NoDrop)
         }
@@ -307,11 +347,11 @@ mod tests {
             }
             executed += 1;
         }
-        assert_eq!(executed, 34_420);
-        assert_eq!(counts, [723, 106, 199]);
+        assert_eq!(executed, 34_431);
+        assert_eq!(counts, [723, 106, 210]);
         assert_eq!(
             format!("{:x}", Sha256::digest(ASSET)),
-            "361ede91e7f1933c46e34b29befedde0fe8515551e89e2d02887f23ce01d9df2"
+            "69a9978523012d0b6ecc65744390ceed56c1434c44440cca4ac4136f5fd8b9ab"
         );
     }
     #[test]
@@ -364,7 +404,7 @@ mod tests {
             Outcome::Unsupported(_)
         ));
         assert!(matches!(
-            roll(state("minecraft:coal_ore"), plain, ConfirmedIneligible),
+            roll(state("minecraft:copper_ore"), plain, ConfirmedIneligible),
             Outcome::Unsupported(_)
         ));
         assert!(matches!(
@@ -379,5 +419,59 @@ mod tests {
             roll(state("minecraft:stone"), plain, ConfirmedIneligible),
             Outcome::NoDrop
         );
+    }
+
+    #[test]
+    fn ore_formula_level_zero_never_calls_generator() {
+        let mut calls = 0usize;
+        let mut generator_state = 0x5eeda11u64;
+        let initial = generator_state;
+        let mut bounded = |bound: u32| {
+            assert_eq!(bound, 3);
+            calls += 1;
+            generator_state = generator_state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1);
+            Ok(2)
+        };
+        // Same source-derived primitive invoked by production, repeated at
+        // multiple input counts. The positive-level control calls the spy
+        // exactly once; the actual deterministic host never admits it.
+        for n in [0, 1, 16, 64] {
+            assert_eq!(ore_drops_count(n, 0, &mut bounded).unwrap(), n);
+        }
+        assert_eq!(calls, 0);
+        assert_eq!(generator_state, initial);
+        let mut calls = 0;
+        let mut generator_state = initial;
+        assert_eq!(
+            ore_drops_count(2, 1, |bound| {
+                assert_eq!(bound, 3);
+                calls += 1;
+                generator_state = generator_state.wrapping_add(1);
+                Ok(2)
+            })
+            .unwrap(),
+            4
+        );
+        assert_eq!(calls, 1);
+        assert_ne!(generator_state, initial);
+        let plain = PlainTool::PlainItem("minecraft:stone_pickaxe");
+        for (block, item) in [
+            ("minecraft:iron_ore", "minecraft:raw_iron"),
+            ("minecraft:deepslate_iron_ore", "minecraft:raw_iron"),
+            ("minecraft:coal_ore", "minecraft:coal"),
+            ("minecraft:diamond_ore", "minecraft:diamond"),
+        ] {
+            assert_eq!(roll(state(block), plain, ConfirmedEligible), drop(item, 1));
+            assert_eq!(
+                roll(state(block), plain, ConfirmedIneligible),
+                Outcome::NoDrop
+            );
+            assert!(matches!(
+                roll(state(block), PlainTool::Unknown, ConfirmedEligible),
+                Outcome::Unsupported(_)
+            ));
+        }
     }
 }

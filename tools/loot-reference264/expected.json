@@ -3,18 +3,18 @@
   "scope": "ordinary non-explosion; known plain tool; harvest preconfirmed eligible",
   "archive_sha256": "e51451806c20f8030fa9c2b54d94c748fe0fee0dda9f4111df52ca69882ebaeb",
   "index_sha256": "4a1fcf56b401069d5a9cc3c059da877c1d995ae59f4296a9040cdeeae0aaf85d",
-  "tables": 1028,
-  "states": 34420,
+  "tables": 1039,
+  "states": 34431,
   "old_states": 28805,
-  "new_states": 5615,
+  "new_states": 5626,
   "empty_states": 2931,
-  "distinct_nonempty_items": 899,
-  "sha256": "3c5406600aa86f1994d3645828c7322dcf717c14b7cd73fffe64a4fbee371848",
+  "distinct_nonempty_items": 905,
+  "sha256": "a2f53a2595040f1d3c6369ac9ce8c8e3742813b876d6f19bcc002513038311b7",
   "groups": [
     [
       0,
-      174,
-      "a199f89a195d4ec54b3ae9f54a75c4d2859f30af01a715fb3b58853c9acaac63"
+      180,
+      "4ec79d697bbbb3a8778d11cbdf7fb0f699c08edf1acc9a311a5d5f782c23d8fa"
     ],
     [
       1,
@@ -143,8 +143,8 @@
     ],
     [
       26,
-      238,
-      "d1e8a9f477681ac79c41e23e280e622a2251943b40f496d7de3c91b47f175d8b"
+      240,
+      "54468b8075f411f5a760a0e12db4d16a7ac11feb6d505b27673b8b552ce78948"
     ],
     [
       27,
@@ -233,8 +233,8 @@
     ],
     [
       45,
-      232,
-      "e7fc386c630d0a3c4ef8bce040a11649af6bdb0a4e4516662b11dab019a169c9"
+      234,
+      "fd561ed24f5ba3209b44f2280cda66cb60ea75fad85506af6acb8b091e8af972"
     ],
     [
       46,
@@ -268,8 +268,8 @@
     ],
     [
       52,
-      158,
-      "683ecc8fcef566b40f9c6211e4ca1f08b35769f5990876f753674a7583fd2c13"
+      159,
+      "9db01d9e58b6402bf023b196cbbfb2655e22944204a311423e71c591e3dba124"
     ],
     [
       53,

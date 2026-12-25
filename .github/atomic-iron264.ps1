@@ -21,11 +21,17 @@ function Test-NormalIron264($Launcher,[switch]$Quick) {
         if ((Get-FileHash $save).Hash -ne $before) {throw 'v10 opening changed bytes'}
         $initial=Get-Content -Raw $save | ConvertFrom-Json
         Choose-Item $w $initial 'atomic:stone_pickaxe'
+        $oreReceipt='Atomic loot264 program: minecraft:iron_ore state=134 sha256=5454d5a53f6ec0c1e21328454028c3ad55c5296008b1135f3e9054997c6c933c drop=minecraft:raw_iron count=1'
+        if ($env:ATOMIC_VERIFY_LOOT264 -eq '1') {$priorOreReceipts=Get-MarkerCount $oreReceipt}
         for($i=1;$i -le 3;$i++) {
             Hold-Mine $w 1450
             Start-Sleep -Milliseconds 750
             $s=Save-And-Read $w $save
             Assert-Count $s 'atomic:raw_iron' $i
+            if ($env:ATOMIC_VERIFY_LOOT264 -eq '1') {
+                Wait-UpdateLog "$root/start.log" $oreReceipt ($priorOreReceipts+$i)
+                if ((Get-MarkerCount $oreReceipt) -ne ($priorOreReceipts+$i)) {throw 'Expected exactly one accepted ordinary ore table result per actual break'}
+            }
             if ((Get-ItemStack $s 'atomic:stone_pickaxe').wear -ne $i -or
                 @($s.world.materials | Where-Object { $_ -and $_[1] -eq 'iron_ore' }).Count -ne (3-$i)) {
                 throw "Ordinary iron ore $i was not harvested with exactly one pick use"

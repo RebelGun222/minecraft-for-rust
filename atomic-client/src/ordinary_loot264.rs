@@ -32,6 +32,7 @@ pub(crate) fn ordinary_block(
                 | Material::Cobblestone
                 | Material::Planks
                 | Material::CraftingTable
+                | Material::IronOre
         )
     {
         return None;
@@ -355,5 +356,64 @@ mod tests {
         assert_eq!(s.slots, before);
         assert!(world.solid(target));
         assert!(s.drops.is_empty());
+    }
+
+    #[test]
+    fn ordinary_iron_uses_same_program_for_no_drop_and_raw_iron_save_cycle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("survival.json");
+        let (w, mut s) = Survival::new_ordinary();
+        assert_eq!(s.add(Item::WoodenPickaxe, 1), 0);
+        assert_eq!(s.add(Item::StonePickaxe, 1), 0);
+        let denied = [6, 1, 1];
+        let good = [6, 1, 2];
+        let invalid = [6, 1, 3];
+        s.save(&w, &path).unwrap();
+        let (mut w, mut s) = Survival::open(&path).unwrap();
+        HITS.with(|n| n.set(0));
+        // Real outer dry harvest eligibility: wooden pick breaks but no loot.
+        assert_eq!(
+            s.mine(&mut w, Some(denied), true, 0, u16::MAX),
+            Mining::Broken
+        );
+        assert!(!w.solid(denied));
+        assert!(s.drops.is_empty());
+        assert_eq!(s.slots[0].unwrap().wear, 1);
+        assert_eq!(HITS.with(|n| n.get()), 1);
+        assert_eq!(s.mine(&mut w, Some(good), true, 1, 23), Mining::Broken);
+        assert_eq!(HITS.with(|n| n.get()), 2);
+        assert_eq!(s.slots[1].unwrap().wear, 1);
+        assert_eq!(s.drops.len(), 1);
+        assert_eq!((s.drops[0].item, s.drops[0].count), (Item::RawIron, 1));
+        assert_eq!(s.mine(&mut w, Some(good), true, 1, u16::MAX), Mining::Idle);
+        assert_eq!(s.drops.len(), 1);
+        // Unknown/invalid tool context cannot remove the third ore or change
+        // wear or accepted loot. Existing dry harvest preflight refuses it.
+        let original = s.slots[1];
+        s.slots[1].as_mut().unwrap().wear = catalog().item(Item::StonePickaxe).durability;
+        let before = s.slots;
+        assert!(matches!(
+            s.mine(&mut w, Some(invalid), true, 1, u16::MAX),
+            Mining::Failed(_)
+        ));
+        assert_eq!(s.slots, before);
+        assert!(w.solid(invalid));
+        assert_eq!(s.drops.len(), 1);
+        s.slots[1] = original;
+        s.save(&w, &path).unwrap();
+        let (w, mut s) = Survival::open(&path).unwrap();
+        assert_eq!(s.pickup(good.map(|n| n as f32 + 0.5), 10), 1);
+        assert_eq!(s.pickup(good.map(|n| n as f32 + 0.5), 10), 0);
+        s.save(&w, &path).unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        for _ in 0..2 {
+            let (w, s) = Survival::open(&path).unwrap();
+            assert_eq!(s.count(Item::RawIron), 1);
+            assert!(s.drops.is_empty());
+            assert!(!w.solid(denied) && !w.solid(good) && w.solid(invalid));
+            assert_eq!(s.slots[0].unwrap().wear, 1);
+            assert_eq!(s.slots[1].unwrap().wear, 1);
+            assert_eq!(std::fs::read(&path).unwrap(), saved);
+        }
     }
 }

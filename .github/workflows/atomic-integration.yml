@@ -77,7 +77,7 @@ jobs:
             throw 'Ordinary furnace replay or imported loot counts failed'
           }
           $lp = $record.loot_common_plain_26_4
-          if ($lp.tables -ne 1028 -or $lp.states -ne 34420 -or $lp.no_drop -ne 2931 -or $lp.sha256 -cne '3c5406600aa86f1994d3645828c7322dcf717c14b7cd73fffe64a4fbee371848') {
+          if ($lp.tables -ne 1039 -or $lp.states -ne 34431 -or $lp.no_drop -ne 2931 -or $lp.sha256 -cne 'a2f53a2595040f1d3c6369ac9ce8c8e3742813b876d6f19bcc002513038311b7') {
             throw 'Packaged plain eligible block drops differ from independently evaluated 26.4 source data'
           }
           if ($record.ordinary_fast_stations_26_4 -cne 'prepared-stock synthetic replay passed; not fresh-world path') {
