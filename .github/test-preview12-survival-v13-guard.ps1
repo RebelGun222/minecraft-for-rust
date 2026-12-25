@@ -58,3 +58,19 @@ try {
     if($null -ne $otherHeld){$otherHeld.Dispose()};if($null -ne $held){$held.Dispose()}
     [IO.Directory]::Delete($root,$true)
 }
+
+# Genuine empty redirected stderr is a pending observation, never a success
+# and never an exception. Exercise the exact counter used by native polling.
+. "$PSScriptRoot/atomic-log-count.ps1"
+$probe=[IO.Path]::GetTempFileName()
+try {
+    $marker='[Atomic] ready.'
+    Assert-True ((Get-AtomicLogMarkerCount $probe $marker) -eq 0) 'Empty stderr is not a match'
+    [IO.File]::AppendAllText($probe, '[Atomic] rea')
+    Assert-True ((Get-AtomicLogMarkerCount $probe $marker) -eq 0) 'Incomplete marker counted'
+    [IO.File]::AppendAllText($probe, "dy.`nA readyx`n[Atomic] ready.`n")
+    Assert-True ((Get-AtomicLogMarkerCount $probe $marker) -eq 2) 'Count must match both literal occurrences only'
+    Assert-Fails {Get-AtomicLogMarkerCount $probe ''} 'Empty expected marker accepted'
+    Assert-Fails {Get-AtomicLogMarkerCount ($probe+'.missing') $marker} 'Invalid log file accepted'
+    Write-Host 'Native polling: empty, incomplete, duplicate, metacharacter, empty marker and missing file controls passed.'
+} finally { [IO.File]::Delete($probe) }

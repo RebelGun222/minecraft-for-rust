@@ -159,7 +159,7 @@ function Test-Preview12SurvivalV13Guard {
     $sourceB=V13Guard-FileWitness $PreV13Fixture
     $before=V13Guard-Snapshot
     $ownSave=$false; $ownBackup=$false
-    function V13Guard-Count([string]$m) {return [regex]::Matches([string](Get-Content -LiteralPath $Log -Raw),[regex]::Escape($m)).Count}
+    function V13Guard-Count([string]$m) {return Get-AtomicLogMarkerCount $Log $m}
     function V13Guard-MenuClick([IntPtr]$w,[double]$X,[double]$Y) {
         $cr=[AtomicPreviewInput+Rect]::new()
         if (!$w -or ![AtomicPreviewInput]::GetClientRect($w,[ref]$cr)) {throw 'Missing native client rectangle'}

@@ -2,6 +2,8 @@
 # Dot-source for pure contract tests; run in a fresh Windows CI PowerShell.
 param([string]$HistoricalExe,[string]$Candidate=$env:ATOMIC_TEST_EXE,[string]$ExpectedHash=$env:EXPECTED_HASH,[string]$ExportDir=$env:ATOMIC_V16_GUARD_DIR)
 
+. "$PSScriptRoot/atomic-log-count.ps1"
+
 function Assert-Preview17V15Fresh($d) {
     if ($d.version -ne 15 -or $d.world.version -ne 12 -or $d.world.survival_format -cne 'atomic-survival-geology-v15-u5-u6-seed42' -or
         $d.PSObject.Properties.Name -contains 'stochastic_ore_rng' -or $d.world.blocks.Count -ne 74762 -or
@@ -155,7 +157,7 @@ public static class AtomicGuard17Input {
         function H17-Post([IntPtr]$w,[uint32]$m,[long]$a,[long]$b){if(![AtomicGuard17Input]::PostMessageW($w,$m,[IntPtr]::new($a),[IntPtr]::new($b))){throw 'Native input failed'}}
         function H17-Click([IntPtr]$w,[int]$x,[int]$y){$xy=($y -shl 16)-bor $x;H17-Post $w 0x200 0 $xy;H17-Post $w 0x201 1 $xy;Start-Sleep -Milliseconds 250;H17-Post $w 0x202 0 $xy;Start-Sleep -Milliseconds 250}
         function H17-Key([IntPtr]$w,[int]$vk,[int]$scan){$down=($scan -shl 16)-bor 1;H17-Post $w 0x100 $vk $down;Start-Sleep -Milliseconds 250;H17-Post $w 0x101 $vk ($down -bor 0xc0000000L);Start-Sleep -Milliseconds 250}
-        function H17-Count($m){[regex]::Matches([string](Get-Content -LiteralPath $log -Raw),[regex]::Escape($m)).Count}
+        function H17-Count($m){Get-AtomicLogMarkerCount $log $m}
         function H17-Wait($m,[int]$n=1){for($i=0;$i -lt 45;$i++){if((Test-Path -LiteralPath $log) -and (H17-Count $m) -ge $n){return};Start-Sleep -Seconds 1};throw "Missing historical marker $m x$n"}
         function H17-Window($title){for($i=0;$i -lt 80;$i++){$p=@(Get-Process -Name 'Atomic-26.4-Preview' -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $starter -and $_.MainWindowTitle -ceq $title -and $_.MainWindowHandle});if($p.Count -gt 1){throw 'Ambiguous historical window'};if($p.Count -eq 1){return $p[0]};Start-Sleep -Seconds 1};throw "Missing historical window $title"}
         function H17-Menu([IntPtr]$w,[double]$x,[double]$y){$r=[AtomicGuard17Input+Rect]::new();if(![AtomicGuard17Input]::GetClientRect($w,[ref]$r)){throw 'Missing native client bounds'};$k=[Math]::Min(1.95,[Math]::Max(.01,[Math]::Min(($r.Right-12)/480,($r.Bottom-12)/340))*.865);H17-Click $w ([int][Math]::Round(($r.Right-480*$k)/2+$k*$x)) ([int][Math]::Round(($r.Bottom-340*$k)/2+$k*$y))}

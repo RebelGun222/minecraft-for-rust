@@ -78,7 +78,7 @@ function Test-Preview5SaveGuard {
     $profileBefore=Digest $profilePath
     $client=$null
     function Guard5-Count([string]$Marker) {
-        return [regex]::Matches([string](Get-Content -LiteralPath $Log -Raw),[regex]::Escape($Marker)).Count
+        return Get-AtomicLogMarkerCount $Log $Marker
     }
     function Guard5-Verify {
         if ((Digest $World) -ne $v8Hash -or (Digest $backup) -ne $v7Hash -or

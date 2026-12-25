@@ -2,6 +2,7 @@
 # Run after live.ps1; reuse its verified Mesa archive and saved candidate.
 param([string]$Candidate=$env:ATOMIC_TEST_EXE,[string]$ExpectedHash=$env:EXPECTED_HASH,[Parameter(Mandatory)][string]$HistoricalExe,[switch]$Historical12Guard)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/atomic-log-count.ps1"
 if (!$IsWindows -or !$env:RUNNER_TEMP -or $env:GITHUB_ACTIONS -ne 'true') {throw 'Windows GitHub CI required'}
 $n=[long]$env:ATOMIC_RELEASE_BUILD
 $prior=if ($Historical12Guard) {12} else {5}
@@ -55,7 +56,7 @@ function Post-Native([IntPtr]$w,[uint32]$m,[long]$a,[long]$b) {
 function Wait-Log($path,$marker,[int]$count=1) {
     for ($i=0;$i -lt 30;$i++) {
         if ((Test-Path -LiteralPath $path) -and
-            [regex]::Matches([string](Get-Content -LiteralPath $path -Raw),[regex]::Escape($marker)).Count -ge $count) {return}
+            (Get-AtomicLogMarkerCount $path $marker) -ge $count) {return}
         Start-Sleep 1
     }
     throw "Missing production marker '$marker' x $count in $path"
