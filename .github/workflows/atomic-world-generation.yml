@@ -1,0 +1,30 @@
+name: Atomic real Create World route
+on:
+  push:
+    branches: [atomic/terrain-exploration264]
+permissions:
+  contents: read
+jobs:
+  world:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends xvfb xdotool xauth imagemagick libgl1-mesa-dri
+      - env:
+          ATOMIC_RELEASE_BUILD: '2604'
+        run: cargo +1.101.0 build --release --locked --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - run: |
+          flags=()
+          test ! -f atomic-client/src/exploration264.rs || flags=(--seeded)
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp +extension GLX' python3 -B .github/atomic-worldgen-capture.py rebel-launcher/target/release/Atomic frames "${flags[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Atomic-Create-World-${{ github.sha }}
+          path: frames/
+          if-no-files-found: warn
+          retention-days: 7
