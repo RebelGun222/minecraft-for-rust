@@ -1232,8 +1232,9 @@ pub async fn play_with_art_and_font(
                 last_selection = Some(get_time());
             }
         }
-        let held = captured && !switched && binds.down(Bind::Attack);
         let active = captured && !switched && menu.is_none();
+        // Recovery flight has no physical support or normal jump context.
+        let held = active && (practice || !player.flying) && binds.down(Bind::Attack);
         if active && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
             message = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
@@ -1241,12 +1242,12 @@ pub async fn play_with_art_and_font(
         let supported = active && dry_grounded(&player, &world);
         let grounded = !held || practice || supported;
         // Observe the exact pre-edit ray only in native acceptance probes.
-        // The normal continuous mining controller is intentionally unchanged.
         let observed_break = if gui_probe && !practice && held {
             target.and_then(|(cell, _)| world.block_at(cell).map(|m| (cell, crate::ordinary_hud264::target_key(m))))
         } else {
             None
         };
+        let existing_drops = state.drops.len();
         let work = state.mine_with_grounded(
             &mut world,
             target.map(|(cell, _)| cell),
@@ -1342,7 +1343,11 @@ pub async fn play_with_art_and_font(
             message = format!("Smelted {smelted} item(s)");
         }
         let taken = if editor.is_none() && thermal_editor.is_none() {
-            state.pickup(player.position().to_array(), ticks)
+            if practice {
+                state.pickup(player.position().to_array(), ticks)
+            } else {
+                state.pickup_existing(player.position().to_array(), ticks, existing_drops)
+            }
         } else {
             0
         };

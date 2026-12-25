@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn airborne_exact_iron_harvest_fails_without_edit_or_wear_and_resets_progress() {
+    fn iron_harvest_keeps_progress_in_air_and_resets_on_release() {
         let (mut w, mut s) = Survival::new_ordinary_legacy();
         let cell = [6, 1, 1];
         s.add(Item::StonePickaxe, 1);
@@ -111,10 +111,11 @@ mod tests {
             s.mine_with_grounded(&mut w, Some(cell), true, 0, 22, true),
             Mining::Progress(22, 23)
         );
-        assert!(matches!(
-            s.mine_with_grounded(&mut w, Some(cell), true, 0, 100, false),
-            Mining::Failed(_)
-        ));
+        assert_eq!(
+            s.mine_with_grounded(&mut w, Some(cell), true, 0, 2, false),
+            Mining::Progress(112, 113)
+        );
+        assert_eq!(s.mine(&mut w, Some(cell), false, 0, 0), Mining::Idle);
         assert_eq!(w.material(cell), Some(Material::IronOre));
         assert!(s.drops.is_empty());
         assert_eq!(s.slots[0].unwrap().wear, 0);

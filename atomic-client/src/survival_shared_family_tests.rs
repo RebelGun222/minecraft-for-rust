@@ -256,13 +256,17 @@ fn verified_tool_family_and_unsupported_shears_are_fail_closed() {
     assert!(w.solid(CELL));
     assert!(s.drops.is_empty());
     assert!(matches!(
-        s.mine_with_grounded(&mut w, Some(CELL), true, 8, u16::MAX, false),
+        s.mine_with_grounded(&mut w, Some(CELL), true, 1, u16::MAX, false),
         Mining::Failed(_)
     ));
+    assert_eq!(
+        s.mine_with_grounded(&mut w, Some(CELL), true, 8, 119, false),
+        Mining::Progress(119, 120)
+    );
     assert!(w.solid(CELL));
     assert!(s.drops.is_empty());
     assert_eq!(
-        s.mine(&mut w, Some(CELL), true, 8, u16::MAX),
+        s.mine_with_grounded(&mut w, Some(CELL), true, 8, 1, false),
         Mining::Broken
     );
     assert_eq!(s.drops[0].item, key_item("minecraft:white_wool"));

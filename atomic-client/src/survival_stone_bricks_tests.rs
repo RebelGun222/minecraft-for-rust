@@ -495,12 +495,12 @@ fn shared_save_and_mining_boundaries_are_fail_closed() {
     assert_eq!(s.slots[2].unwrap().wear, 1);
     assert_eq!(s.count(b), 3);
     assert!(s.place_against(&mut w, at, [2, 0, 5], 0));
-    assert!(matches!(
-        s.mine_with_grounded(&mut w, Some(at), true, 1, u16::MAX, false),
-        Mining::Failed(_)
-    ));
+    assert_eq!(
+        s.mine_with_grounded(&mut w, Some(at), true, 1, 745, false),
+        Mining::Progress(745, 750)
+    );
     assert!(w.solid(at));
-    assert_eq!(s.mine(&mut w, Some(at), true, 1, u16::MAX), Mining::Broken);
+    assert_eq!(s.mine(&mut w, Some(at), true, 1, 1), Mining::Broken);
     assert!(s.drops.is_empty());
     assert_eq!(s.count(b), 2);
     // New format persists after the last block is gone.

@@ -13,6 +13,82 @@ fn require(ok: bool, message: &'static str) -> Result<(), Failure> {
     ok.then_some(()).ok_or_else(|| message.into())
 }
 
+/// Prepared inventory, ordinary controller and actual collision/ray queries.
+/// The target stays under the ray throughout the measured jump.
+fn jump_mining() -> Result<Value, Failure> {
+    let mut world = World::starter();
+    let mut state = Survival::new();
+    let cell = [0, 1, 3];
+    require(world.place(cell, Material::Stone), "stone fixture")?;
+    state.slots[0] = Some(Stack {
+        item: Item::WoodenPickaxe,
+        count: 1,
+        wear: 0,
+    });
+    let mut player = Player::spawn(&world);
+    let mut grounded_ticks = 0;
+    let mut air_ticks = 0;
+    let (feet, wear) = loop {
+        let jump = grounded_ticks == 22 && air_ticks == 0;
+        player.tick_ordinary(&world, Vec3::ZERO, jump, 0.05);
+        let supported = crate::survival_app::dry_grounded(&player, &world);
+        if supported {
+            grounded_ticks += 1;
+        } else {
+            air_ticks += 1;
+        }
+        require(grounded_ticks <= 22 && air_ticks <= 3, "jump mining timing")?;
+        let dir = Vec3::from_array(cell.map(|x| x as f32 + 0.5)) - player.eye();
+        let target = crate::survival_app::ordinary_target(
+            &world,
+            player.eye().to_array().map(f64::from),
+            dir.to_array().map(f64::from),
+        )
+        .map(|hit| hit.cell);
+        require(target == Some(cell), "jump lost stone ray")?;
+        let existing = state.drops.len();
+        let result = state.mine_with_grounded(&mut world, target, true, 0, 1, supported);
+        let feet = player.position().to_array();
+        require(
+            state.pickup_existing(feet, 1, existing) == 0,
+            "immediate pickup",
+        )?;
+        let wear = state.slots[0].ok_or("missing wooden pickaxe")?.wear;
+        match result {
+            Mining::Progress(..) => require(
+                wear == 0 && state.drops.is_empty() && world.solid(cell),
+                "partial mining changed inventory or world",
+            )?,
+            Mining::Broken => break (feet, wear),
+            _ => return Err("jump mining was cancelled".into()),
+        }
+    };
+    require(
+        grounded_ticks == 22
+            && air_ticks == 3
+            && wear == 1
+            && !world.solid(cell)
+            && state.drops.len() == 1,
+        "unexpected jump break transaction",
+    )?;
+    let mut pickup_ticks = 0;
+    while state.count(Item::Cobblestone) == 0 {
+        pickup_ticks += 1;
+        require(pickup_ticks <= 10, "jump pickup timed out")?;
+        state.pickup(feet, 1);
+    }
+    require(
+        pickup_ticks == 10 && state.drops.is_empty() && state.count(Item::Cobblestone) == 1,
+        "incorrect pickup delay or quantity",
+    )?;
+    Ok(json!({
+        "grounded_ticks": grounded_ticks, "airborne_ticks": air_ticks,
+        "pickup_ticks_after_break": pickup_ticks, "wear": wear,
+        "cobblestone": state.count(Item::Cobblestone),
+        "scope": "prepared stone and wooden pickaxe; 20 Hz controller, fixed pickup position"
+    }))
+}
+
 fn take_log(
     world: &mut World,
     state: &mut Survival,
@@ -311,6 +387,7 @@ pub fn verify() -> Result<Value, Failure> {
     Ok(json!({
         "schema": 1,
         "motion": crate::motion::verify()?,
+        "jump_mining": jump_mining()?,
         "fresh_ordinary_geology": geology,
         "ordinary_copper_transactions_26_4": copper,
         "ordinary_furnace_26_4": "passed",

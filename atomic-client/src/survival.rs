@@ -99,11 +99,19 @@ struct Save {
     stochastic_ore_rng:Option<crate::ore_rng264::OreRng>,
 }
 
+// Transient, never serialized. Both ordinary block paths use this clock.
+#[derive(Clone, Copy)]
+struct MiningProgress {
+    target: TargetWork,
+    units: u32,
+    had_air_time: bool,
+}
+
 pub(crate) struct Survival {
     pub slots: [Option<Stack>; SLOT_COUNT],
     pub(crate) storage: [Option<Stack>; STORAGE_COUNT],
     pub drops: Vec<Drop>,
-    progress: Option<(TargetWork, u16)>,
+    progress: Option<MiningProgress>,
     practice: bool,
     rules: Option<Arc<RuleSet>>,
     furnaces: BTreeMap<Cell, Furnace>,
@@ -281,10 +289,20 @@ impl Survival {
         Self::insert(&mut self.slots, item, count)
     }
 
-    fn insert(slots: &mut [Option<Stack>], item: Item, mut count: u8) -> u8 {
+    fn insert(slots: &mut [Option<Stack>], item: Item, count: u8) -> u8 {
+        Self::insert_across(slots, &mut [], item, count)
+    }
+
+    fn insert_across(
+        slots: &mut [Option<Stack>],
+        storage: &mut [Option<Stack>],
+        item: Item,
+        mut count: u8,
+    ) -> u8 {
         let limit = catalog().item(item).stack_limit;
         for stack in slots
             .iter_mut()
+            .chain(storage.iter_mut())
             .flatten()
             .filter(|s| s.item == item && s.wear == 0)
         {
@@ -295,7 +313,7 @@ impl Survival {
                 return 0;
             }
         }
-        for slot in slots.iter_mut().filter(|s| s.is_none()) {
+        for slot in slots.iter_mut().chain(storage.iter_mut()).filter(|s| s.is_none()) {
             if count == 0 {
                 break;
             }
@@ -755,6 +773,35 @@ impl Survival {
         self.mine_with_grounded(world, target, held, slot, ticks, true)
     }
 
+    fn advance_work(
+        &mut self,
+        target: TargetWork,
+        ticks: u16,
+        grounded: bool,
+        required: u16,
+        plan: Option<&crate::harvest264::HarvestPlan>,
+    ) -> (u16, u16) {
+        let mut work = self.progress.filter(|p| p.target == target).unwrap_or(MiningProgress {
+            target,
+            units: 0,
+            had_air_time: false,
+        });
+        // Only validated dry plans support air time. Keep the legacy
+        // training clock and the grounded HUD in whole ticks.
+        let air = !grounded && plan.is_some();
+        let limit = plan.map_or(u32::from(required) * 5, |p| p.airborne_ticks);
+        work.had_air_time |= air && ticks != 0;
+        work.units = (work.units + u32::from(ticks) * if air { 1 } else { 5 }).min(limit);
+        self.progress = Some(work);
+        if work.units == limit {
+            return (required, required);
+        }
+        if work.had_air_time && let Ok(total) = u16::try_from(limit) {
+            return (work.units as u16, total);
+        }
+        ((work.units / 5) as u16, required)
+    }
+
     pub(crate) fn mine_with_grounded(
         &mut self,
         world: &mut World,
@@ -764,6 +811,10 @@ impl Survival {
         ticks: u16,
         grounded: bool,
     ) -> Mining {
+        if held && target.is_some() && slot >= SLOT_COUNT {
+            self.progress = None;
+            return Mining::Failed("Invalid mining slot".into());
+        }
         if let Some(cell) = target.filter(|_| held) {
             if let Some(crate::BlockAt::Shared(cube)) = world.block_at(cell) {
                 return self.mine_shared(world, cell, cube, slot, ticks, grounded);
@@ -808,10 +859,6 @@ impl Survival {
         let ordinary_plain = !ordinary_iron264::ore(block)
             && crate::ordinary_loot264::admitted(world, cell, self.practice);
         let verified = if ordinary_plain {
-            if !grounded || slot >= SLOT_COUNT {
-                self.progress = None;
-                return Mining::Failed("Unsupported dry ordinary harvest context".into());
-            }
             // Same admitted route and canonical ID as the loot resolver.
             // Legacy ordinary blocks, dry slabs, and v15 surface share the
             // exact 26.4 tool/hardness/speed/wear plan; no catalog fallback.
@@ -828,10 +875,6 @@ impl Survival {
                 || ordinary_station
                 || ordinary_iron264::named_pick(item))
         {
-            if !grounded {
-                self.progress = None;
-                return Mining::Failed("26.4 dry mining plan requires grounded player".into());
-            }
             if block == Material::CoalOre && !world.ore_geology {
                 self.progress = None;
                 return Mining::Failed("Coal ore requires an ordinary v15 world".into());
@@ -890,13 +933,8 @@ impl Survival {
                 Some(PickTier::Stone) => def.stone_pick_ticks.unwrap_or(def.pick_ticks),
             }
         };
-        let previous = self
-            .progress
-            .filter(|(last, _)| *last == work)
-            .map_or(0, |(_, n)| n);
-        let now = previous.saturating_add(ticks).min(required);
         let prior_progress = self.progress;
-        self.progress = Some((work, now));
+        let (now, required) = self.advance_work(work, ticks, grounded, required, verified.as_ref());
         if now < required {
             return Mining::Progress(now, required);
         }
@@ -1110,7 +1148,6 @@ impl Survival {
         use crate::ordinary_shared264;
         if self.practice || !self.shared_format
             || (!ordinary_shared264::legacy(cube.java_key()) && !self.shared_extended_format)
-            || !grounded || slot >= SLOT_COUNT
         {
             self.progress = None;
             return Mining::Failed("Unsupported ordinary shared cube context".into());
@@ -1150,14 +1187,8 @@ impl Survival {
             held: stack.map(|x| x.item),
             slab: None,
         };
-        let now = self
-            .progress
-            .filter(|(last, _)| *last == work)
-            .map_or(0, |(_, n)| n)
-            .saturating_add(ticks)
-            .min(required);
-        let prior_progress=self.progress;
-        self.progress = Some((work, now));
+        let prior_progress = self.progress;
+        let (now, required) = self.advance_work(work, ticks, grounded, required, Some(&plan));
         if now < required {
             return Mining::Progress(now, required);
         }
@@ -1210,8 +1241,18 @@ impl Survival {
     }
 
     pub fn pickup(&mut self, pos: [f32; 3], ticks: u16) -> u16 {
+        self.pickup_existing(pos, ticks, self.drops.len())
+    }
+
+    // Frame ticks elapsed before the edit. New drops are appended and must
+    // wait a full pickup delay, even if the frame consumed multiple ticks.
+    pub(crate) fn pickup_existing(&mut self, pos: [f32; 3], ticks: u16, mut existing: usize) -> u16 {
         let mut taken = 0;
         self.drops.retain_mut(|d| {
+            if existing == 0 {
+                return true;
+            }
+            existing -= 1;
             d.age = d.age.saturating_add(ticks).min(PICKUP_DELAY);
             let d2 = d
                 .cell
@@ -1225,10 +1266,10 @@ impl Survival {
                 PICKUP_RADIUS
             };
             if d.age >= PICKUP_DELAY && d2 <= radius.powi(2) {
-                let mut left = Self::insert(&mut self.slots, d.item, d.count);
-                if !self.practice && left != 0 {
-                    left = Self::insert(&mut self.storage, d.item, left);
-                }
+                // Merge across the whole accessible inventory before
+                // occupying an empty slot. Practice has only the hotbar.
+                let storage = if self.practice { &mut [][..] } else { &mut self.storage[..] };
+                let left = Self::insert_across(&mut self.slots, storage, d.item, d.count);
                 taken += u16::from(d.count - left);
                 d.count = left;
             }
@@ -2314,3 +2355,7 @@ mod thermal_break_tests;
 #[cfg(test)]
 #[path = "survival_shared_family_tests.rs"]
 mod survival_shared_family_tests;
+
+#[cfg(test)]
+#[path = "survival_contact_tests.rs"]
+mod contact_tests;

@@ -104,11 +104,12 @@ mod tests {
         assert_eq!(w.material(c), Some(Material::Grass));
         assert!(w.solid(anchor));
         assert_eq!(s.count(dirt), 0);
-        // No-airborne edit, inventory or pending drop.
-        assert!(matches!(
-            s.mine_with_grounded(&mut w, Some(c), true, 8, 100, false),
-            Mining::Failed(_)
-        ));
+        // A short airborne press must not edit the surface or enqueue a drop.
+        assert_eq!(
+            s.mine_with_grounded(&mut w, Some(c), true, 8, 89, false),
+            Mining::Progress(89, 90)
+        );
+        assert_eq!(s.mine(&mut w, Some(c), false, 8, 0), Mining::Idle);
         assert_eq!(w.material(c), Some(Material::Grass));
         assert!(s.drops.is_empty());
         let r = plan(Material::Grass, None).unwrap().ticks as u16;

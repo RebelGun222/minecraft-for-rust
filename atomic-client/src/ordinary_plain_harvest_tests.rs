@@ -167,7 +167,7 @@ fn explicit_wood_axe_ticks_and_incorrect_pick_wear_persist() {
     }
 }
 #[test]
-fn unsupported_tool_invalid_slots_wear_ungrounded_and_practice_fail_closed() {
+fn unsupported_tool_invalid_slots_wear_and_practice_fail_closed() {
     for (_, block, _) in CASES {
         let (mut w, mut s) = placed(block);
         let sword = catalog().item_from_java("minecraft:wooden_sword").unwrap();
@@ -188,8 +188,16 @@ fn unsupported_tool_invalid_slots_wear_ungrounded_and_practice_fail_closed() {
             Mining::Failed(_)
         ));
         assert!(matches!(
-            s.mine_with_grounded(&mut w, Some(CELL), true, 8, 100, false),
+            s.mine_with_grounded(&mut w, Some(CELL), true, 0, u16::MAX, false),
             Mining::Failed(_)
+        ));
+        assert!(matches!(
+            s.mine_with_grounded(&mut w, Some(CELL), true, 9, u16::MAX, false),
+            Mining::Failed(_)
+        ));
+        assert!(matches!(
+            s.mine_with_grounded(&mut w, Some(CELL), true, 8, 1, false),
+            Mining::Progress(1, _)
         ));
         assert!(w.solid(CELL));
         assert!(s.drops.is_empty());

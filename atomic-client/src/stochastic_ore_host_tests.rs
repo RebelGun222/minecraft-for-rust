@@ -116,15 +116,17 @@ fn prepared_four_ore_controller_replays_true_counts_rng_capacity_reopen_and_wron
         ));
         assert_eq!(s.stochastic_ore_rng, Some(rng));
         assert!(s.drops.is_empty() && w.solid(TARGET));
-        // Release/airborne cancellation does not consume any random draw.
+        // Release and partial airborne work must not consume any random draw.
         assert_eq!(
             s.mine_with_grounded(&mut w, None, false, 0, 0, true),
             Mining::Idle
         );
-        assert!(matches!(
+        assert_eq!(
             s.mine_with_grounded(&mut w, Some(TARGET), true, 0, 1, false),
-            Mining::Failed(_)
-        ));
+            Mining::Progress(1, plan.airborne_ticks as u16)
+        );
+        assert!(w.solid(TARGET) && s.drops.is_empty());
+        assert_eq!(s.mine(&mut w, Some(TARGET), false, 0, 0), Mining::Idle);
         assert_eq!(s.stochastic_ore_rng, Some(rng));
         let wear = s.slots[0].unwrap().wear;
         let before = s.count(item(out));

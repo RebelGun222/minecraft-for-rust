@@ -108,13 +108,15 @@ pub struct HarvestPlan {
     pub can_harvest: bool,
     /// Donor nominal dry progress inverse, rounded up in f32.
     pub ticks: u32,
+    /// Work in fifths of a grounded tick, rounded once after scaling.
+    pub airborne_ticks: u32,
     /// Durability cost on successful break, not current accumulated wear.
     pub wear: u16,
     pub max_damage: u16,
 }
 
 /// Only plain canonical ordinary tier tools with no extra components, and
-/// bare hand. Caller must establish ordinary player on-ground, dry block
+/// bare hand. Caller must establish an ordinary player, dry block
 /// state and player, neutral attribute values, no effects/enchantments or
 /// overrides; unknown contextual states must not call this comparator.
 /// State-specific fluid, block entity handling and loot are separate
@@ -163,8 +165,11 @@ pub fn dry_plan(block_key: &str, held: Option<&str>, wear: u16) -> Result<Harves
     if !progress.is_finite() || progress <= 0. || progress >= 1. {
         return Err("unsupported zero or instant mining progress".into());
     }
-    let nominal = (1. / progress).ceil();
-    if !nominal.is_finite() || nominal >= u32::MAX as f32 {
+    // Keep the original f32 inverse, including its near-integer edges.
+    // Widen before scaling so ceil(airborne_ticks / 5) still equals ticks.
+    let duration = f64::from(1. / progress);
+    let airborne_ticks = (duration * 5.).ceil();
+    if !airborne_ticks.is_finite() || airborne_ticks > f64::from(u32::MAX) {
         return Err("mining ticks overflow".into());
     }
     Ok(HarvestPlan {
@@ -172,7 +177,8 @@ pub fn dry_plan(block_key: &str, held: Option<&str>, wear: u16) -> Result<Harves
         speed,
         correct_tool,
         can_harvest,
-        ticks: nominal as u32,
+        ticks: duration.ceil() as u32,
+        airborne_ticks: airborne_ticks as u32,
         wear: cost,
         max_damage,
     })
@@ -292,6 +298,8 @@ mod tests {
                 match dry_plan(key, held, 0) {
                     Ok(p) => {
                         assert!(p.ticks >= 2 && p.speed > 0.);
+                        assert_eq!(p.airborne_ticks.div_ceil(5), p.ticks);
+                        assert!(u16::try_from(p.airborne_ticks).is_ok());
                         supported += 1;
                     }
                     Err(e) => {

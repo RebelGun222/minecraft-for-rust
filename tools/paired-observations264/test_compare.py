@@ -40,4 +40,23 @@ class Compare(unittest.TestCase):
         self.change('java-observed',lambda x:x.update(status='unsupported',reason='TEST unavailable',outputs={}));self.assertEqual(self.report()['cases'][0]['java_comparison']['status'],'incomparable')
     def test_adapter_diagnostic_never_runtime(self):
         rows=adapt({'schema':1,'wall_z':4.3,'fresh_ordinary_geology':{'seed':42,'no_initial_inventory':True,'first_oak_log_ticks':60,'first_oak_logs_after_two_reopens':[1,1]}},'TEST only');self.assertEqual(len(rows),3);self.assertTrue(all(x['capture']=='diagnostic' for x in rows))
+    def test_jump_adapter_keeps_measured_outputs_and_rejects_partial_traces(self):
+        # Deliberately different from the expected runtime numbers.
+        probe = {'grounded_ticks':22, 'airborne_ticks':4, 'wear':2,
+                 'pickup_ticks_after_break':11, 'cobblestone':0}
+        report = {'schema':1, 'wall_z':4.3, 'jump_mining':probe, 'fresh_ordinary_geology':
+                  {'seed':42,'no_initial_inventory':True,'first_oak_log_ticks':60,
+                   'first_oak_logs_after_two_reopens':[1,1]}}
+        rows = adapt(report, 'TEST only')
+        self.assertEqual(len(rows), 5)
+        self.assertEqual([r['id'] for r in rows[-2:]], ['D20.jump-stone','D21.jump-pickup'])
+        self.assertTrue(all(r['capture']=='diagnostic' for r in rows))
+        self.assertEqual(rows[-2]['outputs'] | rows[-1]['outputs'], probe)
+        probe['wear'] = True
+        with self.assertRaises(ValueError):
+            adapt(report, 'TEST only')
+        del probe['wear']
+        with self.assertRaises(KeyError):
+            adapt(report, 'TEST only')
+
 if __name__=='__main__':unittest.main()

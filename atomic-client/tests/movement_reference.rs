@@ -40,6 +40,11 @@ fn record_legacy_jump_difference() {
         legacy_peak = legacy_peak.max(legacy.0);
     }
     assert!((java_peak - 1.252203352512).abs() < 1e-9);
-    assert!((legacy_peak - 1.3).abs() < 1e-9);
+    // Tick boundaries sample steps 36 and 42, missing the maximum at 39/40.
+    // The controller test separately measures the peak at 120 Hz.
+    assert!((legacy_peak - 1.295).abs() < 1e-9);
+    let substep_peak = 40.0 * 8.0 / 120.0 - (24.0 / 120.0_f64.powi(2)) * 40.0 * 41.0 / 2.0;
+    assert!((substep_peak - 1.3).abs() < 1e-9);
+    assert!(substep_peak > legacy_peak);
     assert!(legacy_peak > java_peak);
 }

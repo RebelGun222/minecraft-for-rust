@@ -165,7 +165,14 @@ impl Player {
     /// The unmodified ordinary player baseline from the exact 26.4 registry.
     /// Keep the isolated stairs exercise's historical half-step independent.
     pub(crate) fn tick_ordinary(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
-        self.tick_inner(world, dir, jump, dt, crate::player_profile264::STEP_HEIGHT)
+        // The survival frame clock allows 100 ms. Keep each physics slice
+        // bounded by 50 ms and consume a jump press only once per frame.
+        let dt = dt.clamp(0., 0.1);
+        let step = crate::player_profile264::STEP_HEIGHT;
+        self.tick_inner(world, dir, jump, dt.min(0.05), step);
+        if dt > 0.05 {
+            self.tick_inner(world, dir, false, dt - 0.05, step);
+        }
     }
 
     fn tick_inner(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32, step_height: f64) {

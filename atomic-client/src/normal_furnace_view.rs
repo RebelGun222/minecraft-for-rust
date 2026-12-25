@@ -883,9 +883,8 @@ mod replay {
         smoker_editor.click(&mut s, Slot::Hot(planks), Mouse::Left)?;
         smoker_editor.click(&mut s, Slot::Fuel, Mouse::Left)?;
         smoker_editor.close(&mut s)?;
-        // A dry-ground context is required for the verified break route.
-        // Unsupported airborne mining leaves even a filled station intact;
-        // the actual filled break is tested separately.
+        // A short airborne tap and release must preserve the loaded station,
+        // including its fuel, contents and the held tool's durability.
         let pick = hot(&s, Item::StonePickaxe)?;
         let before_blast = s
             .thermal
@@ -893,9 +892,11 @@ mod replay {
             .ok_or("prepared blast state missing")?
             .clone();
         check!(matches!(
-            s.mine_with_grounded(&mut w, Some(a), true, pick, u16::MAX, false),
-            crate::survival::Mining::Failed(_)
+            s.mine_with_grounded(&mut w, Some(a), true, pick, 1, false),
+            crate::survival::Mining::Progress(1, _)
         ));
+        check_eq!(s.mine(&mut w, Some(a), false, pick, 0), crate::survival::Mining::Idle);
+        check!(w.solid(a));
         check_eq!(
             *s.thermal.get(&a).ok_or("prepared blast state missing")?,
             before_blast

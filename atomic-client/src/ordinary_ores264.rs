@@ -367,10 +367,11 @@ mod tests {
                 .unwrap();
             let p = plan(key, s.slots[slot]).unwrap();
             assert!(p.can_harvest);
-            assert!(matches!(
+            assert_eq!(
                 s.mine_with_grounded(&mut w, Some(target), true, slot, 1, false),
-                Mining::Failed(_)
-            ));
+                Mining::Progress(1, p.airborne_ticks as u16)
+            );
+            assert!(w.solid(target) && s.drops.is_empty());
             assert_eq!(s.slots[slot].unwrap().wear, 0);
             // Already-broken tools must not consume the ore or make a drop.
             s.slots[slot].as_mut().unwrap().wear = p.max_damage;
