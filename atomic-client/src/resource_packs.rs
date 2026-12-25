@@ -22,6 +22,16 @@ const MAX_METADATA: u64 = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Key {
+    FurnaceTop,
+    FurnaceSide,
+    FurnaceFront,
+    BlastFurnaceTop,
+    BlastFurnaceSide,
+    BlastFurnaceFront,
+    SmokerTop,
+    SmokerSide,
+    SmokerFront,
+
     GrassTop,
     GrassSide,
     Dirt,
@@ -83,6 +93,15 @@ impl Key {
 
     pub const fn relative_path(self) -> &'static str {
         match self {
+            Self::FurnaceTop => "block/furnace_top.png",
+            Self::FurnaceSide => "block/furnace_side.png",
+            Self::FurnaceFront => "block/furnace_front.png",
+            Self::BlastFurnaceTop => "block/blast_furnace_top.png",
+            Self::BlastFurnaceSide => "block/blast_furnace_side.png",
+            Self::BlastFurnaceFront => "block/blast_furnace_front.png",
+            Self::SmokerTop => "block/smoker_top.png",
+            Self::SmokerSide => "block/smoker_side.png",
+            Self::SmokerFront => "block/smoker_front.png",
             Self::GrassTop => "block/grass_block_top.png",
             Self::GrassSide => "block/grass_block_side.png",
             Self::Dirt => "block/dirt.png",
@@ -543,4 +562,11 @@ fn read_exact_owned_path(root: &Path, key: &str) -> Option<RgbaImage> {
     }
     let bytes = read_bounded(ordinary_file(&path, MAX_PNG_BYTES).ok()?, MAX_PNG_BYTES).ok()?;
     decode_png(&bytes)
+}
+
+/// Optional local originals override only one of the known authored equipment
+/// filenames. No discovery, archive extraction, or guessed key is permitted.
+pub(crate) fn read_owned_atelier_sprite(root:&Path,path:&str)->Option<RgbaImage> {
+    if !crate::atelier264::ICONS.lines().any(|k|k==path) {return None;}
+    read_exact_owned_path(root,path)
 }

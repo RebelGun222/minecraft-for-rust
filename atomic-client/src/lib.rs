@@ -99,6 +99,7 @@ mod motion;
 mod player_profile264;
 mod normal_crafting;
 mod normal_inventory_view;
+mod atelier264;
 pub mod render_assets;
 pub mod resource_packs;
 pub mod rules;

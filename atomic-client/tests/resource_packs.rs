@@ -202,12 +202,12 @@ fn existing_own_exact_pixels_win_and_placeholder_alias_cannot_hide_ore() {
     };
     let exact = block_pixels(&input, None, Key::Stone);
     assert_eq!(exact.source, Source::Own);
-    assert_eq!(
-        exact.rgba,
-        image::load_from_memory(Tile::Stone.png())
-            .unwrap()
-            .into_rgba8()
-    );
+    // Stock Atomic art remains authoritative over an optional pack alias. Both
+    // legacy and new authored material are pinned; user-provided exact pixels still win.
+    assert_eq!(exact.rgba.dimensions(), (32,32));
+    assert_eq!(format!("{:x}", Sha256::digest(exact.rgba.as_raw())), "485e941096c894752e667f353f07d244760b2df62f88fc0b4282f0976b753e5c");
+    let old_source=image::load_from_memory(Tile::Stone.png()).unwrap().into_rgba8();
+    assert_eq!(old_source.dimensions(),(16,16));
     let local = block_pixels(&input, None, Key::CoalOre);
     assert_eq!(local.source, Source::LocalPack);
     assert_eq!(local.rgba, pixels(32, 32, 231));
@@ -389,11 +389,11 @@ fn supplemental_mineral_pngs_keep_base_coverage_and_exact_32px_priority() {
     assert_eq!(face_tint(Material::CoalBlock, local.source), [1.0; 3]);
     assert_eq!(
         block_pixels(&art, None, Key::IronBlock).source,
-        Source::Placeholder
+        Source::Own
     );
     assert_eq!(
         block_pixels(&art, None, Key::RawIronBlock).source,
-        Source::Placeholder
+        Source::Own
     );
     let path = t.path().join("textures/block/coal_block.png");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

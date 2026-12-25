@@ -76,6 +76,7 @@ pub(crate) struct Motion {
     pub(crate) bobbing: bool,
     report: bool,
     saw_step: bool,
+    visual_meter: Option<crate::atelier264::FrameMeter>,
 }
 
 #[derive(Clone, Copy)]
@@ -101,6 +102,7 @@ impl Motion {
             bobbing: true,
             report: std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1"),
             saw_step: false,
+            visual_meter: crate::atelier264::FrameMeter::opt_in(),
         }
     }
 
@@ -114,6 +116,7 @@ impl Motion {
     }
 
     pub(crate) fn advance(&mut self, input: Input) -> Pose {
+        if let Some(m)=&mut self.visual_meter {m.sample();}
         let Input {
             feet,
             yaw,

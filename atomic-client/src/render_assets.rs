@@ -9,7 +9,7 @@ use image::RgbaImage;
 use macroquad::prelude::*;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
-const SURFACES: [Key; 16] = [
+const SURFACES: [Key; 25] = [
     Key::GrassTop,
     Key::GrassSide,
     Key::Dirt,
@@ -26,6 +26,7 @@ const SURFACES: [Key; 16] = [
     Key::CoalBlock,
     Key::IronBlock,
     Key::RawIronBlock,
+    Key::FurnaceTop, Key::FurnaceSide, Key::FurnaceFront, Key::BlastFurnaceTop, Key::BlastFurnaceSide, Key::BlastFurnaceFront, Key::SmokerTop, Key::SmokerSide, Key::SmokerFront,
 ];
 const ICONS: [Key; 5] = [
     Key::Stick,
@@ -71,9 +72,12 @@ pub fn face_key(material: Material, normal: Cell, axis: Axis) -> Key {
             }
         }
         Material::Planks | Material::OakFenceGate => OakPlanks,
-        Material::Cobblestone | Material::Furnace | Material::BlastFurnace | Material::Smoker => {
-            Cobblestone
-        }
+        Material::Cobblestone => Cobblestone,
+        // Existing save has no facing for these stations. One -Z front for every
+        // new and old station; no claim that placement rotation is implemented.
+        Material::Furnace => if normal[1] != 0 {FurnaceTop} else if normal[2] == -1 {FurnaceFront} else {FurnaceSide},
+        Material::BlastFurnace => if normal[1] != 0 {BlastFurnaceTop} else if normal[2] == -1 {BlastFurnaceFront} else {BlastFurnaceSide},
+        Material::Smoker => if normal[1] != 0 {SmokerTop} else if normal[2] == -1 {SmokerFront} else {SmokerSide},
         Material::CraftingTable => match normal[1] {
             1 => WorkbenchTop,
             -1 => OakPlanks,
@@ -148,6 +152,7 @@ pub fn block_pixels(art: &ArtInput, legacy: Option<&RgbaImage>, key: Key) -> Pix
     if let Some(rgba) = crate::ore_visual264::texture_pixels(key.relative_path()) {
         return Pixels { rgba, source: Source::LicensedDonor };
     }
+    if let Some(rgba)=crate::atelier264::pixels(key.relative_path()) {return Pixels {rgba,source:Source::Own};}
     let (tile, source) =
         built_in.map_or((fallback(key), Source::Placeholder), |t| (t, Source::Own));
     Pixels {
@@ -252,6 +257,14 @@ fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
     crate::ore_visual264::texture_pixels(key).map(|rgba|Pixels {
         rgba, source: Source::LicensedDonor,
     })
+}
+
+/// The same last-mile resolver drives normal gameplay and its stock-art audit.
+/// Missing is explicit: callers never relabel fallback stone as the requested art.
+fn shared_resolved(art:&ArtInput, key:&str)->Option<Pixels> {
+    shared_block_pixels(art,key)
+        .or_else(||crate::atelier264::pixels(key).map(|rgba|Pixels{rgba,source:Source::Own}))
+        .or_else(||expansion_placeholder(key).map(|rgba|Pixels{rgba,source:Source::Placeholder}))
 }
 
 /// Procedural Atomic placeholder (not an imported or reconstructed Java image).
@@ -388,13 +401,14 @@ pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
 pub(crate) struct GpuArt {
     blocks: Vec<(Texture2D, Source)>,
     icons: HashMap<Key, (Texture2D, Source)>,
+    equipment: HashMap<&'static str, Texture2D>,
     shared: HashMap<&'static str, usize>,
 }
 impl GpuArt {
     pub fn new(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
         let upload = |key: Key, pixels: Pixels| {
             let (w, h) = pixels.rgba.dimensions();
-            if pixels.source != Source::Own || previously_embedded(key).is_none() {
+            if pixels.source != Source::Own || previously_embedded(key).is_none() || std::env::var_os("ATOMIC_VISUAL_FRAME_SAMPLE").is_some() {
                 eprintln!(
                     "Atomic game texture: {} / {w}x{h} / {:?}",
                     key.relative_path(),
@@ -417,6 +431,11 @@ impl GpuArt {
         Self {
             blocks,
             icons,
+            equipment: crate::atelier264::ICONS.lines().filter_map(|path|{
+                let id=path.strip_prefix("item/")?.strip_suffix(".png")?;
+                let rgba=art.root.as_deref().and_then(|r|crate::resource_packs::read_owned_atelier_sprite(r,path)).or_else(||crate::atelier264::pixels(path))?;
+                Some((id,app::upload(&rgba)))
+            }).collect(),
             shared: HashMap::new(),
         }
     }
@@ -450,17 +469,11 @@ impl GpuArt {
             if !include(key) {
                 continue;
             }
-            let index = if let Some(pixels) = shared_block_pixels(art, key) {
+            let index = if let Some(pixels) = shared_resolved(art, key) {
                 let (w, h) = pixels.rgba.dimensions();
                 eprintln!("Atomic game texture: {key} / {w}x{h} / {:?}", pixels.source);
                 let index = gpu.blocks.len();
                 gpu.blocks.push((app::upload(&pixels.rgba), pixels.source));
-                index
-            } else if let Some(placeholder) = expansion_placeholder(key) {
-                let index = gpu.blocks.len();
-                eprintln!("Atomic game texture: {key} / 16x16 / Placeholder");
-                gpu.blocks
-                    .push((app::upload(&placeholder), Source::Placeholder));
                 index
             } else {
                 let (w, h) = fallback.dimensions();
@@ -505,8 +518,11 @@ impl GpuArt {
     pub fn item(&self, item: Item) -> Option<&Texture2D> {
         // Existing admitted ore-block item representations only; no extra
         // ore block gains placement/loot just because a visual exists.
-        match item_visual(catalog().item(item).java_key.as_str())? {
-            ItemVisual::Sprite(key)=>self.icons.get(&key).map(|(tex,_)|tex),
+        let java_key=catalog().item(item).java_key.as_str();
+        let authored=java_key.strip_prefix("minecraft:").and_then(|id|self.equipment.get(id));
+        let Some(visual)=item_visual(java_key) else{return authored;};
+        match visual {
+            ItemVisual::Sprite(key)=>self.icons.get(&key).map(|(tex,_)|tex).or(authored),
             ItemVisual::LegacyOre(material)=>Some(self.face(material,[0,1,0],Axis::Y).1),
             ItemVisual::SharedOre(cube)=>self.shared_face(cube.texture(crate::shared_cubes::Face::PositiveY)).map(|(_,tex,_)|tex),
         }
@@ -675,7 +691,7 @@ mod shared_tests {
             check(&empty,Source::LicensedDonor,0);
         }
         assert_eq!(block_pixels(&empty,None,Key::Stone).source,Source::Own);
-        assert_eq!(block_pixels(&empty,None,Key::CoalBlock).source,Source::Placeholder);
+        assert_eq!(block_pixels(&empty,None,Key::CoalBlock).source,Source::Own);
         assert_ne!(face_tint(Material::CoalOre,Source::Placeholder),[1.;3]);
         assert!(shared_block_pixels(&empty,"block/../coal_ore.png").is_none());
         assert!(shared_block_pixels(&empty,"block/ancient_debris.png").is_none());
@@ -840,5 +856,68 @@ mod shared_tests {
         assert!(shared_block_pixels(&art, unknown).is_none());
         assert!(shared_block_pixels(&art, "block/../white_concrete.png").is_none());
         assert!(shared_block_pixels(&art, "block/black_terracotta.png").is_none());
+    }
+}
+
+#[cfg(test)]
+mod coverage_atelier {
+    use super::*;
+    use std::{collections::{BTreeMap,BTreeSet},fmt::Write};
+    use sha2::{Digest,Sha256};
+    #[test]
+    fn stock_visual_routes_audit_all_active_cubes_and_all_reference_items() {
+        let art=ArtInput::default();
+        let mut blocks=String::from("scope\tname\tface\tsurface\tsource\tpixels_sha256\n");
+        let mut items=String::from("registry_id\tdefault_game_representation\n");
+        let mut originals=BTreeSet::new();let mut shared_ordinary=0;
+        for e in crate::shared_cubes::CubeRegistry::embedded().entries() {
+            let path=e.texture(crate::shared_cubes::Face::PositiveY);
+            let pix=shared_resolved(&art,path).expect("every admitted creative cube must resolve");
+            assert!(pix.source==Source::Own || pix.source==Source::LicensedDonor, "{path}");
+            let digest=format!("{:x}",Sha256::digest(pix.rgba.as_raw()));
+            assert!(originals.insert(digest.clone()), "unintentional identical Creative texture {path}");
+            let ordinary=crate::ordinary_shared264::cube(e.java_key()).is_some();
+            shared_ordinary+=usize::from(ordinary);
+            writeln!(blocks,"{}\t{}\tall_6\t{path}\t{:?}\t{digest}",if ordinary{"creative+survival"}else{"creative"},e.java_key(),pix.source).unwrap();
+        }
+        assert_eq!((originals.len(),shared_ordinary),(99,66));
+        let axes=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+        let mut stations=BTreeSet::new();
+        for m in Material::CATALOG {for n in axes {
+            let k=face_key(m,n,Axis::Y);let px=block_pixels(&art,None,k);
+            assert_ne!(px.source,Source::Placeholder,"{m:?} {n:?}");
+            let d=format!("{:x}",Sha256::digest(px.rgba.as_raw()));
+            if n==[0,0,-1] && matches!(m,Material::Furnace|Material::Smoker|Material::BlastFurnace|Material::Cobblestone) {assert!(stations.insert(d.clone()));}
+            writeln!(blocks,"legacy\t{}\t{n:?}\t{}\t{:?}\t{d}",m.catalog_id(),k.relative_path(),px.source).unwrap();
+        }}
+        for k in crate::ore_visual264::texture_keys() {
+            let px=shared_resolved(&art,k).expect("all independently admitted ore art");
+            assert_eq!(px.source,Source::LicensedDonor);
+            writeln!(blocks,"ore-surface\t{k}\tall_6\t{k}\t{:?}\t{:x}",px.source,Sha256::digest(px.rgba.as_raw())).unwrap();
+        }
+        let mut classifications:BTreeMap<&str,usize>=BTreeMap::new();
+        for id in crate::registry264::registry().item_keys(){
+            let name=id.trim_start_matches("minecraft:");
+            let kind=if id=="minecraft:air" {"not-an-item-stack"}
+            else if crate::ordinary_shared264::cube(id).is_some() {"ordinary-cube-surface"}
+            else if let Some(ItemVisual::Sprite(k))=item_visual(id) {
+                if icon_pixels(&art,k).is_some() {"licensed-donor-sprite"} else {"original-equipment-sprite"}
+            } else if item_visual(id).is_some() {"ore-cube-surface"}
+            else if crate::atelier264::ICONS.lines().any(|k|k==format!("item/{name}.png")) {"original-equipment-sprite"}
+            else if id=="minecraft:cobblestone_slab" {"legacy-slab"}
+            else if catalog().item_from_java(id).is_some_and(|i|catalog().item(i).place.is_some()) {"legacy-3d-block"}
+            else {"no-dedicated-stock-icon"};
+            *classifications.entry(kind).or_default()+=1;
+            writeln!(items,"{id}\t{kind}").unwrap();
+        }
+        assert_eq!(classifications.values().sum::<usize>(),1686);
+        assert_eq!(classifications.get("original-equipment-sprite"),Some(&56));
+        assert_eq!(stations.len(),4);
+        eprintln!("Default-art coverage (catalog IDs, NOT all obtainable items): {classifications:?}");
+        if let Some(out)=std::env::var_os("ATOMIC_ART_AUDIT_DIR"){
+            let dir=std::path::Path::new(&out);
+            std::fs::write(dir.join("block-surfaces.tsv"),blocks).unwrap();
+            std::fs::write(dir.join("item-coverage.tsv"),items).unwrap();
+        }
     }
 }
