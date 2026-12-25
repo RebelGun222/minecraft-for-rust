@@ -228,11 +228,47 @@
       "executable_count": 1,
       "java_equal_count": 0,
       "scope": "Developer-only, no game integration. Typed level.dat DataVersion 5136 + header-only regions; negative coordinates and damaged header refusal. Ten Linux unit + one subprocess integration test; no original world, no chunk payloads, writer, or Java round trip."
+    },
+    {
+      "feature": "ordinary_fast_stations_264",
+      "unit": "two physically distinct thermal stations in ordinary Survival, synthetic prepared stock",
+      "available_count": 2,
+      "admitted_count": 2,
+      "executable_count": 2,
+      "java_equal_count": 0,
+      "scope": "Same 26.4 furnace core and save v11; 25 blast recipes/62 keys, 9 smoke recipes/9 keys have no ambiguous ingredient. Real ordinary crafting, placement, ray/slot, 99+1 ticks, one result/XP and reopens for one input each. No fresh-world acquisition or Java/client-side art parity. Occupied break rejects, does not yet scatter contained items; actual fractional XP need not equal the deterministic fixture roll."
+    },
+    {
+      "feature": "creative_compact_first_open",
+      "unit": "first construction of complete Creative palette in an isolated test process",
+      "available_count": 1,
+      "admitted_count": 1,
+      "executable_count": 1,
+      "java_equal_count": 0,
+      "scope": "99 rows constructed without parsing 623080-byte loot-audit JSON; the explicit full diagnostics query still loads it. Precomputed block-mode projection is 1312 bytes. No performance number inferred."
+    },
+    {
+      "feature": "ordinary_cursor_crafting_remainder",
+      "unit": "LMB/RMB output-click transactions with stacked honey bottles",
+      "available_count": 2,
+      "admitted_count": 2,
+      "executable_count": 2,
+      "java_equal_count": 0,
+      "scope": "3 sugar taken on cursor, one of two honey bottles remains in grid, one empty bottle returned to inventory when space permits. Fully occupied bag refuses with no mutations, without spawn/drop. Includes ordinary Survival save/reopen, not honey obtainable from a fresh world."
+    },
+    {
+      "feature": "crafting_264_independent_grid_comparison",
+      "unit": "distinct source-derived ordinary-grid witnesses under the normalized-border criterion",
+      "available_count": 14760,
+      "admitted_count": 14760,
+      "executable_count": 14760,
+      "java_equal_count": 0,
+      "scope": "Independent shape bounding box and shapeless bit-mask assignment predictions agreed with the 26.4 Atomic matcher in 14,726 witnesses, including 10,901 exact output/slot transactions and 3,825 no-supported matches. 34 discrepancies in seven outer-padded patterns remain unverified against the game. Not verification of all possible ingredient combinations or Java equality."
     }
   ],
   "verification": {
     "linux": {
-      "client": 273,
+      "client": 279,
       "launcher": 31,
       "python": 131,
       "ignored_launcher_child": 1,
@@ -244,7 +280,9 @@
       "save_probe_unit": 10,
       "save_probe_cli": 1,
       "cube_admission_offline_ci": 3,
-      "cube_admission_full_local": 7
+      "cube_admission_full_local": 7,
+      "post_publication_checker": "dry metadata only; actual candidate fetch, Windows and public release not tested",
+      "station_admission": "73/163, 25/62, 9/9 recipes/unique inputs; 0 ambiguous across each station"
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",
@@ -264,7 +302,8 @@
       "preview5_windows_exe_bytes": 6068224,
       "preview5_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51812331190/artifacts/17860420250",
       "furnace_preview_result": "Native ordinary furnace, partial progress/two Click Play runs, one charcoal+XP, old mining, storage, menu passed. Overall FAILED: old post-800ms test still required exactly 3 wood blocks in a changed fresh starter with 4. No EXE. Same control path and old data tested headlessly against both exact historical source trees; old GUI error does not prove a successful 800ms run.",
-      "iron_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51815697066"
+      "iron_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51815697066",
+      "masonry_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51817089398"
     },
     "java": "not_run"
   }

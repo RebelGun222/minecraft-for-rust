@@ -117,6 +117,7 @@ pub(crate) struct Survival {
     pub(crate) thermal: BTreeMap<Cell, Thermal>,
     thermal_format: bool,
     iron_format: bool,
+    stations_format: bool,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -139,6 +140,7 @@ impl Survival {
             thermal: BTreeMap::new(),
             thermal_format: false,
             iron_format: false,
+            stations_format: false,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -634,7 +636,11 @@ impl Survival {
         if kind.is_mineral_cube() && !self.practice {
             return false;
         }
-        if kind == Material::Furnace
+        let station = crate::ordinary_stations264::station(kind);
+        if kind.fast_station() && self.practice {
+            return false;
+        }
+        if station.is_some()
             && (self.furnaces.len() + self.thermal.len() >= MAX_FURNACES
                 || self.furnaces.contains_key(&cell)
                 || self.thermal.contains_key(&cell))
@@ -643,20 +649,22 @@ impl Survival {
         }
         let placed = if kind.is_mineral_cube() {
             world.place_mineral_against(cell, against, kind)
+        } else if kind.fast_station() {
+            world.place_station_against(cell, against, kind)
         } else {
             world.place_against(cell, against, kind)
         };
         if !placed {
             return false;
         }
-        if kind == Material::Furnace {
+        if let Some(station) = station {
             if self.practice {
                 self.furnaces.insert(cell, Furnace::default());
                 self.processing_format = true;
             } else {
-                self.thermal
-                    .insert(cell, Thermal::new(ThermalStation::Furnace));
+                self.thermal.insert(cell, Thermal::new(station));
                 self.thermal_format = true;
+                self.stations_format |= kind.fast_station();
             }
         }
         s.count -= 1;
@@ -695,7 +703,16 @@ impl Survival {
             self.progress = None;
             return Mining::Idle;
         };
-        if block == Material::Furnace
+        if block.fast_station()
+            && (self.practice
+                || self.thermal.get(&cell).is_none_or(|f| {
+                    Some(f.station()) != crate::ordinary_stations264::station(block)
+                }))
+        {
+            self.progress = None;
+            return Mining::Failed("Invalid fast-station companion".into());
+        }
+        if crate::ordinary_stations264::station(block).is_some()
             && (self.furnace(cell).is_some_and(|f| f.has_items())
                 || self.thermal.get(&cell).is_some_and(|f| f.has_items()))
         {
@@ -715,7 +732,9 @@ impl Survival {
             .expect("registered world material");
         let stack = self.slots.get(slot).copied().flatten();
         let verified = if !self.practice
-            && (block == Material::IronOre || ordinary_iron264::named_pick(item))
+            && (block == Material::IronOre
+                || block.fast_station()
+                || ordinary_iron264::named_pick(item))
         {
             if !grounded {
                 self.progress = None;
@@ -783,6 +802,11 @@ impl Survival {
         }
         let drop = if !can_harvest {
             None
+        } else if !self.practice && block.fast_station() {
+            match crate::ordinary_stations264::plain_empty_drop(block) {
+                Ok(drop) => Some(drop),
+                Err(message) => return Mining::Failed(message),
+            }
         } else if !self.practice && block == Material::IronOre {
             match ordinary_iron264::raw_iron_drop() {
                 Ok(drop) => Some(drop),
@@ -854,7 +878,7 @@ impl Survival {
         if !world.set(cell, false) {
             return Mining::Idle;
         }
-        if block == Material::Furnace {
+        if crate::ordinary_stations264::station(block).is_some() {
             self.furnaces.remove(&cell);
             self.thermal.remove(&cell);
         }
@@ -965,7 +989,9 @@ impl Survival {
                     .any(|s| s.item == Item::Furnace)
                 || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if self.iron_format && !self.practice {
+            version: if self.stations_format && !self.practice {
+                11
+            } else if self.iron_format && !self.practice {
                 10
             } else if thermal {
                 9
@@ -1017,7 +1043,11 @@ impl Survival {
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
             let upgrading_slabs = previous_format < 7 && next.version == 7;
-            if previous_format == 10 {
+            if previous_format == 11 {
+                next.version = 11;
+            } else if next.version == 11 {
+                preserve_save_copy(path, &bytes, "pre-stations-v11")?;
+            } else if previous_format == 10 {
                 next.version = 10;
             } else if next.version == 10 {
                 preserve_save_copy(path, &bytes, "pre-iron-v10")?;
@@ -1053,13 +1083,16 @@ impl Survival {
             // The checked outer v4 migration owns the gate rollback copy.
             // Do not save an already v4 inventory under a rollback filename
             // when the first placed gate later upgrades only the inner world.
-            if previous_format == 10 && next.version == 10 && version < 3 && next.world.version == 3
+            if matches!(previous_format, 10 | 11)
+                && next.version == previous_format
+                && version < 3
+                && next.world.version == 3
             {
                 // A v10 starter can later gain its first horizontal log.
                 // Keep the older exact inner-format rollback contract too;
                 // the outer pre-iron copy is only for a real outer upgrade.
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
-            } else if matches!(next.version, 8 | 9 | 10)
+            } else if matches!(next.version, 8 | 9 | 10 | 11)
                 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
@@ -1111,16 +1144,17 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8 | 9 | 10)
+            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = matches!(d.version, 8 | 9 | 10) && !practice;
-        let slab_format = matches!(d.version, 7 | 8 | 9 | 10) && !practice;
-        let thermal_format = matches!(d.version, 9 | 10) && !practice;
-        let iron_format = d.version == 10 && !practice;
+        let registry_format = matches!(d.version, 8 | 9 | 10 | 11) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11) && !practice;
+        let thermal_format = matches!(d.version, 9 | 10 | 11) && !practice;
+        let iron_format = matches!(d.version, 10 | 11) && !practice;
+        let stations_format = d.version == 11 && !practice;
         if !valid_version
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
@@ -1172,6 +1206,8 @@ impl Survival {
         }
         let mut world = if practice {
             World::from_mine_document(d.world)?
+        } else if stations_format {
+            World::from_station_document(d.world)?
         } else {
             World::from_document(d.world)?
         };
@@ -1198,8 +1234,11 @@ impl Survival {
         }
         let mut thermal = BTreeMap::new();
         for (cell, state) in d.thermal {
-            if world.material(cell) != Some(Material::Furnace)
-                || state.station() != ThermalStation::Furnace
+            if world
+                .material(cell)
+                .and_then(crate::ordinary_stations264::station)
+                != Some(state.station())
+                || (!stations_format && state.station() != ThermalStation::Furnace)
                 || state.valid().is_err()
                 || thermal.insert(cell, state).is_some()
             {
@@ -1207,7 +1246,10 @@ impl Survival {
             }
         }
         if world.cells().any(|cell| {
-            world.material(cell) == Some(Material::Furnace)
+            world
+                .material(cell)
+                .and_then(crate::ordinary_stations264::station)
+                .is_some()
                 && !furnaces.contains_key(&cell)
                 && !thermal.contains_key(&cell)
         }) {
@@ -1226,6 +1268,7 @@ impl Survival {
                 thermal,
                 thermal_format,
                 iron_format,
+                stations_format,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,

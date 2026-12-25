@@ -20,7 +20,9 @@ use std::{path::PathBuf, sync::Arc};
 
 #[path = "normal_furnace_view.rs"]
 mod normal_furnace_view;
-pub(crate) use normal_furnace_view::{ordinary_furnace_replay, ordinary_iron_replay};
+pub(crate) use normal_furnace_view::{
+    ordinary_fast_stations_replay, ordinary_furnace_replay, ordinary_iron_replay,
+};
 
 pub fn config() -> Conf {
     Conf {
@@ -1135,6 +1137,11 @@ pub async fn play_with_art(
             switched = true;
             message.clear();
             eprintln!("Atomic normal furnace: opened {cell:?}");
+            if let Some(f) = state.thermal.get(&cell) {
+                if f.station() != crate::thermal264::Station::Furnace {
+                    eprintln!("Atomic normal station: {:?} opened {cell:?}", f.station());
+                }
+            }
         } else if let Some(station) = normal_station {
             editor = Some(NormalCraft::new(&state, station));
             menu = Some((Overlay::NormalInventory, captured));

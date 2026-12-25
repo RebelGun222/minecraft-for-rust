@@ -253,9 +253,6 @@ impl Crafting {
             Slot::Ingredient(_) => return Err("Grid slot outside the current crafting area".into()),
             Slot::Output => {
                 let tx = self.product()?.ok_or("No recipe matches this grid")?;
-                if !tx.overflow.is_empty() {
-                    return Err("Unsupported recipe remainder".into());
-                }
                 let out = Self::concrete(&tx.output).ok_or("Unsupported recipe result")?;
                 let next = match self.carried {
                     None => out,
@@ -277,17 +274,31 @@ impl Crafting {
                         remaining[i / 3][i % 3] = Some(Self::concrete(s).ok_or("Unknown residue")?);
                     }
                 }
+                // Stage residues in copied inventory slots before committing.
+                // A failed fit (including a partial merge) must not spend any
+                // ingredient or duplicate any residue in the real editor.
                 let mut hot = self.hot;
                 let mut bag = self.bag;
+                for residue in &tx.overflow {
+                    let residue = Self::concrete(residue).ok_or("Unsupported recipe remainder")?;
+                    if !fit(&mut hot, &mut bag, residue) {
+                        return Err("The recipe remainder does not fit in the inventory".into());
+                    }
+                }
+                // Reserve return space for the remaining grid and cursor, but
+                // do not actually merge them until the editor is closed.
+                let (mut close_hot, mut close_bag) = (hot, bag);
                 if !remaining
                     .into_iter()
                     .flatten()
                     .flatten()
                     .chain(Some(next))
-                    .all(|s| fit(&mut hot, &mut bag, s))
+                    .all(|s| fit(&mut close_hot, &mut close_bag, s))
                 {
                     return Err("The result and ingredients do not fit in the inventory".into());
                 }
+                self.hot = hot;
+                self.bag = bag;
                 self.ingredients = remaining;
                 self.carried = Some(next);
             }

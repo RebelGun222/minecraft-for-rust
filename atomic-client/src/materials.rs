@@ -24,12 +24,15 @@ pub enum Material {
     IronBlock,
     #[serde(rename = "raw_iron_block")]
     RawIronBlock,
+    #[serde(rename = "blast_furnace")]
+    BlastFurnace,
+    Smoker,
 }
 
 impl Material {
     pub const ALL: [Self; 4] = [Self::Grass, Self::Dirt, Self::Stone, Self::Wood];
 
-    pub(crate) const CATALOG: [Self; 14] = [
+    pub(crate) const CATALOG: [Self; 16] = [
         Self::Grass,
         Self::Dirt,
         Self::Stone,
@@ -44,12 +47,17 @@ impl Material {
         Self::CoalBlock,
         Self::IronBlock,
         Self::RawIronBlock,
+        Self::BlastFurnace,
+        Self::Smoker,
     ];
 
     pub(crate) fn is_mineral_cube(self) -> bool {
         matches!(self, Self::CoalBlock | Self::IronBlock | Self::RawIronBlock)
     }
 
+    pub(crate) const fn fast_station(self) -> bool {
+        matches!(self, Self::BlastFurnace | Self::Smoker)
+    }
     pub(crate) fn catalog_id(self) -> &'static str {
         match self {
             Self::Grass => "atomic:grass",
@@ -66,6 +74,8 @@ impl Material {
             Self::CoalBlock => "atomic:coal_block",
             Self::IronBlock => "atomic:iron_block",
             Self::RawIronBlock => "atomic:raw_iron_block",
+            Self::BlastFurnace => "atomic:blast_furnace",
+            Self::Smoker => "atomic:smoker",
         }
     }
 
@@ -85,6 +95,8 @@ impl Material {
             Self::CoalBlock => "Coal block",
             Self::IronBlock => "Iron block",
             Self::RawIronBlock => "Raw iron block",
+            Self::BlastFurnace => "Blast furnace",
+            Self::Smoker => "Smoker",
         }
     }
 
@@ -96,6 +108,8 @@ impl Material {
             Self::CoalBlock => [0.42, 0.46, 0.56],
             Self::IronBlock => [0.86, 0.91, 1.0],
             Self::RawIronBlock => [0.95, 0.74, 0.54],
+            Self::BlastFurnace => [0.65, 0.75, 0.85],
+            Self::Smoker => [0.83, 0.66, 0.48],
             _ => [1.; 3],
         }
     }
@@ -123,6 +137,8 @@ impl Material {
                 | Self::CoalOre
                 | Self::IronOre
                 | Self::Furnace
+                | Self::BlastFurnace
+                | Self::Smoker
                 | Self::CoalBlock
                 | Self::IronBlock
                 | Self::RawIronBlock,

@@ -181,7 +181,35 @@ impl Catalog {
             if key=="minecraft:air" || LEGACY_KEYS.iter().any(|r|r.2==key) { continue }
             let facts=crate::registry264::registry().item(key).unwrap();
             c.extras.insert(key,ItemDef{id:Item::Named(key),java_key:key.to_owned(),pick_tier:None,
-                mining_speed_reference:None,stack_limit:facts.stack_size,durability:facts.max_damage,place:None});
+                mining_speed_reference:None,stack_limit:facts.stack_size,durability:facts.max_damage,place: crate::ordinary_stations264::material_for_item(key)});
+        }
+        // A fast-station block descriptor is derived from the exact published
+        // harvest table, not a new manually-authored mining rule or 26.3 data.
+        for kind in [Material::BlastFurnace, Material::Smoker] {
+            let key = crate::ordinary_stations264::key(kind).expect("known fast station");
+            let hand = crate::harvest264::dry_plan(key, None, 0).expect("26.4 hand block fact");
+            let wood = crate::harvest264::dry_plan(key, Some("minecraft:wooden_pickaxe"), 0)
+                .expect("26.4 wood block fact");
+            let stone = crate::harvest264::dry_plan(key, Some("minecraft:stone_pickaxe"), 0)
+                .expect("26.4 stone block fact");
+            c.blocks.push(BlockDef {
+                id: kind.catalog_id().into(),
+                java_key: key.into(),
+                stone_pick_ticks: Some(stone.ticks.try_into().expect("bounded station ticks")),
+                min_pick_tier: None,
+                loot_table: None,
+                hardness_reference: Some(hand.hardness),
+                blast_resistance_reference: None,
+                state: "default".into(),
+                axes: vec![],
+                textures: std::array::from_fn(|_| "stone".into()),
+                fallback: true,
+                recipe: None,
+                hand_ticks: hand.ticks.try_into().expect("bounded station ticks"),
+                pick_ticks: wood.ticks.try_into().expect("bounded station ticks"),
+                needs_pick: !hand.can_harvest,
+                drop: None,
+            });
         }
         c
     }
@@ -361,7 +389,8 @@ mod tests {
     fn published_catalog_recognizes_each_block_id_and_wood_axis_alias() {
         let c = Catalog::load();
         c.validate().unwrap();
-        assert_eq!(c.blocks.len(), 14);
+        assert_eq!(c.blocks.len(),16);
+        assert_eq!(c.blocks.iter().filter(|b|!matches!(b.java_key.as_str(),"minecraft:blast_furnace"|"minecraft:smoker")).count(),14);
         let gate = c.state("atomic:oak_fence_gate", "default").unwrap();
         assert_eq!(gate.java_key, "minecraft:oak_fence_gate");
         assert_eq!(
@@ -379,8 +408,23 @@ mod tests {
         assert!(c.state("atomic:wood", "axis=w").is_none());
         assert_eq!(
             c.blocks.iter().map(|b| b.axes.len().max(1)).sum::<usize>(),
-            16
+            18
         );
+        for kind in [Material::BlastFurnace,Material::Smoker] {
+            let b=c.state(kind.catalog_id(),"default").unwrap();
+            let key=crate::ordinary_stations264::key(kind).unwrap();
+            let hand=crate::harvest264::dry_plan(key,None,0).unwrap();
+            let wood=crate::harvest264::dry_plan(key,Some("minecraft:wooden_pickaxe"),0).unwrap();
+            let stone=crate::harvest264::dry_plan(key,Some("minecraft:stone_pickaxe"),0).unwrap();
+            assert_eq!(b.java_key,key);
+            assert_eq!(u32::from(b.hand_ticks),hand.ticks);
+            assert_eq!(u32::from(b.pick_ticks),wood.ticks);
+            assert_eq!(b.stone_pick_ticks.map(u32::from),Some(stone.ticks));
+            assert_eq!(b.hardness_reference,Some(hand.hardness));
+            assert_eq!(b.needs_pick,!hand.can_harvest);
+            assert_eq!(c.item(c.item_from_java(key).unwrap()).place,Some(kind));
+            assert!(b.fallback);
+        }
         let furnace = c.state("atomic:furnace", "default").unwrap();
         assert!(furnace.fallback && furnace.axes.is_empty());
         assert!(c.state("atomic:furnace", "axis=x").is_none());

@@ -496,9 +496,7 @@ impl CubeRegistry {
             if bare.can_harvest
                 || !wood.can_harvest
                 || wood.hardness != row.hardness
-                || loot264::index()
-                    .table(&format!("minecraft:blocks/{local}"))
-                    .and_then(|t| t.mode)
+                || loot264::admitted_block_mode(usize::from(row.block))
                     != Some(Mode::SelfOne)
                 || loot264::ordinary_player_drop(state, HarvestEligibility::ConfirmedEligible)
                     != (Outcome::Drop {

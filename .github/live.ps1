@@ -1742,6 +1742,8 @@ try {
         if ($env:ATOMIC_VERIFY_REGISTRY264 -eq '1') {
             . "$PSScriptRoot/atomic-registry264.ps1"
             Test-Registry264Craft $launcher
+            . "$PSScriptRoot/atomic-honey264.ps1"
+            Test-NormalHoney264 $launcher -WithFullRejection
             . "$PSScriptRoot/creative-expansion264.ps1"
             Test-CreativeExpansion264 $launcher
             . "$PSScriptRoot/creative-masonry264.ps1"
@@ -1750,6 +1752,8 @@ try {
             Test-NormalFurnace264 $launcher -Quick
             . "$PSScriptRoot/atomic-iron264.ps1"
             Test-NormalIron264 $launcher -Quick
+            . "$PSScriptRoot/atomic-stations264.ps1"
+            Test-NormalFastStations264 $launcher -Quick
         }
         Test-MineralPractice $launcher $candidateMine
         Test-StoragePractice $launcher $candidateMine

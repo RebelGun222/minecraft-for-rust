@@ -221,7 +221,8 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(&old).unwrap()["version"],
             10
         );
-        for version in [1, 8, 9, 11, 255] {
+        // v11 is now an admitted superschema; v12 remains unknown.
+        for version in [1, 8, 9, 12, 255] {
             let mut raw: serde_json::Value = serde_json::from_slice(&old).unwrap();
             raw["version"] = version.into();
             let bytes = serde_json::to_vec(&raw).unwrap();

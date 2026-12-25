@@ -70,9 +70,15 @@ impl Index {
     }
 }
 
+static FULL_AUDIT: OnceLock<Index> = OnceLock::new();
+/// Read-only observation of the optional detailed provenance report. Does not initialize it.
+#[doc(hidden)]
+pub fn full_audit_loaded() -> bool {
+    FULL_AUDIT.get().is_some()
+}
+
 pub fn index() -> &'static Index {
-    static DATA: OnceLock<Index> = OnceLock::new();
-    DATA.get_or_init(|| {
+    FULL_AUDIT.get_or_init(|| {
         let d: Index = serde_json::from_slice(include_bytes!("../assets/loot-index-26.4.json"))
             .expect("pinned loot index");
         assert_eq!(d.version, "26.4");
@@ -114,19 +120,30 @@ pub enum Outcome {
     Unsupported(String),
 }
 
+const MODES: &[u8; 1312] = include_bytes!("../assets/loot-modes-26.4.txt");
+/// Same source projection as `ordinary_player_drop`; the full report is diagnostic only.
+/// The final byte is a line ending, not a 1,312th block.
+pub(crate) fn admitted_block_mode(number: usize) -> Option<Mode> {
+    match MODES.get(number) {
+        Some(b'S') => Some(Mode::SelfOne),
+        Some(b'L') => Some(Mode::SlabState),
+        _ => None,
+    }
+}
+
 /// Resolves the exact ordinary, non-explosion player break plan of a registry
 /// state. The API does not handle custom block entities, datapack overrides,
 /// arbitrary enchantments, luck, or non-player contexts. Unknown/unadmitted
 /// rows never result in a guessed item or a silent zero drop.
 pub fn ordinary_player_drop(state_id: u16, eligibility: HarvestEligibility) -> Outcome {
-    const MODES: &[u8; 1312] = include_bytes!("../assets/loot-modes-26.4.txt");
     let Some((number, key)) = registry().state_owner(state_id) else {
         return Outcome::Unsupported("unknown 26.4 state".into());
     };
-    let mode = match MODES[number] {
-        b'S' => Mode::SelfOne,
-        b'L' => Mode::SlabState,
-        b'-' => return Outcome::Unsupported(format!("no compared table for {key}")),
+    let mode = match admitted_block_mode(number) {
+        Some(mode) => mode,
+        None if MODES.get(number) == Some(&b'-') => {
+            return Outcome::Unsupported(format!("no compared table for {key}"));
+        }
         _ => {
             // Decode full audit information only for an explicitly unsupported table.
             let table = key

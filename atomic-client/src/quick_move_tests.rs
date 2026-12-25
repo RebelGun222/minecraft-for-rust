@@ -97,3 +97,91 @@ fn shift_grid_preserves_tool_wear_and_hidden_cells_cannot_be_addressed() {
         assert!(c.quick_move(Slot::Ingredient(i)).is_err());
     }
 }
+
+fn by_key(key: &str) -> Item {
+    catalog().item_from_java(key).expect("known 26.4 item")
+}
+fn state_qty(s: &Survival, item: Item) -> u16 {
+    s.slots
+        .iter()
+        .chain(&s.storage)
+        .flatten()
+        .filter(|v| v.item == item)
+        .map(|v| u16::from(v.count))
+        .sum()
+}
+#[test]
+fn ordinary_mouse_honey_remainder_fits_and_survives_reopen() {
+    let honey = by_key("minecraft:honey_bottle");
+    let sugar = by_key("minecraft:sugar");
+    let glass = by_key("minecraft:glass_bottle");
+    for mouse in [Mouse::Left, Mouse::Right] {
+        let mut state = Survival::new();
+        state.slots[2] = stack(honey, 2);
+        let mut c = Crafting::new(&state, Station::Hands);
+        c.click(Slot::Hot(2), Mouse::Left).unwrap();
+        c.click(Slot::Ingredient(4), Mouse::Left).unwrap();
+        assert_eq!(c.preview(), stack(sugar, 3));
+        c.click(Slot::Output, mouse).unwrap();
+        assert_eq!(c.ingredients[1][1], stack(honey, 1));
+        assert_eq!(c.cursor(), stack(sugar, 3));
+        assert_eq!(qty(&c, glass), 1);
+        assert_eq!(
+            state_qty(&state, honey),
+            2,
+            "open editor must not mutate actual inventory"
+        );
+        c.close(&mut state).unwrap();
+        assert_eq!(
+            (
+                state_qty(&state, honey),
+                state_qty(&state, sugar),
+                state_qty(&state, glass)
+            ),
+            (1, 3, 1)
+        );
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("ordinary-honey.json");
+        state.save(&Survival::starter_world(), &path).unwrap();
+        let (_, state) = Survival::open(&path).unwrap();
+        assert_eq!(
+            (
+                state_qty(&state, honey),
+                state_qty(&state, sugar),
+                state_qty(&state, glass)
+            ),
+            (1, 3, 1)
+        );
+    }
+}
+#[test]
+fn ordinary_mouse_full_inventory_honey_rolls_back_everything() {
+    let honey = by_key("minecraft:honey_bottle");
+    let sugar = by_key("minecraft:sugar");
+    let glass = by_key("minecraft:glass_bottle");
+    for mouse in [Mouse::Left, Mouse::Right] {
+        let mut state = Survival::new();
+        state.slots.fill(stack(Item::Stick, 64));
+        state.storage.fill(stack(Item::Stick, 64));
+        state.slots[2] = stack(honey, 2);
+        let before_state = (state.slots, state.storage);
+        let mut c = Crafting::new(&state, Station::Hands);
+        c.click(Slot::Hot(2), Mouse::Left).unwrap();
+        c.click(Slot::Ingredient(4), Mouse::Left).unwrap();
+        let before = (c.hot, c.bag, c.ingredients, c.cursor());
+        assert_eq!(c.preview(), stack(sugar, 3));
+        assert!(c.click(Slot::Output, mouse).is_err());
+        assert_eq!((c.hot, c.bag, c.ingredients, c.cursor()), before);
+        assert_eq!((state.slots, state.storage), before_state);
+        c.close(&mut state).unwrap();
+        assert_eq!((state.slots, state.storage), before_state);
+        assert_eq!(
+            (
+                state_qty(&state, honey),
+                state_qty(&state, sugar),
+                state_qty(&state, glass)
+            ),
+            (2, 0, 0)
+        );
+    }
+}

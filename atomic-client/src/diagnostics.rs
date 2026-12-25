@@ -174,12 +174,14 @@ pub fn verify() -> Result<Value, Failure> {
     // furnace slot transactions, active ticks, a second load and an exact rollback copy.
     crate::survival_app::ordinary_furnace_replay(sandbox.path())?;
     crate::survival_app::ordinary_iron_replay(sandbox.path())?;
+    crate::survival_app::ordinary_fast_stations_replay(sandbox.path())?;
     let loot_26_4 = crate::loot264::index().counts();
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
         "ordinary_furnace_26_4": "passed",
         "ordinary_iron_26_4": "passed",
+        "ordinary_fast_stations_26_4": "prepared-stock synthetic replay passed; not fresh-world path",
         "loot_26_4": loot_26_4,
         "physical_shapes_26_4":physical.counts(),
         "bottom_slab_ray_distance":half_hit.distance,

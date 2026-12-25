@@ -65,6 +65,7 @@ pub mod thermal264;
 pub mod loot264;
 pub mod harvest264;
 mod ordinary_loot264;
+mod ordinary_stations264;
 pub mod offsets264;
 pub mod shapes264;
 pub mod recipe_index264;
@@ -116,6 +117,7 @@ const MAX_SHARED_CUBES: usize = 8192;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorldFormat {
     Ordinary,
+    OrdinaryStations,
     Creative,
     Mine,
 }
@@ -169,6 +171,9 @@ impl World {
         Self::decode_document(doc, WorldFormat::Ordinary)
     }
 
+    fn from_station_document(doc: WorldDoc) -> Result<Self, Failure> {
+        Self::decode_document(doc, WorldFormat::OrdinaryStations)
+    }
     fn from_creative_document(doc: WorldDoc) -> Result<Self, Failure> {
         Self::decode_document(doc, WorldFormat::Creative)
     }
@@ -203,6 +208,7 @@ impl World {
         for (cell, kind) in doc.materials {
             if !blocks.contains(&cell)
                 || (!mineral && kind.is_mineral_cube())
+                || (kind.fast_station() && format != WorldFormat::OrdinaryStations)
                 || materials.insert(cell, kind).is_some()
             {
                 return Err("Invalid material in world save".into());
@@ -408,7 +414,7 @@ impl World {
     }
 
     pub fn place(&mut self, cell: Cell, kind: Material) -> bool {
-        if kind == Material::OakFenceGate || kind.is_mineral_cube() {
+        if kind == Material::OakFenceGate || kind.is_mineral_cube() || kind.fast_station() {
             return false;
         }
         self.place_base(cell, kind)
@@ -429,6 +435,12 @@ impl World {
             && self.place_base(cell, kind)
     }
 
+    fn place_station_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
+        kind.fast_station()
+            && Axis::from_hit(against, cell).is_some()
+            && self.solid(against)
+            && self.place_base(cell, kind)
+    }
     pub fn place_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
         let Some(axis) = Axis::from_hit(against, cell) else {
             return false;

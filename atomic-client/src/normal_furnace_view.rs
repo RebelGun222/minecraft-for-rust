@@ -300,7 +300,15 @@ impl Editor {
         }
         let p = l.panel;
         draw_rectangle(p.x, p.y, p.w, p.h, Color::from_rgba(29, 31, 42, 247));
-        draw_text("Furnace", p.x + 14. * k, p.y + 19. * k, 17. * k, WHITE);
+        let caption = state
+            .thermal
+            .get(&self.cell)
+            .map_or("Station", |f| match f.station() {
+                crate::thermal264::Station::Furnace => "Furnace",
+                crate::thermal264::Station::Smoker => "Smoker",
+                crate::thermal264::Station::BlastFurnace => "Blast furnace",
+            });
+        draw_text(caption, p.x + 14. * k, p.y + 19. * k, 17. * k, WHITE);
         draw_text("E / Esc", p.x + 256. * k, p.y + 19. * k, 13. * k, LIGHTGRAY);
         draw_text("Input", p.x + 52. * k, p.y + 45. * k, 12. * k, LIGHTGRAY);
         draw_text(
@@ -777,9 +785,228 @@ mod replay {
         }
         Ok(())
     }
+    /// Synthetic prepared-stock ordinary station replay. Uses the same game
+    /// code as the real GUI and returns errors rather than test-only assertions.
+    pub(crate) fn ordinary_fast_stations_replay(
+        root: &std::path::Path,
+    ) -> Result<(), crate::Failure> {
+        let d = tempfile::tempdir_in(root)?;
+        let path = d.path().join("survival.json");
+        // Controlled synthetic v10 inventory, not a fresh-world acquisition proof.
+        // Every item is a registered 26.4 vanilla item; we never grant stock in
+        // the production interaction/crafting path.
+        let fixture=br#"{"version":10,"world":{"version":2,"blocks":[[0,0,1],[0,0,2],[0,0,3],[0,0,4],[0,0,5],[0,1,3],[1,0,2],[1,0,3],[1,0,4],[1,0,5]],"materials":[[[0,1,3],"crafting_table"]]},"slots":[{"item":"atomic:furnace","count":2,"wear":0},{"item":"atomic:wood","count":4,"wear":0},{"item":"atomic:iron_ingot","count":5,"wear":0},{"item":"minecraft:smooth_stone","count":3,"wear":0},{"item":"atomic:raw_iron","count":1,"wear":0},{"item":"minecraft:potato","count":1,"wear":0},{"item":"atomic:planks","count":2,"wear":0},{"item":"atomic:stone_pickaxe","count":1,"wear":0},null],"drops":[]}"#;
+        std::fs::write(&path, fixture)?;
+        let (w, mut s) = Survival::open(&path)?;
+        check_eq!(std::fs::read(&path)?, fixture);
+        let mut w = w;
+        check_eq!(w.material([0, 1, 3]), Some(Material::CraftingTable));
+        let named = |key| {
+            catalog()
+                .item_from_java(key)
+                .ok_or("Missing 26.4 prepared station item")
+        };
+        let blast = named("minecraft:blast_furnace")?;
+        let smoker = named("minecraft:smoker")?;
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[(Item::Furnace, &[4]), (Item::Log, &[1, 3, 5, 7])],
+            smoker,
+        )?;
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[
+                (Item::Furnace, &[4]),
+                (Item::IronIngot, &[0, 1, 2, 3, 5]),
+                (named("minecraft:smooth_stone")?, &[6, 7, 8]),
+            ],
+            blast,
+        )?;
+        check_eq!(s.count(Item::Furnace), 0);
+        let a = [0, 1, 2];
+        let b = [1, 1, 2];
+        check!(s.place_against(&mut w, a, [0, 0, 2], hot(&s, blast)?));
+        check!(s.place_against(&mut w, b, [1, 0, 2], hot(&s, smoker)?));
+        check_eq!(
+            s.thermal
+                .get(&a)
+                .ok_or("prepared blast state missing")?
+                .station(),
+            crate::thermal264::Station::BlastFurnace
+        );
+        check_eq!(
+            s.thermal
+                .get(&b)
+                .ok_or("prepared smoker state missing")?
+                .station(),
+            crate::thermal264::Station::Smoker
+        );
+        check!(w.material(a) != w.material(b));
+        let target = crate::slab_practice::select(&w, [1.5, 2.62, 5.5], [0., -0.55, -1.], 5.)
+            .ok_or("prepared station ray missed")?;
+        check_eq!(target.cell, b);
+        let mut blast_editor = Editor::new(a);
+        let mut smoker_editor = Editor::new(b);
+        let potato = named("minecraft:potato")?;
+        let raw_slot = hot(&s, Item::RawIron)?;
+        let potato_slot = hot(&s, potato)?;
+        blast_editor.click(&mut s, Slot::Hot(potato_slot), Mouse::Left)?;
+        check!(
+            blast_editor
+                .click(&mut s, Slot::Input, Mouse::Left)
+                .is_err()
+        );
+        blast_editor.close(&mut s)?;
+        smoker_editor.click(&mut s, Slot::Hot(raw_slot), Mouse::Left)?;
+        check!(
+            smoker_editor
+                .click(&mut s, Slot::Input, Mouse::Left)
+                .is_err()
+        );
+        smoker_editor.close(&mut s)?;
+        let raw_slot = hot(&s, Item::RawIron)?;
+        blast_editor.click(&mut s, Slot::Hot(raw_slot), Mouse::Left)?;
+        blast_editor.click(&mut s, Slot::Input, Mouse::Left)?;
+        let planks = hot(&s, Item::Planks)?;
+        blast_editor.click(&mut s, Slot::Hot(planks), Mouse::Left)?;
+        blast_editor.click(&mut s, Slot::Fuel, Mouse::Right)?;
+        blast_editor.close(&mut s)?;
+        let potato_slot = hot(&s, potato)?;
+        smoker_editor.click(&mut s, Slot::Hot(potato_slot), Mouse::Left)?;
+        smoker_editor.click(&mut s, Slot::Input, Mouse::Left)?;
+        let planks = hot(&s, Item::Planks)?;
+        smoker_editor.click(&mut s, Slot::Hot(planks), Mouse::Left)?;
+        smoker_editor.click(&mut s, Slot::Fuel, Mouse::Left)?;
+        smoker_editor.close(&mut s)?;
+        // A nonempty station cannot be broken and its complete state/wear stays intact.
+        let pick = hot(&s, Item::StonePickaxe)?;
+        let before_blast = s
+            .thermal
+            .get(&a)
+            .ok_or("prepared blast state missing")?
+            .clone();
+        check!(matches!(
+            s.mine(&mut w, Some(a), true, pick, u16::MAX),
+            crate::survival::Mining::Failed(_)
+        ));
+        check_eq!(
+            *s.thermal.get(&a).ok_or("prepared blast state missing")?,
+            before_blast
+        );
+        check_eq!(s.slots[pick].ok_or("prepared pick missing")?.wear, 0);
+        check_eq!(s.tick_thermal(99), 0);
+        check_eq!(
+            s.thermal
+                .get(&a)
+                .ok_or("prepared blast state missing")?
+                .cooking(),
+            99
+        );
+        check_eq!(
+            s.thermal
+                .get(&b)
+                .ok_or("prepared smoker state missing")?
+                .cooking(),
+            99
+        );
+        s.save(&w, &path)?;
+        let saved = std::fs::read(&path)?;
+        check_eq!(
+            serde_json::from_slice::<serde_json::Value>(&saved)?["version"],
+            11
+        );
+        check_eq!(
+            std::fs::read(d.path().join("survival.pre-stations-v11.json"))?,
+            fixture
+        );
+        // A v11 snapshot with actual two stations cannot be interpreted as v10,
+        // missing/duplicate or mismatched companion, foreign future version, or practice.
+        for bad in ["legacy", "future", "missing", "duplicate", "station"] {
+            let mut raw: serde_json::Value = serde_json::from_slice(&saved)?;
+            match bad {
+                "legacy" => raw["version"] = 10.into(),
+                "future" => raw["version"] = 255.into(),
+                "missing" => raw["thermal"] = serde_json::json!([]),
+                "duplicate" => {
+                    raw["thermal"] = serde_json::json!([raw["thermal"][0], raw["thermal"][0]])
+                }
+                _ => raw["thermal"][0][1]["station"] = serde_json::json!("furnace"),
+            }
+            let bytes = serde_json::to_vec(&raw)?;
+            std::fs::write(&path, &bytes)?;
+            check!(Survival::open(&path).is_err());
+            check_eq!(std::fs::read(&path)?, bytes);
+        }
+        std::fs::write(&path, &saved)?;
+        check!(Survival::open_mode(&path, true, None).is_err());
+        check_eq!(std::fs::read(&path)?, saved);
+        let (w, mut s) = Survival::open(&path)?;
+        check_eq!(s.tick_thermal(1), 2);
+        blast_editor.click_with_roll(&mut s, Slot::Output, Mouse::Left, || 0.)?;
+        blast_editor.close(&mut s)?;
+        smoker_editor.click_with_roll(&mut s, Slot::Output, Mouse::Left, || 0.)?;
+        smoker_editor.close(&mut s)?;
+        let baked = named("minecraft:baked_potato")?;
+        check_eq!(s.count(Item::IronIngot), 1);
+        check_eq!(s.count(baked), 1);
+        check_eq!(s.experience_total, 2);
+        // Verify exact dry plan, plain-empty break and one matching-item loot
+        // for each physical station, without changing ordinary Furnace practice.
+        let mut w = w;
+        let pick = hot(&s, Item::StonePickaxe)?;
+        for (cell, item, key) in [
+            (a, blast, "minecraft:blast_furnace"),
+            (b, smoker, "minecraft:smoker"),
+        ] {
+            let plan = crate::harvest264::dry_plan(
+                key,
+                Some("minecraft:stone_pickaxe"),
+                s.slots[pick].ok_or("prepared pick missing")?.wear,
+            )?;
+            let ticks = u16::try_from(plan.ticks)?;
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, pick, ticks - 1),
+                crate::survival::Mining::Progress(ticks - 1, ticks)
+            );
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, pick, 1),
+                crate::survival::Mining::Broken
+            );
+            check_eq!(s.pickup(cell.map(|n| n as f32 + 0.5), 10), 1);
+            check_eq!(s.count(item), 1);
+            check!(!w.solid(cell));
+            check!(!s.thermal.contains_key(&cell));
+        }
+        check_eq!(s.slots[pick].ok_or("prepared pick missing")?.wear, 2);
+        s.save(&w, &path)?;
+        for _ in 0..2 {
+            let (w, s) = Survival::open(&path)?;
+            check_eq!(s.count(Item::IronIngot), 1);
+            check_eq!(s.count(baked), 1);
+            check_eq!(s.experience_total, 2);
+            check!(s.thermal.is_empty());
+            check_eq!(s.count(blast), 1);
+            check_eq!(s.count(smoker), 1);
+            check_eq!(s.slots[pick].ok_or("prepared pick missing")?.wear, 2);
+            s.save(&w, &path)?;
+            check_eq!(
+                serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path)?)?["version"],
+                11
+            );
+        }
+        check_eq!(
+            std::fs::read(d.path().join("survival.pre-stations-v11.json"))?,
+            fixture
+        );
+        Ok(())
+    }
 }
 
-pub(crate) use replay::{ordinary_furnace_replay, ordinary_iron_replay};
+pub(crate) use replay::{
+    ordinary_fast_stations_replay, ordinary_furnace_replay, ordinary_iron_replay,
+};
 
 #[cfg(test)]
 mod tests {
@@ -801,6 +1028,62 @@ mod tests {
             .position(|v| v.is_some_and(|x| x.item == item))
             .unwrap()
     }
+    #[test]
+    fn fast_stations_native_corridor_uses_exact_ordinary_ray_and_material_identity() {
+        use crate::{Material, movement::Player};
+        for (key, station, material) in [
+            (
+                "minecraft:blast_furnace",
+                crate::thermal264::Station::BlastFurnace,
+                Material::BlastFurnace,
+            ),
+            (
+                "minecraft:smoker",
+                crate::thermal264::Station::Smoker,
+                Material::Smoker,
+            ),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let p = d.path().join("survival.json");
+            // Geometrically identical to the native smoke corridor.
+            let fixture = serde_json::json!({"version":10,"world":{"version":1,"blocks":[[0,0,1],[0,0,2],[0,0,3],[0,0,4],[0,0,5]]},
+                "slots":[{"item":key,"count":1,"wear":0},null,null,null,null,null,null,null,null],"drops":[]});
+            std::fs::write(&p, serde_json::to_vec(&fixture).unwrap()).unwrap();
+            let (mut w, mut s) = Survival::open(&p).unwrap();
+            let player = Player::spawn(&w);
+            let dir = [0., (-0.55_f64).sin(), -0.55_f64.cos()];
+            let ray = |w: &crate::World| {
+                crate::slab_practice::select(w, player.eye().to_array().map(f64::from), dir, 5.)
+                    .unwrap()
+            };
+            let q = ray(&w);
+            assert_eq!(q.cell, [0, 0, 2]);
+            let face = q.hit.face.unwrap();
+            let mut placed = q.cell;
+            placed[face.axis] += if face.positive { 1 } else { -1 };
+            assert_eq!(placed, [0, 1, 2]);
+            assert!(player.can_place(placed));
+            assert!(s.place_against(&mut w, placed, q.cell, 0));
+            assert_eq!(w.material(placed), Some(material));
+            assert_eq!(ray(&w).cell, placed);
+            assert_eq!(s.thermal[&placed].station(), station);
+            s.save(&w, &p).unwrap();
+            let (w, s) = Survival::open(&p).unwrap();
+            let player = Player::spawn(&w);
+            let q =
+                crate::slab_practice::select(&w, player.eye().to_array().map(f64::from), dir, 5.)
+                    .unwrap();
+            assert_eq!(q.cell, placed);
+            assert_eq!(s.thermal[&q.cell].station(), station);
+        }
+    }
+
+    #[test]
+    fn ordinary_fast_stations_from_prepared_fixture_use_real_crafting_and_slot_transactions() {
+        let d = tempfile::tempdir().unwrap();
+        super::replay::ordinary_fast_stations_replay(d.path()).unwrap();
+    }
+
     #[test]
     fn ordinary_furnace_rejects_bad_input_and_full_inventory_without_loss() {
         let d = tempfile::tempdir().unwrap();
