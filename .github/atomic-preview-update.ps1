@@ -1,11 +1,11 @@
-# Windows CI only. Post-download activation starting with the exact distributed Preview #5.
+# Windows CI only. Default: activation starting with exact distributed Preview #5; independent switch verifies #12 v13 refusal.
 # Run after live.ps1; reuse its verified Mesa archive and saved candidate.
-param([string]$Candidate=$env:ATOMIC_TEST_EXE,[string]$ExpectedHash=$env:EXPECTED_HASH,[Parameter(Mandatory)][string]$HistoricalExe)
+param([string]$Candidate=$env:ATOMIC_TEST_EXE,[string]$ExpectedHash=$env:EXPECTED_HASH,[Parameter(Mandatory)][string]$HistoricalExe,[switch]$Historical12Guard)
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or !$env:RUNNER_TEMP -or $env:GITHUB_ACTIONS -ne 'true') {throw 'Windows GitHub CI required'}
 $n=[long]$env:ATOMIC_RELEASE_BUILD
-$prior=5
-if ($n -le $prior) {throw 'Candidate must be newer than the distributed Preview #5'}
+$prior=if ($Historical12Guard) {12} else {5}
+if ($n -le $prior) {throw "Candidate must be newer than the distributed Preview #$prior"}
 $name='Atomic-26.4-Preview'
 $exeName="$name.exe"
 $repo=Split-Path $PSScriptRoot -Parent
@@ -16,7 +16,8 @@ if ((Split-Path $Candidate -Leaf) -ne $exeName -or $Candidate -eq $target -or !$
     throw 'The previously tested separate preview artifact is required'
 }
 $ExpectedHash=$ExpectedHash.ToLowerInvariant()
-$root=Join-Path $env:RUNNER_TEMP ('atomic-preview-update-'+[guid]::NewGuid().ToString('N'))
+$rootPrefix=if ($Historical12Guard) {'atomic-preview12-guard-'} else {'atomic-preview-update-'}
+$root=Join-Path $env:RUNNER_TEMP ($rootPrefix+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($root) | Out-Null
 $starter=Join-Path $root $exeName
 $store=Join-Path $root '.atomic-integration-26.4-updates'
@@ -163,8 +164,15 @@ try {
     # Do NOT recompile N-1 from this tree. Start from exactly the file previously
     # given to the tester, verified a second time before any native execution.
     $HistoricalExe=(Resolve-Path -LiteralPath $HistoricalExe).Path
-    $baselineHash='e2cbf4b711857d0bbf7ba52028fa7ff0487106f663b8b9acdfb957c4c634dcef'
-    if ((Split-Path $HistoricalExe -Leaf) -ne $exeName -or (Get-Item -LiteralPath $HistoricalExe).Length -ne 6068224 -or
+    if ($Historical12Guard) {
+        $exactHistory=Join-Path $env:RUNNER_TEMP 'history-12/Atomic-26.4-Preview.exe'
+        if ($HistoricalExe -ne [IO.Path]::GetFullPath($exactHistory)) {throw 'Expected pinned Preview #12 under disposable runner history directory'}
+        $entry=Get-Item -LiteralPath $HistoricalExe -Force
+        if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($entry.Directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Historical #12 path may not be a reparse point'}
+    }
+    $baselineHash=if ($Historical12Guard) {'6635f4a84397c769862c371fbafc777b147afad8aa4756addfe8adcf61fcce57'} else {'e2cbf4b711857d0bbf7ba52028fa7ff0487106f663b8b9acdfb957c4c634dcef'}
+    $baselineSize=if ($Historical12Guard) {7800320} else {6068224}
+    if ((Split-Path $HistoricalExe -Leaf) -ne $exeName -or (Get-Item -LiteralPath $HistoricalExe).Length -ne $baselineSize -or
         (Digest $HistoricalExe) -ne $baselineHash -or $baselineHash -eq $ExpectedHash) {throw 'Mismatched or nonhistorical prior executable'}
     Copy-Item -LiteralPath $HistoricalExe -Destination $starter
     $starterHash=Digest $starter
@@ -205,6 +213,19 @@ try {
     if ($old.Id -ne $oldWindow.Id) {throw 'Unexpected prior build window'}
     Wait-Log $oldLog 'Atomic update: unavailable'
     Test-Play $oldWindow $starter $oldLog
+    if ($Historical12Guard) {
+        # Independent historical save compatibility, not update activation.
+        # Never stage candidate metadata, launch it, or fall back from #12.
+        if (!$env:ATOMIC_V13_GUARD_DIR) {throw 'Native v13 writer witness was not produced; historical #12 refusal not verified'}
+        Wait-Log $oldLog 'Atomic launcher: game process ended; Play ready'
+        . "$PSScriptRoot/preview12-survival-v13-guard.ps1"
+        Test-Preview12SurvivalV13Guard -Launcher $oldWindow -Root $root -World $world -HistoricalPath $starter -Log $oldLog -V13Fixture (Join-Path $env:ATOMIC_V13_GUARD_DIR 'survival.json') -PreV13Fixture (Join-Path $env:ATOMIC_V13_GUARD_DIR 'survival.pre-v13.json')
+        Close-Native $oldWindow
+        if ((Digest $HistoricalExe) -ne $baselineHash -or (Digest $starter) -ne $starterHash -or (Digest $Candidate) -ne $ExpectedHash -or (Digest $target) -ne $ExpectedHash) {throw 'Historical starter or candidate bytes changed'}
+        if ((Guard-Snapshot) -cne $before -or (Digest $previewProfile) -ne $profileHash -or (Digest $world) -ne $worldHash -or (Test-Path -LiteralPath $selection)) {throw 'Stable or preview canary changed / update selection unexpectedly created'}
+        Write-Host 'Independent actual Preview #12 v12/v13 Survival guard completed; no update activation or publication.'
+        return
+    }
     Close-Native $oldWindow
 
     # Seed production's exact post-download selection: no simulated network.

@@ -299,6 +299,12 @@ fn expansion_placeholder(key: &str) -> Option<RgbaImage> {
         image::Rgba([r, g, b, 255])
     }))
 }
+/// Only an existing distinct original author swatch qualifies for the
+/// ordinary family. Named user-authorized artwork keeps existing precedence
+/// at actual upload; this does not read or alter any user's resource pack.
+pub(crate) fn has_original_shared_surface(entry:&crate::shared_cubes::CubeEntry)->bool{
+    expansion_placeholder(entry.texture(crate::shared_cubes::Face::PositiveY)).is_some()
+}
 pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
     if source == Source::Placeholder {
         material.tint()
@@ -349,10 +355,8 @@ impl GpuArt {
     }
     pub fn new_with_ordinary_shared(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
         Self::new_shared_subset(art, legacy, |key| {
-            crate::ordinary_shared264::KEYS.iter().any(|k| {
-                crate::ordinary_shared264::cube(k)
-                    .is_some_and(|cube| cube.texture(crate::shared_cubes::Face::PositiveY) == key)
-            })
+            key.strip_prefix("block/").and_then(|k| k.strip_suffix(".png"))
+                .is_some_and(|k| crate::ordinary_shared264::cube(&format!("minecraft:{k}")).is_some())
         })
     }
     fn new_shared_subset(

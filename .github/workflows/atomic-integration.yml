@@ -42,6 +42,9 @@ jobs:
       - name: Post-publication preview checker (synthetic metadata only; no release access)
         shell: pwsh
         run: ./tools/preview-release-probe/Test-PublishedPreviewUpdate.ps1 -DrySelfTest
+      - name: Historical #12 refusal controls (synthetic only)
+        shell: pwsh
+        run: ./.github/test-preview12-survival-v13-guard.ps1
       - name: Independent fixture cleanup verifier (synthetic scenarios; not a native GUI pass)
         shell: pwsh
         run: ./.github/test-independent-fixture264.ps1
@@ -83,6 +86,10 @@ jobs:
           if ($lp.tables -ne 1039 -or $lp.states -ne 34431 -or $lp.no_drop -ne 2931 -or $lp.sha256 -cne 'a2f53a2595040f1d3c6369ac9ce8c8e3742813b876d6f19bcc002513038311b7') {
             throw 'Packaged plain eligible block drops differ from independently evaluated 26.4 source data'
           }
+          $cubes = $record.ordinary_shared_cubes_26_4
+          if ($cubes.admitted -ne 66 -or $cubes.denied -ne 33 -or $cubes.sha256 -cne 'e56bbb6660f207f6a7940aa7a66ae0b2a6ec4635e7a19d1d827a2326c043a4a5') {
+            throw 'Full 99 placed/mined-or-denied matrix differs from the independently pinned catalog; this uses prepared inventory, not world generation'
+          }
           $tp = $record.loot_named_component_absent_26_4
           if (($tp.validated_owners -join ',') -cne 'minecraft:furnace,minecraft:blast_furnace,minecraft:smoker' -or $tp.tool_contexts_per_owner -ne 2) {
             throw 'Packaged client must exercise all three real station owners, correct tool vs bare hands, and missing-owner refusal'
@@ -100,14 +107,30 @@ jobs:
           $historical = Join-Path $env:RUNNER_TEMP 'history-5/Atomic-26.4-Preview.exe'
           python -B tools/atomic_preview_baseline.py --output $historical
           if ($LASTEXITCODE) {throw 'The exact known-good prior Windows binary is required; do not rebuild or publish substitutes'}
+      - name: Cache the authentic #12 save reader for a later independent refusal test
+        id: prior12
+        if: runner.os == 'Windows'
+        # Missing #12 must not prevent tests of the new game or historical #5;
+        # the later native gate requires both the successful retrieval and its SHA.
+        continue-on-error: true
+        shell: pwsh
+        env:
+          ATOMIC_CI_READ_TOKEN: ${{ github.token }}
+        run: |
+          $historical12=Join-Path $env:RUNNER_TEMP 'history-12/Atomic-26.4-Preview.exe'
+          python -B tools/atomic_preview_baseline.py --build 12 --output $historical12
+          if ($LASTEXITCODE) {throw 'Exact known-good #12 binary required; no rebuilt substitute'}
       - name: Native Windows launcher, menus, gameplay and persistence
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          ATOMIC_PRIOR12_RETRIEVAL: ${{ steps.prior12.outcome }}
         run: |
           $env:ATOMIC_PREVIEW_TEST = '1'
           $env:ATOMIC_VERIFY_REGISTRY264 = '1'
           $env:ATOMIC_GUI_PROBE = '1'
           $env:ATOMIC_VERIFY_LOOT264 = '1'
+          $env:ATOMIC_VERIFY_SHARED13_264 = '1'
           Copy-Item rebel-launcher/target/release/Atomic.exe rebel-launcher/target/release/Atomic-26.4-Preview.exe
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic-26.4-Preview.exe).Path
           $env:EXPECTED_HASH = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -124,6 +147,22 @@ jobs:
             }
             ./.github/atomic-preview-update.ps1 -Candidate $env:ATOMIC_TEST_EXE -ExpectedHash $env:EXPECTED_HASH -HistoricalExe (Join-Path $env:RUNNER_TEMP 'history-5/Atomic-26.4-Preview.exe')
           } catch { $failures.Add("Historical activation or rollback: $($_.Exception.Message)"); Write-Warning $failures[-1] }
+          # Independent old #12 refusal. Never count missing writer artifact as success;
+          # a fresh PowerShell process keeps the #5 native type/state definitions separate.
+          try {
+            if (!$env:ATOMIC_V13_GUARD_DIR -or !(Test-Path -LiteralPath (Join-Path $env:ATOMIC_V13_GUARD_DIR 'survival.json') -PathType Leaf) -or
+                !(Test-Path -LiteralPath (Join-Path $env:ATOMIC_V13_GUARD_DIR 'survival.pre-v13.json') -PathType Leaf)) {
+              throw 'Native v13 writer witness pair absent; historical #12 refusal not verified'
+            }
+            $historical12=Join-Path $env:RUNNER_TEMP 'history-12/Atomic-26.4-Preview.exe'
+            if ($env:ATOMIC_PRIOR12_RETRIEVAL -cne 'success' -or !(Test-Path -LiteralPath $historical12 -PathType Leaf) -or
+                (Get-Item -LiteralPath $historical12).Length -ne 7800320 -or
+                (Get-FileHash $historical12 -Algorithm SHA256).Hash.ToLowerInvariant() -cne '6635f4a84397c769862c371fbafc777b147afad8aa4756addfe8adcf61fcce57') {
+              throw 'Authentic historical #12 was not cached: refusal/rollback unverified'
+            }
+            pwsh -NoLogo -NoProfile -File ./.github/atomic-preview-update.ps1 -Historical12Guard -Candidate $env:ATOMIC_TEST_EXE -ExpectedHash $env:EXPECTED_HASH -HistoricalExe $historical12
+            if ($LASTEXITCODE) {throw 'Independent authentic #12 Survival v13 guard failed'}
+          } catch { $failures.Add("Historical #12 Survival refusal: $($_.Exception.Message)"); Write-Warning $failures[-1] }
           if ((Get-FileHash $env:ATOMIC_TEST_EXE).Hash -ne $env:EXPECTED_HASH) { $failures.Add('Tested binary was changed') }
           if ($failures.Count) { throw ($failures -join ' | ') }
           Write-Host "Tested SHA-256 $env:EXPECTED_HASH; bytes $((Get-Item $env:ATOMIC_TEST_EXE).Length)"

@@ -345,13 +345,58 @@
       "executable_count": 0,
       "java_equal_count": 0,
       "scope": "79 JSON members scanned. 33 suffix-only collisions and one independent reference to till/rooted_dirt without its body; no verified additional table. Compact provenance and per-ID reasons in tools/loot-gap264; no raw assets."
+    },
+    {
+      "feature": "loot264_copy_components_templates",
+      "unit": "whole source-verified tables with copy_components",
+      "available_count": 71,
+      "admitted_count": 26,
+      "executable_count": 26,
+      "java_equal_count": 0,
+      "scope": "Complete state-invariant custom_name-only shapes evaluated under a known-absent-name context, not 26 playable stations. 23 templates lack an ordinary host; the other 45/71 include extra state/components, not silently stripped."
+    },
+    {
+      "feature": "loot264_component_ordinary_thermal_hosts",
+      "unit": "real typed ordinary thermal owners; no fabricated facing/state ID",
+      "available_count": 3,
+      "admitted_count": 3,
+      "executable_count": 3,
+      "java_equal_count": 0,
+      "scope": "Furnace, blast furnace, smoker. Genuine matching typed owner or reject. Six eligible/ineligible context results in optimized --atomic-verify; 24 previously admitted filled station/tool scenarios, 21 corrupt-save cases. No Java parity and no claim that named items are supported."
+    },
+    {
+      "feature": "loot264_nonblock_audit",
+      "unit": "entire source-verified non-block tables",
+      "available_count": 194,
+      "admitted_count": 95,
+      "executable_count": 0,
+      "java_equal_count": 0,
+      "scope": "95 metadata-only strict structural candidates (30 empty), including 23/58 chests (16 village). Independent donor limited to 69 exact rows, 154 controlled ticket cases/100 draws. No RNG stream, host assignment, Java world or playable event claimed."
+    },
+    {
+      "feature": "ordinary_dry_full_cubes_26_4",
+      "unit": "named entries in the existing Creative catalog",
+      "available_count": 99,
+      "admitted_count": 66,
+      "executable_count": 66,
+      "java_equal_count": 0,
+      "scope": "12 planks +16 wool +4 stone bricks +34 masonry; same ordinary controller for place/ray/collision/drop/pickup/persistence with prepared items. 33 generic textures not admitted, no fabricated generation. Per-ID: docs/ordinary-shared-admission-26.4.tsv."
+    },
+    {
+      "feature": "existing_shared_cube_acquisition_from_fresh_world",
+      "unit": "named entries in the existing Creative catalog",
+      "available_count": 99,
+      "admitted_count": 3,
+      "executable_count": 3,
+      "java_equal_count": 0,
+      "scope": "An optimistic recipe closure with three genuine world sources reaches 93 unique item keys but only the three previously demonstrated stone bricks among these 99. Native and headless routes separately labeled. This is independent of 66 placeable items; smelted ordinary stone is a distinct, preexisting legacy material."
     }
   ],
   "verification": {
     "linux": {
-      "client": 297,
+      "client": 309,
       "launcher": 32,
-      "python": 140,
+      "python": 147,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
@@ -372,7 +417,12 @@
       "thermal_break_contexts": 24,
       "native_feed_policy": "deterministic production decision and PowerShell event transcript; actual Home click and remote status reported only from Windows; distinct from real post-publication download",
       "craft_probe_264": "14,760/14,760 source-index cases; 10,935 complete transactions. Old 34 mismatches are retained and reproducible.",
-      "loot_reference_264": "All 34,431 admitted state IDs, with 11 additional ore_drops tables and zero RNG draws in exactly the supported unenchanted context. No claim for Fortune I+ or a random-stream implementation."
+      "loot_reference_264": "All 34,431 admitted state IDs, with 11 additional ore_drops tables and zero RNG draws in exactly the supported unenchanted context. No claim for Fortune I+ or a random-stream implementation.",
+      "loot_component_templates_264": "71 component tables audited, 26 matching IR templates, 3 real ordinary hosts. See docs/loot-component-matrix-26.4.tsv. Other bare/eligible result remains 1,039 tables/34,431 states.",
+      "fixture_recovery_smoke": "11 synthetic cases plus real temporary file hashes/timestamps and stable canaries; not a GUI pass.",
+      "ordinary_cube_controller_264": "66/99 place→mine→pickup, 33/99 denied without inventory loss in the actual packaged Preview CLI. Counterfactual unlimited resources do not make all of them obtainable. Exact digest e56bbb6660f207f6a7940aa7a66ae0b2a6ec4635e7a19d1d827a2326c043a4a5",
+      "borrowed_non_block_loot_audit": "194 total, 95 fit restricted grammar (30 empty), 65 nonempty candidates. No general entity, chest, fishing or barter gameplay route certified by these counts.",
+      "historical12_guard": "Exact archived Windows #12 PE was independently checked offline. Frozen prior source accepted exact candidate v12 backup and refused real emitted v13, plus forged old header. Synthetic UI controls are not native: require independent #12 GUI on Windows."
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",
@@ -406,7 +456,14 @@
       "specialist_preview_exe_bytes": 7349760,
       "specialist_preview_exe_sha256": "6e653843736d5f3713e3aab4df1e295c76f3475dc4fb043528150685a7ce3f91",
       "specialist_preview_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51818613589/artifacts/17863415261",
-      "preview10_status": "Rejected for user delivery: native workbench placement failed after a 59-tick continuous mine also broke collateral stone, though pre-staged authentic #5→#10 and corrupt rollback/old save refusal passed. New Windows replay releases input on actual first broken block and independently asserts the neighbor."
+      "preview10_status": "Rejected for user delivery: native workbench placement failed after a 59-tick continuous mine also broke collateral stone, though pre-staged authentic #5→#10 and corrupt rollback/old save refusal passed. New Windows replay releases input on actual first broken block and independently asserts the neighbor.",
+      "preview12_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51823681070",
+      "preview12_exe_sha256": "6635f4a84397c769862c371fbafc777b147afad8aa4756addfe8adcf61fcce57",
+      "preview12_bytes": 7800320,
+      "preview13_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51824266714",
+      "preview13_exe_sha256": "4188dd0e7995864a30073b92545cf506a8bc3e16c46b5f07ef7cf8b35b0a641f",
+      "preview13_bytes": 7799296,
+      "preview13_result": "Native GUI and packaged CLI passed including ordinary iron ore, station UI, crafting, actual earlier #5→pre-staged preview and rollback, stable canaries; virtual Windows GPU, no Java comparison or published network update."
     },
     "java": "not_run"
   }

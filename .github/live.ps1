@@ -1807,6 +1807,12 @@ try {
             Test-NormalThermalBreak264 $launcher -Quick
             . "$PSScriptRoot/atomic-stone-bricks264.ps1"
             Test-NormalStoneBricks264 $launcher -Quick
+            if ($env:ATOMIC_VERIFY_SHARED13_264 -eq '1') {
+                . "$PSScriptRoot/atomic-return-stone264.ps1"
+                Test-NormalReturnStone264 $launcher
+                . "$PSScriptRoot/atomic-shared-v13-264.ps1"
+                Test-NormalSharedV13264 $launcher -Quick
+            }
         }
         Test-MineralPractice $launcher $candidateMine
         Test-StoragePractice $launcher $candidateMine

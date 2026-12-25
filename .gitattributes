@@ -34,3 +34,7 @@ tools/loot-gap264/loot-gap53.tsv text eol=lf
 tools/loot-gap264/summary.json text eol=lf
 atomic-client/assets/loot-component-programs-26.4.json text eol=lf
 docs/loot-component-matrix-26.4.tsv text eol=lf
+atomic-client/assets/ordinary-shared-26.4.json text eol=lf
+docs/ordinary-shared-admission-26.4.tsv text eol=lf
+atomic-client/assets/shared-cubes-26.3.json text eol=lf
+tools/loot-nonblock264/report.json text eol=lf

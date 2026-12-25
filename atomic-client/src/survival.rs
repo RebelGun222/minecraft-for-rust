@@ -110,6 +110,7 @@ pub(crate) struct Survival {
     iron_format: bool,
     stations_format: bool,
     shared_format: bool,
+    shared_extended_format: bool,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -134,6 +135,7 @@ impl Survival {
             iron_format: false,
             stations_format: false,
             shared_format: false,
+            shared_extended_format: false,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -627,11 +629,19 @@ impl Survival {
             return false;
         };
         let key = catalog().item(s.item).java_key.as_str();
+        // Stone returned from ordinary smelting is a registered Named item.
+        // Its placement cannot open new teaching/practice actions.
+        if self.practice && key == "minecraft:stone" {
+            return false;
+        }
         if let Some(cube) = crate::ordinary_shared264::cube(key) {
-            if self.practice || !world.place_shared_against(cell, against, cube) {
+            if self.practice || s.count == 0 || s.count > catalog().item(s.item).stack_limit || s.wear != 0
+                || !world.place_shared_against(cell, against, cube)
+            {
                 return false;
             }
             self.shared_format = true;
+            self.shared_extended_format |= !crate::ordinary_shared264::legacy(key);
             s.count -= 1;
             if s.count == 0 {
                 *slot = None;
@@ -1007,11 +1017,18 @@ impl Survival {
         grounded: bool,
     ) -> Mining {
         use crate::ordinary_shared264;
-        if self.practice || !self.shared_format || !grounded || slot >= SLOT_COUNT {
+        if self.practice || !self.shared_format
+            || (!ordinary_shared264::legacy(cube.java_key()) && !self.shared_extended_format)
+            || !grounded || slot >= SLOT_COUNT
+        {
             self.progress = None;
             return Mining::Failed("Unsupported ordinary shared cube context".into());
         }
         let stack = self.slots[slot];
+        if matches!(crate::ordinary_loot264::plain_tool(stack),crate::loot_program264::PlainTool::Unknown) {
+            self.progress=None;
+            return Mining::Failed("Invalid ordinary shared tool stack".into());
+        }
         let key = stack.map(|x| catalog().item(x.item).java_key.as_str());
         let plan = match ordinary_shared264::plan(cube, key, stack.map_or(0, |x| x.wear)) {
             Ok(p) => p,
@@ -1037,6 +1054,7 @@ impl Survival {
             .map_or(0, |(_, n)| n)
             .saturating_add(ticks)
             .min(required);
+        let prior_progress=self.progress;
         self.progress = Some((work, now));
         if now < required {
             return Mining::Progress(now, required);
@@ -1044,7 +1062,7 @@ impl Survival {
         let mut loot_receipt = None;
         let drop = match ordinary_shared264::drop(cube, &plan, stack, &mut loot_receipt) {
             Ok(x) => x,
-            Err(e) => return Mining::Failed(e),
+            Err(e) => { self.progress=prior_progress; return Mining::Failed(e); }
         };
         if drop.is_some() && self.drops.len() >= MAX_DROPS {
             return Mining::Progress(now, required);
@@ -1156,7 +1174,9 @@ impl Survival {
                     .any(|s| s.item == Item::Furnace)
                 || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if self.shared_format && !self.practice {
+            version: if self.shared_extended_format && !self.practice {
+                13
+            } else if self.shared_format && !self.practice {
                 12
             } else if self.stations_format && !self.practice {
                 11
@@ -1182,7 +1202,7 @@ impl Survival {
                 1
             },
             world: if self.shared_format {
-                world.document_shared_survival()
+                world.document_shared_survival(self.shared_extended_format)
             } else {
                 world.document()
             },
@@ -1216,9 +1236,14 @@ impl Survival {
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
             let upgrading_slabs = previous_format < 7 && next.version == 7;
-            if previous_format == 12 {
+            if previous_format == 13 {
+                next.version = 13;
+                next.world = world.document_shared_survival(true);
+            } else if next.version == 13 {
+                preserve_save_copy(path, &bytes, "pre-shared-v13")?;
+            } else if previous_format == 12 {
                 next.version = 12;
-                next.world = world.document_shared_survival();
+                next.world = world.document_shared_survival(false);
             } else if next.version == 12 {
                 preserve_save_copy(path, &bytes, "pre-shared-v12")?;
             } else if previous_format == 11 {
@@ -1270,7 +1295,7 @@ impl Survival {
                 // Keep the older exact inner-format rollback contract too;
                 // the outer pre-iron copy is only for a real outer upgrade.
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
-            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12)
+            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12 | 13)
                 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
@@ -1322,18 +1347,19 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12)
+            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12 | 13)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12) && !practice;
-        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12) && !practice;
-        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12) && !practice;
-        let iron_format = matches!(d.version, 10 | 11 | 12) && !practice;
-        let stations_format = matches!(d.version, 11 | 12) && !practice;
-        let shared_format = d.version == 12 && !practice;
+        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12 | 13) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12 | 13) && !practice;
+        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12 | 13) && !practice;
+        let iron_format = matches!(d.version, 10 | 11 | 12 | 13) && !practice;
+        let stations_format = matches!(d.version, 11 | 12 | 13) && !practice;
+        let shared_format = matches!(d.version,12|13) && !practice;
+        let shared_extended_format=d.version==13&&!practice;
         if !valid_version
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
@@ -1386,7 +1412,7 @@ impl Survival {
         let mut world = if practice {
             World::from_mine_document(d.world)?
         } else if shared_format {
-            World::from_shared_survival_document(d.world)?
+            World::from_shared_survival_document(d.world,shared_extended_format)?
         } else if stations_format {
             World::from_station_document(d.world)?
         } else {
@@ -1451,6 +1477,7 @@ impl Survival {
                 iron_format,
                 stations_format,
                 shared_format,
+                shared_extended_format,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,
@@ -2144,3 +2171,7 @@ mod survival_slab_tests;
 #[cfg(test)]
 #[path = "survival_thermal_break_tests.rs"]
 mod thermal_break_tests;
+
+#[cfg(test)]
+#[path = "survival_shared_family_tests.rs"]
+mod survival_shared_family_tests;

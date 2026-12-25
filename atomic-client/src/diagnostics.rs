@@ -199,6 +199,7 @@ pub fn verify() -> Result<Value, Failure> {
         }
         thermal_program_keys.push(key);
     }
+    let ordinary_cube_fingerprint = crate::ordinary_cube_replay264::fingerprint()?;
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
@@ -208,6 +209,7 @@ pub fn verify() -> Result<Value, Failure> {
         "loot_26_4": loot_26_4,
         "loot_common_plain_26_4": common_loot,
         "loot_named_component_absent_26_4": {"validated_owners":thermal_program_keys,"tool_contexts_per_owner":2},
+        "ordinary_shared_cubes_26_4":ordinary_cube_fingerprint,
         "physical_shapes_26_4":physical.counts(),
         "bottom_slab_ray_distance":half_hit.distance,
         "recipes_26_4": crate::recipe_index264::index().counts(),

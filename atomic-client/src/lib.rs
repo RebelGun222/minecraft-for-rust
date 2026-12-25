@@ -60,6 +60,7 @@ pub mod crate_app;
 pub mod crate_practice;
 mod creative_palette;
 pub mod diagnostics;
+mod ordinary_cube_replay264;
 pub mod registry264;
 pub mod thermal264;
 pub mod loot264;
@@ -126,6 +127,7 @@ enum WorldFormat {
     Ordinary,
     OrdinaryStations,
     OrdinaryShared,
+    OrdinarySharedV13,
     Creative,
     Mine,
 }
@@ -182,8 +184,8 @@ impl World {
     fn from_station_document(doc: WorldDoc) -> Result<Self, Failure> {
         Self::decode_document(doc, WorldFormat::OrdinaryStations)
     }
-    fn from_shared_survival_document(doc: WorldDoc) -> Result<Self, Failure> {
-        Self::decode_document(doc, WorldFormat::OrdinaryShared)
+    fn from_shared_survival_document(doc: WorldDoc,extended:bool) -> Result<Self, Failure> {
+        Self::decode_document(doc,if extended{WorldFormat::OrdinarySharedV13}else{WorldFormat::OrdinaryShared})
     }
     fn from_creative_document(doc: WorldDoc) -> Result<Self, Failure> {
         Self::decode_document(doc, WorldFormat::Creative)
@@ -195,17 +197,19 @@ impl World {
 
     fn decode_document(doc: WorldDoc, format: WorldFormat) -> Result<Self, Failure> {
         let mineral = format == WorldFormat::Mine && doc.version == 5;
-        let ordinary_shared = format == WorldFormat::OrdinaryShared && doc.version == 9;
+        let shared_v12 = format == WorldFormat::OrdinaryShared && doc.version == 9;
+        let shared_v13 = format == WorldFormat::OrdinarySharedV13 && doc.version == 10;
+        let ordinary_shared=shared_v12||shared_v13;
         let shared =
             (format == WorldFormat::Creative && matches!(doc.version, 6..=8)) || ordinary_shared;
-        let supported = if format == WorldFormat::OrdinaryShared {
+        let supported = if matches!(format,WorldFormat::OrdinaryShared|WorldFormat::OrdinarySharedV13) {
             ordinary_shared
         } else {
             matches!(doc.version, 1..=4) || mineral || shared
         };
         if !supported
-            || (ordinary_shared
-                && doc.survival_format.as_deref() != Some("atomic-survival-shared-v12"))
+            || (shared_v12 && doc.survival_format.as_deref() != Some("atomic-survival-shared-v12"))
+            || (shared_v13 && doc.survival_format.as_deref() != Some("atomic-survival-shared-v13"))
             || (!ordinary_shared && doc.survival_format.is_some())
             || (ordinary_shared && !doc.gates.is_empty())
             || (doc.version == 8 && doc.creative_format.as_deref() != Some("atomic-creative-v8"))
@@ -232,7 +236,7 @@ impl World {
                 || (kind.fast_station()
                     && !matches!(
                         format,
-                        WorldFormat::OrdinaryStations | WorldFormat::OrdinaryShared
+                        WorldFormat::OrdinaryStations | WorldFormat::OrdinaryShared | WorldFormat::OrdinarySharedV13
                     ))
                 || materials.insert(cell, kind).is_some()
             {
@@ -270,6 +274,7 @@ impl World {
                 .ok_or("Unknown shared Creative block; original save was not changed")?;
             if !blocks.contains(&at)
                 || (ordinary_shared && ordinary_shared264::cube(entry.java_key()).is_none())
+                || (shared_v12 && !ordinary_shared264::legacy(entry.java_key()))
                 || (doc.version < entry.creative_version())
                 || materials.contains_key(&at)
                 || shared_cubes.insert(at, entry).is_some()
@@ -346,11 +351,11 @@ impl World {
         }
     }
 
-    fn document_shared_survival(&self) -> WorldDoc {
+    fn document_shared_survival(&self,extended:bool) -> WorldDoc {
         let mut d = self.document();
-        d.version = 9;
+        d.version = if extended{10}else{9};
         d.creative_format = None;
-        d.survival_format = Some("atomic-survival-shared-v12".into());
+        d.survival_format = Some(if extended{"atomic-survival-shared-v13"}else{"atomic-survival-shared-v12"}.into());
         d
     }
     pub fn save(&self, path: &Path) -> Result<(), Failure> {

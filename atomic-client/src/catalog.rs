@@ -181,7 +181,10 @@ impl Catalog {
             if key=="minecraft:air" || LEGACY_KEYS.iter().any(|r|r.2==key) { continue }
             let facts=crate::registry264::registry().item(key).unwrap();
             c.extras.insert(key,ItemDef{id:Item::Named(key),java_key:key.to_owned(),pick_tier:None,
-                mining_speed_reference:None,stack_limit:facts.stack_size,durability:facts.max_damage,place: crate::ordinary_stations264::material_for_item(key)});
+                mining_speed_reference:None,stack_limit:facts.stack_size,durability:facts.max_damage,
+                // The smelted stone item returns to the already represented
+                // legacy stone block and its existing texture, never a new shared ID.
+                place: if key == "minecraft:stone" { Some(Material::Stone) } else { crate::ordinary_stations264::material_for_item(key) }});
         }
         // A fast-station block descriptor is derived from the exact published
         // harvest table, not a new manually-authored mining rule or 26.3 data.
