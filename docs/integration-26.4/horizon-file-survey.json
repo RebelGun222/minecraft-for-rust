@@ -1,0 +1,470 @@
+{
+  "target": {
+    "java": "26.4 final",
+    "protocol": 778,
+    "data_version": 5136,
+    "source_commit": "fdbb47cf967baeb810516332a19c79716f27cc39",
+    "comparison_commit": "1e0bce5c0b5dd7ff416fec6a683e21f673ba1074"
+  },
+  "scope": "Static file survey, no donor runtime parity claim",
+  "controls": {
+    "same": 61,
+    "disagree": [
+      [
+        "key.smoothCamera",
+        null,
+        "key.keyboard.unknown"
+      ],
+      [
+        "key.spectatorOutlines",
+        null,
+        "key.keyboard.unknown"
+      ]
+    ],
+    "onlyOwn": [
+      "key.debug.environmentAttributeOptions"
+    ],
+    "onlyH": []
+  },
+  "files": [
+    {
+      "path": "crates/horizon-client-input/src/held.rs",
+      "final_blob": "03e7bc188d00d1b5ab783d048d7c5ed1312866d7",
+      "comparison_blob": "03e7bc188d00d1b5ab783d048d7c5ed1312866d7",
+      "file_equal": true,
+      "inline_tests_found": 3,
+      "apis": [
+        "Source",
+        "HeldKeys",
+        "held",
+        "raw",
+        "press",
+        "release",
+        "held_by",
+        "release_source",
+        "insert",
+        "remove",
+        "clear",
+        "is_empty"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client-input/src/held.rs"
+    },
+    {
+      "path": "crates/horizon-client-input/src/keybinds.rs",
+      "final_blob": "aa3eefaf5b750efc72b50dcf9116a2da22d881e7",
+      "comparison_blob": "aa3eefaf5b750efc72b50dcf9116a2da22d881e7",
+      "file_equal": true,
+      "inline_tests_found": 11,
+      "apis": [
+        "MAPPINGS",
+        "crate_mappings",
+        "HORIZON_MAPPINGS",
+        "all_mappings",
+        "is_toggle",
+        "CATEGORIES",
+        "key_code",
+        "key_name",
+        "mouse_name",
+        "mouse_button",
+        "learn_layout",
+        "learn_layout"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client-input/src/keybinds.rs"
+    },
+    {
+      "path": "crates/horizon-client-input/src/keymapping.rs",
+      "final_blob": "dc5478afb9f5cf91603e8503612ccc4589429fad",
+      "comparison_blob": "543e1bce1e2e716574bd770c26e3d20a68838a10",
+      "file_equal": false,
+      "inline_tests_found": 12,
+      "apis": [
+        "KeyState",
+        "plain",
+        "toggle",
+        "click",
+        "consume_click",
+        "set_down",
+        "key",
+        "button",
+        "pad_toggle",
+        "should_set_on_ingame_focus",
+        "release",
+        "reset"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client-input/src/keymapping.rs"
+    },
+    {
+      "path": "crates/horizon-client-render/src/biome.rs",
+      "final_blob": "29185f3ac3517edcbc5150c1171c2ed18f5fd07f",
+      "comparison_blob": "2e97d90c1efccb0779d2c4ccc3dbba68b6a0eeea",
+      "file_equal": false,
+      "inline_tests_found": 21,
+      "apis": [
+        "GrassModifier",
+        "parse_entries",
+        "SpawnCost",
+        "parse_costs",
+        "BiomeInfo",
+        "temperature_at",
+        "snows_at",
+        "Biomes",
+        "identifier_order",
+        "mod_biome_files",
+        "load",
+        "load_for_server"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client-render/src/biome.rs"
+    },
+    {
+      "path": "crates/horizon-client-render/src/block_entity_anim.rs",
+      "final_blob": "06827a17ee1a799e6f9ef220350db86541761f84",
+      "comparison_blob": "c56fd4ab765d169c46f162dfed9e4853e5faedc7",
+      "file_equal": false,
+      "inline_tests_found": 1,
+      "apis": [
+        "DIRECTIONS",
+        "from_3d_data_value",
+        "direction_index",
+        "ChestLid",
+        "trigger_event",
+        "tick",
+        "get_openness",
+        "combined_openness",
+        "chest_lid_x_rot",
+        "EnchantingBook",
+        "mth_frac",
+        "BookRender"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client-render/src/block_entity_anim.rs"
+    },
+    {
+      "path": "crates/horizon-client-render/src/breaking.rs",
+      "final_blob": "9e47ae75f582dece4911fb2b24ee81b3ab99bd6f",
+      "comparison_blob": "9e47ae75f582dece4911fb2b24ee81b3ab99bd6f",
+      "file_equal": true,
+      "inline_tests_found": 6,
+      "apis": [
+        "decal_uv",
+        "stage_light",
+        "CrackSprite",
+        "geometry",
+        "entity_geometry"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client-render/src/breaking.rs"
+    },
+    {
+      "path": "crates/horizon-client-render/src/light.rs",
+      "final_blob": "92cfde9359ff0de204beb3b49f6e39ac165e0afa",
+      "comparison_blob": "379053d0d1c4e122411f3186abf8c0256399c0f2",
+      "file_equal": false,
+      "inline_tests_found": 35,
+      "apis": [
+        "LightTables",
+        "new",
+        "load",
+        "load_with_occlusion",
+        "emission",
+        "dampening",
+        "differs",
+        "any_dynamic",
+        "is_dynamic",
+        "holds_dynamic",
+        "dynamic_cells",
+        "release_scratch"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client-render/src/light.rs"
+    },
+    {
+      "path": "crates/horizon-protocol/src/chunk.rs",
+      "final_blob": "944748a9f4f17f416047d10c1bd227c958198425",
+      "comparison_blob": "6086eddc41ef84dac41ab5c4ebbb0c04415347ae",
+      "file_equal": false,
+      "inline_tests_found": 13,
+      "apis": [
+        "BLOCKS",
+        "BIOMES",
+        "Strategy",
+        "entries",
+        "storage_get",
+        "storage_len",
+        "Paletted",
+        "read",
+        "read_prefixed",
+        "write",
+        "wire_size",
+        "get"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-protocol/src/chunk.rs"
+    },
+    {
+      "path": "crates/horizon-protocol/src/registry.rs",
+      "final_blob": "2a25541a9a29fdd6bd039eae3ca15beaa78f36d2",
+      "comparison_blob": "9488c6254a1851ebe3ae11ba06b141ee71576011",
+      "file_equal": false,
+      "inline_tests_found": 12,
+      "apis": [
+        "Ids",
+        "from_names",
+        "name",
+        "id",
+        "Builtin",
+        "SyncedNames",
+        "id",
+        "load",
+        "parse",
+        "get",
+        "find",
+        "Dynamic"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-protocol/src/registry.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/damage_reduction.rs",
+      "final_blob": "14dbd5f083b12baa42aa930b4b096405f5e8087c",
+      "comparison_blob": "14dbd5f083b12baa42aa930b4b096405f5e8087c",
+      "file_equal": true,
+      "inline_tests_found": 0,
+      "apis": [
+        "Bypass",
+        "DamageReductionWorld",
+        "armor_from_attribute",
+        "after_armor",
+        "after_magic"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/damage_reduction.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/entity_move.rs",
+      "final_blob": "1b4cf054ff950c31b432644fb01c0f535a2700e9",
+      "comparison_blob": "22dd20f2099fecb8e66a1d57b8b6175197aedd84",
+      "file_equal": false,
+      "inline_tests_found": 0,
+      "apis": [
+        "MoverType",
+        "CollisionFlags",
+        "MovementRecord",
+        "MovementHistory",
+        "fn",
+        "records",
+        "add",
+        "remove_latest",
+        "clear",
+        "EntityMoveWorld",
+        "horizontal_axis_blocked",
+        "move_entity"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/entity_move.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/living_air.rs",
+      "final_blob": "3e8037a3cd05591d051cb3c48d6b4f279b57f416",
+      "comparison_blob": "3e8037a3cd05591d051cb3c48d6b4f279b57f416",
+      "file_equal": true,
+      "inline_tests_found": 2,
+      "apis": [
+        "LivingAirWorld",
+        "ClimbMotion",
+        "VANILLA",
+        "modified_friction",
+        "input_vector",
+        "move_relative",
+        "handle_on_climbable",
+        "friction_influenced_speed",
+        "relative_friction_movement",
+        "travel_in_air"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/living_air.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/player_equipment.rs",
+      "final_blob": "56826951d53d45e0915b5405d2092cd266faa0c6",
+      "comparison_blob": "56826951d53d45e0915b5405d2092cd266faa0c6",
+      "file_equal": true,
+      "inline_tests_found": 0,
+      "apis": [
+        "InteractionHand",
+        "slot",
+        "get",
+        "set",
+        "is_empty",
+        "EquipWorld",
+        "set_item_slot",
+        "get_hand",
+        "set_hand"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/player_equipment.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/player_food.rs",
+      "final_blob": "c7869799a526fc677016d29f4edf7a3e254f6fa5",
+      "comparison_blob": "c7869799a526fc677016d29f4edf7a3e254f6fa5",
+      "file_equal": true,
+      "inline_tests_found": 0,
+      "apis": [
+        "PlayerFoodWorld",
+        "cause_exhaustion",
+        "can_eat",
+        "enough_food_for_manoeuvres",
+        "StoredPlayerFood"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/player_food.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/player_health.rs",
+      "final_blob": "2bcc3da237e1bc68acfe60eb298f7ec4f4421427",
+      "comparison_blob": "2bcc3da237e1bc68acfe60eb298f7ec4f4421427",
+      "file_equal": true,
+      "inline_tests_found": 0,
+      "apis": [
+        "PlayerHealthWorld",
+        "absorption",
+        "internal_set_absorption",
+        "PlayerFloatIds",
+        "PlayerHealthError",
+        "PlayerAttributeHealth",
+        "new",
+        "heal",
+        "set_health",
+        "set_absorption",
+        "absorption",
+        "heal_naturally"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/player_health.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/player_inventory.rs",
+      "final_blob": "4282ce4b2db47381b9c0010d9b3d35273824aea7",
+      "comparison_blob": "4282ce4b2db47381b9c0010d9b3d35273824aea7",
+      "file_equal": true,
+      "inline_tests_found": 0,
+      "apis": [
+        "EntityEquipment",
+        "new",
+        "get",
+        "set",
+        "clear",
+        "entries",
+        "InventoryError",
+        "InventoryRules",
+        "PlayerInventory",
+        "new",
+        "stacks",
+        "set_non_equipment"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/player_inventory.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/player_travel.rs",
+      "final_blob": "c9e6bfb38fbffdc65bafbde0183d551ab58baca1",
+      "comparison_blob": "c9e6bfb38fbffdc65bafbde0183d551ab58baca1",
+      "file_equal": true,
+      "inline_tests_found": 0,
+      "apis": [
+        "PlayerTravelWorld",
+        "travel",
+        "flying_speed",
+        "affected_by_fluids"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/player_travel.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/region.rs",
+      "final_blob": "ef5d1565e945208903da772c512de900014a57b6",
+      "comparison_blob": "a11e8260f01112696c015de8bd9abc14c439c8f4",
+      "file_equal": false,
+      "inline_tests_found": 26,
+      "apis": [
+        "set_sync_chunk_writes",
+        "ChunkRecord",
+        "from_nbt",
+        "nbt",
+        "RegionFile",
+        "position_from_path",
+        "forget_replaced_headers",
+        "position",
+        "open",
+        "open_strict",
+        "open_writable",
+        "write"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/region.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/world_movement.rs",
+      "final_blob": "3377c59c1f9c29b2352391a415a91ca95f093471",
+      "comparison_blob": "504b717944b65552e50de7508b38fbecfc2c1307",
+      "file_equal": false,
+      "inline_tests_found": 3,
+      "apis": [
+        "EntityMovementWorld",
+        "MovementRequest",
+        "resolve_world_movement",
+        "CollisionCheckRequest",
+        "no_world_collision",
+        "in_range_of_ground"
+      ],
+      "inspected": true,
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/world_movement.rs"
+    }
+  ],
+  "additional_inspected": [
+    {
+      "path": "crates/horizon-world/src/food.rs",
+      "sha": "39455c76ffa5dda2d64f531434559f6f881115b0",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/food.rs"
+    },
+    {
+      "path": "crates/horizon-client/src/game/items/held_items.rs",
+      "sha": "88f8eb4bf207abb0dfa3d73c5f4f227d43e32c2b",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client/src/game/items/held_items.rs"
+    },
+    {
+      "path": "crates/horizon-client/src/game/items/hand.rs",
+      "sha": "ad74591caf066cd6adbd7c0941f24a4414337112",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client/src/game/items/hand.rs"
+    },
+    {
+      "path": "crates/horizon-world/src/living_health.rs",
+      "sha": "53425c6bae906cf571f58bd8698ac87ff070e8bb",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-world/src/living_health.rs"
+    },
+    {
+      "path": "crates/horizon-client/src/mobs/living.rs",
+      "sha": "9bcab0406e8203045c5af5a3e6309963cfc40f9b",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client/src/mobs/living.rs"
+    },
+    {
+      "path": "crates/horizon-client/src/entities.rs",
+      "sha": "029789fca1bea298879ae000141c9590709d1086",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client/src/entities.rs"
+    },
+    {
+      "path": "crates/horizon-client/src/mobs.rs",
+      "sha": "8c24ee7fcff5ce1c74dffeb1ab384c2239749ab4",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client/src/mobs.rs"
+    },
+    {
+      "path": "LICENSE",
+      "sha": "e0b3a21b57ea21c95b51b4e8ba5d39a290fa94bf",
+      "url": "https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/LICENSE"
+    }
+  ]
+}
