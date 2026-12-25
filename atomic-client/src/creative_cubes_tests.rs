@@ -15,7 +15,11 @@ fn every_admitted_creative_cube_round_trips_as_its_own_stable_id() {
 
     let registry = CubeRegistry::embedded();
     let mut placed = Vec::new();
-    for (i, cube) in registry.entries().enumerate() {
+    for (i, cube) in registry
+        .entries()
+        .filter(|row| !row.is_expansion())
+        .enumerate()
+    {
         let at = [-10 + i as i32 % 17, 1, 2 + i as i32 / 17];
         let support = [at[0], 0, at[2]];
         assert!(world.place_shared_against(at, support, cube));
@@ -116,4 +120,86 @@ fn creative_shared_records_require_occupancy_exact_key_and_unique_state_without_
         hit(&world, [0.5, 1.5, -0.5], [0., 0., 1.], 4.).unwrap().0,
         [0, 1, 1]
     );
+}
+
+#[test]
+fn expansion_placed_removed_and_preserved_with_separate_v7_backup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("world.json");
+    let v6 = tmp.path().join("world.pre-shared-v6.json");
+    let v7 = tmp.path().join("world.pre-creative-v7.json");
+    let mut world = World::starter();
+    world.save(&path).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let registry = CubeRegistry::embedded();
+    let legacy = registry.by_java("minecraft:black_concrete").unwrap();
+    assert!(world.place_shared_against([0, 1, 1], [0, 0, 1], legacy));
+    world.save_creative(&path).unwrap();
+    let pre_upgrade = std::fs::read(&path).unwrap();
+    assert_eq!(std::fs::read(&v6).unwrap(), original);
+    assert!(!v7.exists());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&pre_upgrade).unwrap()["version"],
+        6
+    );
+    world = World::open_creative(&path).unwrap();
+    world.save_creative(&path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), pre_upgrade);
+    let mut placed = Vec::new();
+    for (i, cube) in registry
+        .entries()
+        .filter(|row| row.is_expansion())
+        .enumerate()
+    {
+        let at = [-10 + i as i32 % 16, 1, 3 + i as i32 / 16];
+        let support = [at[0], 0, at[2]];
+        assert!(world.place_shared_against(at, support, cube));
+        assert!(!world.place_shared_against(at, support, cube));
+        assert!(
+            matches!(world.block_at(at),Some(BlockAt::Shared(row)) if row.atomic_key()==cube.atomic_key())
+        );
+        assert_eq!(
+            world.collision_boxes(at)[0],
+            cube.bounds(CubeChannel::Collision).map(|b| b.at(at))
+        );
+        assert_eq!(
+            world.shape(at),
+            cube.bounds(CubeChannel::Selection).map(|b| b.at(at))
+        );
+        placed.push((at, cube.atomic_key()));
+    }
+    assert_eq!(placed.len(), 32);
+    world.save_creative(&path).unwrap();
+    assert_eq!(std::fs::read(&v7).unwrap(), pre_upgrade);
+    let newer = std::fs::read(&path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&newer).unwrap()["version"],
+        7
+    );
+    assert!(World::open(&path).is_err());
+    let mut malformed: serde_json::Value = serde_json::from_slice(&newer).unwrap();
+    malformed["version"] = 6.into();
+    assert!(World::from_creative_document(serde_json::from_value(malformed).unwrap()).is_err());
+    world = World::open_creative(&path).unwrap();
+    for &(at, id) in &placed {
+        assert!(
+            matches!(world.block_at(at),Some(BlockAt::Shared(found)) if found.atomic_key()==id)
+        );
+    }
+    world.save_creative(&path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), newer);
+    for (at, _) in placed {
+        assert!(world.set(at, false));
+        assert!(world.block_at(at).is_none());
+    }
+    assert!(
+        matches!(world.block_at([0,1,1]),Some(BlockAt::Shared(found)) if found.atomic_key()==legacy.atomic_key())
+    );
+    world.save_creative(&path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap()["version"],
+        7
+    );
+    assert_eq!(std::fs::read(&v7).unwrap(), pre_upgrade);
+    assert_eq!(std::fs::read(&v6).unwrap(), original);
 }

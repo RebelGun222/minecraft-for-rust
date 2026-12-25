@@ -138,3 +138,16 @@ files = [
     { path = "atomic-client/src/offsets264.rs", sha256 = "a08ed21410c4d64b5e710b7d368acf914771d780ee73f1fcb391ad278d4e74c7" },
     { path = "third_party/go-mclib-position/LICENSE-MIT", sha256 = "23e11a7363b74bd355e658aa4950e566f2ebf99ef03dbb0bd9a6beb0ab7dedbe" },
 ]
+
+[[candidate]]
+name = "azalea-mining-arithmetic-reference"
+repo = "https://github.com/azalea-rs/azalea"
+revision = "2eb043fc973200e4bc363c03a0d5c30958bc65b0"
+path = "azalea-entity/src/mining.rs"
+license = "MIT"
+sha256 = "4a3357f59948afbdb956d8cf1d36b64de605ea87b7d14a344f38026f6b7e7b85"
+features = []
+adapter = "atomic-client/src/harvest264.rs"
+verification = "cargo test --locked --manifest-path atomic-client/Cargo.toml harvest264 and tools/test_atomic264_harvest.py"
+decision = "probe only: numerical comparator, not 26.4 dataset, no Azalea code or runtime dependency shipped"
+imported_files = []

@@ -168,6 +168,93 @@ fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
     })
 }
 
+/// Procedural Atomic placeholder (not an imported or reconstructed Java image).
+/// The optional named own art and authorized local pack retain precedence.
+fn expansion_placeholder(key: &str) -> Option<RgbaImage> {
+    let path = key.strip_prefix("block/")?.strip_suffix(".png")?;
+    let registry = crate::shared_cubes::CubeRegistry::embedded();
+    let row = registry.by_atomic(&format!("atomic:{path}"))?;
+    if !row.is_expansion() {
+        return None;
+    }
+    let family = row.family_name();
+    let rgb: [u8; 3] = match family {
+        "wool" => match path.strip_suffix("_wool")? {
+            "white" => [222, 225, 222],
+            "orange" => [230, 130, 58],
+            "magenta" => [185, 72, 168],
+            "light_blue" => [101, 175, 218],
+            "yellow" => [233, 211, 74],
+            "lime" => [141, 199, 66],
+            "pink" => [223, 144, 177],
+            "gray" => [88, 94, 100],
+            "light_gray" => [160, 164, 166],
+            "cyan" => [67, 168, 173],
+            "purple" => [146, 94, 192],
+            "blue" => [78, 109, 185],
+            "brown" => [138, 90, 58],
+            "green" => [99, 141, 74],
+            "red" => [192, 75, 79],
+            "black" => [47, 50, 59],
+            _ => return None,
+        },
+        "planks" => match path.strip_suffix("_planks")? {
+            "spruce" => [127, 87, 62],
+            "birch" => [218, 190, 126],
+            "jungle" => [176, 116, 76],
+            "acacia" => [199, 119, 79],
+            "cherry" => [229, 164, 168],
+            "dark_oak" => [91, 70, 53],
+            "pale_oak" => [209, 207, 187],
+            "mangrove" => [147, 65, 56],
+            "poplar" => [209, 182, 99],
+            "bamboo" => [196, 184, 76],
+            "crimson" => [140, 74, 112],
+            "warped" => [57, 148, 136],
+            _ => return None,
+        },
+        "stone_bricks" => match path {
+            "stone_bricks" => [125, 133, 145],
+            "mossy_stone_bricks" => [110, 136, 100],
+            "cracked_stone_bricks" => [108, 114, 124],
+            "chiseled_stone_bricks" => [151, 145, 141],
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(RgbaImage::from_fn(16, 16, |x, y| {
+        // Simple, original geometric swatches. Material class and colour are
+        // distinguishable even with zero local artwork.
+        let shift: i16 = match family {
+            "wool" => {
+                if (x + y) % 2 == 0 {
+                    8
+                } else {
+                    -8
+                }
+            }
+            "planks" => {
+                if y % 4 == 0 {
+                    -28
+                } else if (x + y / 4 * 3) % 7 == 0 {
+                    10
+                } else {
+                    0
+                }
+            }
+            "stone_bricks" => {
+                if y % 8 == 0 || (x + y / 8 * 4) % 8 == 0 {
+                    -35
+                } else {
+                    ((x * 3 + y * 5) % 9) as i16 - 4
+                }
+            }
+            _ => 0,
+        };
+        let [r, g, b] = rgb.map(|c| (i16::from(c) + shift).clamp(0, 255) as u8);
+        image::Rgba([r, g, b, 255])
+    }))
+}
 pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
     if source == Source::Placeholder {
         material.tint()
@@ -229,6 +316,12 @@ impl GpuArt {
                 let index = gpu.blocks.len();
                 gpu.blocks.push((app::upload(&pixels.rgba), pixels.source));
                 index
+            } else if let Some(placeholder) = expansion_placeholder(key) {
+                let index = gpu.blocks.len();
+                eprintln!("Atomic game texture: {key} / 16x16 / Placeholder");
+                gpu.blocks
+                    .push((app::upload(&placeholder), Source::Placeholder));
+                index
             } else {
                 let (w, h) = fallback.dimensions();
                 eprintln!("Atomic game texture: {key} / {w}x{h} / Placeholder");
@@ -289,6 +382,57 @@ mod shared_tests {
         let mut bytes = Cursor::new(Vec::new());
         image.write_to(&mut bytes, ImageOutputFormat::Png).unwrap();
         bytes.into_inner()
+    }
+
+    #[test]
+    fn expansion_has_unique_original_placeholder_and_respects_existing_precedence() {
+        let registry = crate::shared_cubes::CubeRegistry::embedded();
+        let mut swatches = std::collections::BTreeSet::new();
+        for row in registry.entries() {
+            let key = row.texture(crate::shared_cubes::Face::PositiveY);
+            let pixels = expansion_placeholder(key);
+            if row.is_expansion() {
+                let pixels = pixels.unwrap();
+                assert_eq!(pixels.dimensions(), (16, 16));
+                assert!(
+                    swatches.insert(pixels.into_raw()),
+                    "duplicate placeholder: {key}"
+                );
+            } else {
+                assert!(pixels.is_none())
+            }
+        }
+        assert_eq!(swatches.len(), 32);
+        let key = "block/birch_planks.png";
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join("textures/block")).unwrap();
+        fs::write(home.path().join("textures").join(key), rgba_png(167)).unwrap();
+        let mut zip = ZipWriter::new(
+            fs::File::create(home.path().join(crate::resource_packs::ARCHIVE_NAME)).unwrap(),
+        );
+        zip.start_file("pack.mcmeta", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        zip.start_file(
+            format!("assets/minecraft/textures/{key}"),
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(&rgba_png(64)).unwrap();
+        zip.finish().unwrap();
+        let art = ArtInput {
+            root: Some(home.path().to_path_buf()),
+            pack: Arc::new(LocalPack::scan(home.path())),
+        };
+        assert_eq!(art.pack.loaded(), 0);
+        assert_eq!(art.pack.supplemental_loaded(), 0);
+        assert_eq!(shared_block_pixels(&art, key).unwrap().source, Source::Own);
+        fs::remove_file(home.path().join("textures").join(key)).unwrap();
+        assert_eq!(
+            shared_block_pixels(&art, key).unwrap().source,
+            Source::LocalPack
+        );
+        assert!(expansion_placeholder("block/oak_planks.png").is_none());
     }
 
     #[test]

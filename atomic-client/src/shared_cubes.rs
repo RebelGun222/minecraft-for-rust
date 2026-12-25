@@ -49,18 +49,27 @@ pub enum Face {
 enum Family {
     Concrete,
     Terracotta,
+    Planks,
+    StoneBricks,
+    Wool,
 }
 impl Family {
     fn name(self) -> &'static str {
         match self {
             Self::Concrete => "concrete",
             Self::Terracotta => "terracotta",
+            Self::Planks => "planks",
+            Self::StoneBricks => "stone_bricks",
+            Self::Wool => "wool",
         }
     }
     fn physical(self) -> (f32, f32) {
         match self {
             Self::Concrete => (1.8, 1.8),
             Self::Terracotta => (1.25, 4.2),
+            Self::Planks => (2., 3.),
+            Self::StoneBricks => (1.5, 6.),
+            Self::Wool => (0.8, 0.8),
         }
     }
 }
@@ -69,6 +78,7 @@ impl Family {
 #[serde(rename_all = "lowercase")]
 pub enum MinimumTool {
     Wood,
+    None,
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,7 +112,8 @@ impl CubeEntry {
                 .strip_suffix(family)
                 .and_then(|part| part.strip_suffix('_'))
                 .is_some_and(|color| COLORS.contains(&color));
-        if !same_family
+        if self.is_expansion()
+            || !same_family
             || self.java_key != format!("minecraft:{local}")
             || self.item_key != self.block_key
             || self.texture != format!("block/{local}.png")
@@ -110,6 +121,7 @@ impl CubeEntry {
             return Err("Invalid shared-cube block, texture, state or item binding".into());
         }
         if (self.hardness, self.blast_resistance) != self.family.physical()
+            || self.minimum_tool != MinimumTool::Wood
             || self.stack != 64
             || self.blocked_light != 15
             || self.emitted_light != 0
@@ -118,6 +130,13 @@ impl CubeEntry {
             return Err("Unreviewed shared-cube facts".into());
         }
         Ok(())
+    }
+    /// New identities are only legal in Creative save v7. The older 33 remain v6.
+    pub fn is_expansion(&self) -> bool {
+        matches!(
+            self.family,
+            Family::Planks | Family::StoneBricks | Family::Wool
+        )
     }
     pub fn atomic_key(&self) -> &str {
         &self.block_key
@@ -141,11 +160,19 @@ impl CubeEntry {
         match channel {
             Channel::Visual => Some(Aabb::FULL), // our render mesh, not a camera/visibility box
             _ => {
-                let physical=match channel {Channel::Collision=>crate::shapes264::Channel::Collision,
-                    Channel::Selection=>crate::shapes264::Channel::Outline,Channel::Occlusion=>crate::shapes264::Channel::Occlusion,
-                    Channel::Interaction=>crate::shapes264::Channel::Interaction,_=>unreachable!()};
-                let id=*self.state264.get_or_init(||crate::registry264::registry().default_state(&self.java_key).expect("reviewed shared cube"));
-                crate::shapes264::shapes().single(id,physical)
+                let physical = match channel {
+                    Channel::Collision => crate::shapes264::Channel::Collision,
+                    Channel::Selection => crate::shapes264::Channel::Outline,
+                    Channel::Occlusion => crate::shapes264::Channel::Occlusion,
+                    Channel::Interaction => crate::shapes264::Channel::Interaction,
+                    _ => unreachable!(),
+                };
+                let id = *self.state264.get_or_init(|| {
+                    crate::registry264::registry()
+                        .default_state(&self.java_key)
+                        .expect("reviewed shared cube")
+                });
+                crate::shapes264::shapes().single(id, physical)
             }
         }
     }
@@ -223,9 +250,114 @@ impl CubeRegistry {
     pub fn embedded() -> &'static Self {
         static REGISTRY: OnceLock<CubeRegistry> = OnceLock::new();
         REGISTRY.get_or_init(|| {
-            Self::parse(include_bytes!("../assets/shared-cubes-26.3.json"))
-                .expect("pinned Atomic shared cube facts")
+            let mut registry = Self::parse(include_bytes!("../assets/shared-cubes-26.3.json"))
+                .expect("pinned Atomic shared cube facts");
+            registry
+                .add_expansion()
+                .expect("pinned 26.4 Creative cube admission");
+            registry
         })
+    }
+    /// One conservative model admission rule; tag members are not manually enumerated.
+    /// No stateful, falling, transparent, interactive or position-dependent blocks.
+    /// The new groups are supported in Creative only, not a survival mining engine.
+    fn add_expansion(&mut self) -> Result<(), String> {
+        use crate::shapes264::{Channel as Physical, Evidence, shapes};
+        let reg = crate::registry264::registry();
+        let physical = shapes();
+        for (family, expected) in [
+            (Family::Planks, 12),
+            (Family::StoneBricks, 4),
+            (Family::Wool, 16),
+        ] {
+            let tag = format!("minecraft:{}", family.name());
+            let mut count = 0;
+            for java in reg
+                .item_keys()
+                .filter(|key| reg.in_item_tag(&tag, key) == Some(true))
+            {
+                // Legacy Material::Planks / atomic:planks already owns oak's Java identity.
+                if java == "minecraft:oak_planks" {
+                    continue;
+                }
+                if reg.in_block_tag(&tag, java) != Some(true) {
+                    return Err(format!("Tag identity mismatch: {java}"));
+                }
+                let state = reg.state_id(java, &[]).ok_or("Stateful shared cube")?;
+                let item = reg.item(java).ok_or("Invalid item binding")?;
+                let props = physical
+                    .properties(java)
+                    .ok_or("Missing physical properties")?;
+                let needs_pickaxe = family == Family::StoneBricks;
+                if reg.default_state(java) != Some(state)
+                    || item.stack_size != 64
+                    || item.max_damage != 0
+                    || props.item != Some(java)
+                    || props.position_offset
+                    || props.friction != 0.6
+                    || props.requires_tool != needs_pickaxe
+                    || (props.hardness as f32, props.blast_resistance as f32) != family.physical()
+                    || (needs_pickaxe
+                        && (reg.in_block_tag("minecraft:mineable/pickaxe", java) != Some(true)
+                            || reg.in_block_tag("minecraft:incorrect_for_wooden_tool", java)
+                                != Some(false)))
+                {
+                    return Err(format!("Unreviewed Creative property: {java}"));
+                }
+                for ch in [Physical::Outline, Physical::Collision, Physical::Occlusion] {
+                    let sample = physical.sample(state, ch).ok_or("Missing cube shape")?;
+                    let expected = if ch == Physical::Occlusion {
+                        Evidence::OneStaticTable
+                    } else {
+                        Evidence::TwoStaticTables
+                    };
+                    if sample.evidence != expected || sample.boxes != [Aabb::FULL] {
+                        return Err(format!("Unsupported cube shape: {java}"));
+                    }
+                }
+                if !physical
+                    .sample(state, Physical::Interaction)
+                    .ok_or("Missing interaction shape")?
+                    .boxes
+                    .is_empty()
+                {
+                    return Err(format!("Interactive cube not admitted: {java}"));
+                }
+                let local = java
+                    .strip_prefix("minecraft:")
+                    .ok_or("Invalid canonical identity")?;
+                let atomic = format!("atomic:{local}");
+                let row = CubeEntry {
+                    state264: OnceLock::from(state),
+                    block_key: atomic.clone(),
+                    java_key: java.into(),
+                    item_key: atomic.clone(),
+                    texture: format!("block/{local}.png"),
+                    family,
+                    hardness: props.hardness as f32,
+                    blast_resistance: props.blast_resistance as f32,
+                    minimum_tool: if needs_pickaxe {
+                        MinimumTool::Wood
+                    } else {
+                        MinimumTool::None
+                    },
+                    stack: 64,
+                    blocked_light: 15,
+                    emitted_light: 0,
+                    break_ticks: serde_json::Value::Null,
+                };
+                if self.by_java.insert(java.into(), atomic.clone()).is_some()
+                    || self.rows.insert(atomic, row).is_some()
+                {
+                    return Err(format!("Duplicate Creative identity: {java}"));
+                }
+                count += 1;
+            }
+            if count != expected {
+                return Err(format!("Incomplete 26.4 tag {tag}: {count}/{expected}"));
+            }
+        }
+        Ok(())
     }
     pub fn len(&self) -> usize {
         self.rows.len()

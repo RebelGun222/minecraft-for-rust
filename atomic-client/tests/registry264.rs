@@ -114,3 +114,16 @@ fn exactly_the_verified_five_crafting_remainders_not_use_remainders() {
     }
     assert_eq!(r.item("minecraft:potion").unwrap().crafting_remainder, None);
 }
+
+#[test]
+fn single_property_lookup_matches_full_decoding_for_every_state() {
+    let r = atomic_client::registry264::registry();
+    for id in 0..37840 {
+        let state = r.state_key(id).unwrap();
+        for (k, v) in state.properties {
+            assert_eq!(r.state_property(id, k), Some(v), "{id} {k}");
+        }
+        assert!(r.state_property(id, "atomic:not_a_property").is_none());
+    }
+    assert!(r.state_property(37840, "type").is_none());
+}

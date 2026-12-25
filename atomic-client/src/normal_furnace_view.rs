@@ -436,6 +436,7 @@ mod replay {
     pub(crate) fn ordinary_furnace_replay(root: &std::path::Path) -> Result<(), crate::Failure> {
         let d = tempfile::tempdir_in(root)?;
         let path = d.path().join("survival.json");
+        Survival::new().save(&Survival::starter_world(), &path)?;
         let (mut w, mut s) = Survival::open(&path)?;
         s.save(&w, &path)?;
         let old = std::fs::read(&path)?;
@@ -590,9 +591,195 @@ mod replay {
         check!(prior.thermal.is_empty());
         Ok(())
     }
+    /// Real v10 new ordinary world. No inventory setup, injected materials, or
+    /// arbitrary output grant: all products travel through mine/pickup/grid/furnace.
+    pub(crate) fn ordinary_iron_replay(root: &std::path::Path) -> Result<(), crate::Failure> {
+        let d = tempfile::tempdir_in(root)?;
+        let path = d.path().join("survival.json");
+        let (mut w, mut s) = Survival::open(&path)?;
+        s.save(&w, &path)?;
+        let birth: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        check_eq!(birth["version"], 10);
+        check!(s.slots.iter().all(Option::is_none));
+        for cell in [[0, 2, 4], [0, 1, 3], [0, 1, 2], [4, 1, 1], [5, 1, 1]] {
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, 8, u16::MAX),
+                Mining::Broken
+            );
+            check_eq!(s.pickup(cell.map(|n| n as f32 + 0.5), 10), 1);
+        }
+        check_eq!(s.count(Item::Log), 5);
+        // Keep one log in reserve. Four logs produce 16 planks.
+        for _ in 0..4 {
+            craft(&mut s, Station::Hands, &[(Item::Log, &[0])], Item::Planks)?;
+        }
+        craft(
+            &mut s,
+            Station::Hands,
+            &[(Item::Planks, &[0, 1, 3, 4])],
+            Item::Workbench,
+        )?;
+        for _ in 0..2 {
+            craft(
+                &mut s,
+                Station::Hands,
+                &[(Item::Planks, &[0, 3])],
+                Item::Stick,
+            )?;
+        }
+        let bench = [0, 1, 5];
+        check!(s.place_against(&mut w, bench, [0, 0, 5], hot(&s, Item::Workbench)?));
+        check_eq!(w.material(bench), Some(Material::CraftingTable));
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[(Item::Planks, &[0, 1, 2]), (Item::Stick, &[4, 7])],
+            Item::WoodenPickaxe,
+        )?;
+        let wood_pick = hot(&s, Item::WoodenPickaxe)?;
+        // Wrong harvest: bare hand may destroy ore with zero yield, wooden pick
+        // does the same but spends one of its existing durability units.
+        let hand = [6, 1, 1];
+        check_eq!(
+            s.mine(&mut w, Some(hand), true, 8, 299),
+            Mining::Progress(299, 300)
+        );
+        check_eq!(s.mine(&mut w, Some(hand), true, 8, 1), Mining::Broken);
+        check!(s.drops.is_empty());
+        let wood = [6, 1, 2];
+        check_eq!(
+            s.mine(&mut w, Some(wood), true, wood_pick, 149),
+            Mining::Progress(149, 150)
+        );
+        check_eq!(
+            s.mine(&mut w, Some(wood), true, wood_pick, 1),
+            Mining::Broken
+        );
+        check!(s.drops.is_empty());
+        check_eq!(s.slots[wood_pick].ok_or("Wood pick missing")?.wear, 1);
+        for cell in [
+            [0, 0, 2],
+            [-1, 0, 2],
+            [1, 0, 2],
+            [3, 0, 2],
+            [3, 0, 3],
+            [3, 0, 4],
+            [4, 0, 2],
+            [4, 0, 3],
+            [5, 0, 2],
+            [5, 0, 3],
+            [5, 0, 4],
+        ] {
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, wood_pick, u16::MAX),
+                Mining::Broken
+            );
+            check_eq!(s.pickup(cell.map(|n| n as f32 + 0.5), 10), 1);
+        }
+        check_eq!(s.count(Item::Cobblestone), 11);
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[(Item::Cobblestone, &[0, 1, 2]), (Item::Stick, &[4, 7])],
+            Item::StonePickaxe,
+        )?;
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[(Item::Cobblestone, &[0, 1, 2, 3, 5, 6, 7, 8])],
+            Item::Furnace,
+        )?;
+        let stone_pick = hot(&s, Item::StonePickaxe)?;
+        for z in 3..=5 {
+            let cell = [6, 1, z];
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, stone_pick, 22),
+                Mining::Progress(22, 23)
+            );
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, stone_pick, 1),
+                Mining::Broken
+            );
+            check_eq!(s.pickup(cell.map(|n| n as f32 + 0.5), 10), 1);
+        }
+        check_eq!(s.count(Item::RawIron), 3);
+        check_eq!(s.slots[stone_pick].ok_or("Stone pick missing")?.wear, 3);
+        let cell = [1, 1, 5];
+        check!(s.place_against(&mut w, cell, [1, 0, 5], hot(&s, Item::Furnace)?));
+        let target = crate::slab_practice::select(&w, [1.5, 2.62, 7.5], [0., -0.4, -1.], 5.)
+            .ok_or("Furnace ray missed")?;
+        check_eq!(target.cell, cell);
+        let mut editor = Editor::new(cell);
+        let raw = hot(&s, Item::RawIron)?;
+        editor.click(&mut s, Slot::Hot(raw), Mouse::Left)?;
+        editor.click(&mut s, Slot::Input, Mouse::Left)?;
+        let planks = hot(&s, Item::Planks)?;
+        editor.click(&mut s, Slot::Hot(planks), Mouse::Left)?;
+        editor.click(&mut s, Slot::Fuel, Mouse::Right)?;
+        editor.click(&mut s, Slot::Fuel, Mouse::Right)?;
+        editor.close(&mut s)?;
+        check_eq!(s.tick_thermal(199), 0);
+        s.save(&w, &path)?;
+        let (w, mut s) = Survival::open(&path)?;
+        check_eq!(s.tick_thermal(401), 3);
+        let station = s.thermal.get(&cell).ok_or("Furnace state missing")?;
+        check_eq!(
+            station
+                .stack(ThermalSlot::Output)
+                .ok_or("Missing iron result")?
+                .count,
+            3
+        );
+        let mut editor = Editor::new(cell);
+        editor.click_with_roll(&mut s, Slot::Output, Mouse::Left, || 0.)?;
+        editor.close(&mut s)?;
+        check_eq!(s.count(Item::IronIngot), 3);
+        check_eq!(s.count(Item::RawIron), 0);
+        let iron_pick = catalog()
+            .item_from_java("minecraft:iron_pickaxe")
+            .ok_or("Missing iron pick registry row")?;
+        check_eq!(catalog().item(iron_pick).durability, 250);
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[(Item::IronIngot, &[0, 1, 2]), (Item::Stick, &[4, 7])],
+            iron_pick,
+        )?;
+        check_eq!(s.count(Item::IronIngot), 0);
+        check_eq!(s.count(iron_pick), 1);
+        let mut w = w;
+        // A crafted pick actually mines and wears on a natural solid stone
+        // support. Reserve a verified ordinary block for this test: placed
+        // bench remains, furnace empty can be harvested by the new pick.
+        let equip = hot(&s, iron_pick)?;
+        check_eq!(s.slots[equip].ok_or("Missing equipped iron pick")?.wear, 0);
+        check_eq!(
+            s.mine(&mut w, Some(cell), true, equip, 17),
+            Mining::Progress(17, 18)
+        );
+        check_eq!(s.mine(&mut w, Some(cell), true, equip, 1), Mining::Broken);
+        check_eq!(s.pickup(cell.map(|n| n as f32 + 0.5), 10), 1);
+        check_eq!(
+            s.slots[equip].ok_or("Missing iron pick after wear")?.wear,
+            1
+        );
+        s.save(&w, &path)?;
+        for _ in 0..2 {
+            let (w, s) = Survival::open(&path)?;
+            check_eq!(s.count(iron_pick), 1);
+            let equip = hot(&s, iron_pick)?;
+            check_eq!(s.slots[equip].ok_or("Reopened iron pick missing")?.wear, 1);
+            check_eq!(s.count(Item::IronIngot), 0);
+            check_eq!(s.count(Item::Furnace), 1);
+            check!(w.material([6, 1, 5]).is_none());
+            check!(s.thermal.is_empty());
+            s.save(&w, &path)?;
+        }
+        Ok(())
+    }
 }
 
-pub(crate) use replay::ordinary_furnace_replay;
+pub(crate) use replay::{ordinary_furnace_replay, ordinary_iron_replay};
 
 #[cfg(test)]
 mod tests {
@@ -601,6 +788,11 @@ mod tests {
     fn ordinary_furnace_full_loop_preserves_migration_and_native_state() {
         let d = tempfile::tempdir().unwrap();
         super::replay::ordinary_furnace_replay(d.path()).unwrap();
+    }
+    #[test]
+    fn ordinary_iron_full_replay_from_actual_new_template() {
+        let d = tempfile::tempdir().unwrap();
+        super::replay::ordinary_iron_replay(d.path()).unwrap();
     }
     use crate::catalog::Item;
     fn hot(s: &Survival, item: Item) -> usize {

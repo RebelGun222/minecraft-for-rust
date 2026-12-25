@@ -53,6 +53,10 @@ fn take_log(
 pub fn verify() -> Result<Value, Failure> {
     let sandbox = tempfile::tempdir()?;
     let path = sandbox.path().join("survival.json");
+    // This branch of the replay verifies old-format migration. Construct the exact
+    // old layout deliberately: a change to the fresh-game template must not turn
+    // this old-world migration test into a test of a newly formatted world.
+    Survival::new().save(&Survival::starter_world(), &path)?;
     let (mut world, mut state) = Survival::open(&path)?;
     let mut player = Player::spawn(&world);
     let wall = [0, 1, 3];
@@ -169,11 +173,13 @@ pub fn verify() -> Result<Value, Failure> {
     // Distinct disposable save: play through ordinary mining, 3x3 construction, real
     // furnace slot transactions, active ticks, a second load and an exact rollback copy.
     crate::survival_app::ordinary_furnace_replay(sandbox.path())?;
+    crate::survival_app::ordinary_iron_replay(sandbox.path())?;
     let loot_26_4 = crate::loot264::index().counts();
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
         "ordinary_furnace_26_4": "passed",
+        "ordinary_iron_26_4": "passed",
         "loot_26_4": loot_26_4,
         "physical_shapes_26_4":physical.counts(),
         "bottom_slab_ray_distance":half_hit.distance,

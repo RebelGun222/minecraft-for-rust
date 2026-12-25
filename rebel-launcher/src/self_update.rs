@@ -348,14 +348,16 @@ fn await_title(
             })
     };
     loop {
-        if confirms() {
-            let _ = fs::remove_file(p);
-            return Ok(true);
-        }
+        // A ready token proves that a frame was presented, not that the
+        // process survived. Never promote an already exited child.
         if child.try_wait()?.is_some() {
-            let reached_title = confirms();
             let _ = fs::remove_file(p);
-            return Ok(reached_title);
+            return Ok(false);
+        }
+        if confirms() {
+            let still_running = child.try_wait()?.is_none();
+            let _ = fs::remove_file(p);
+            return Ok(still_running);
         }
         if std::time::Instant::now() >= end {
             let _ = child.kill();
@@ -571,6 +573,10 @@ mod tests {
         let path = std::env::var_os("MC_TEST_READY").unwrap();
         let data = std::env::var("MC_TEST_READY_DATA").unwrap();
         fs::write(path, data.as_bytes()).unwrap();
+        if std::env::var_os("MC_TEST_READY_STAY").is_some() {
+            // Bounded wait so even a failed test cannot leave an orphan.
+            std::thread::sleep(std::time::Duration::from_secs(10));
+        }
     }
     #[test]
     fn supervisor_requires_the_matching_title_token() {
@@ -578,29 +584,59 @@ mod tests {
         make_folder(&dir).unwrap();
         let mark = dir.join("ready");
         let nonce = token().unwrap();
-        let spawn = |s: &str| {
-            std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "self_update::tests::test_child_process",
-                ])
-                .env("MC_TEST_READY", &mark)
-                .env("MC_TEST_READY_DATA", s)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .unwrap()
+        let spawn = |s: &str, stay: bool| {
+            let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+            cmd.args([
+                "--ignored",
+                "--exact",
+                "self_update::tests::test_child_process",
+            ])
+            .env("MC_TEST_READY", &mark)
+            .env("MC_TEST_READY_DATA", s)
+            .env_remove("MC_TEST_READY_STAY")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+            if stay {
+                cmd.env("MC_TEST_READY_STAY", "1");
+            }
+            cmd.spawn().unwrap()
         };
-        for (text, expected) in [("wrong", false), (nonce.as_str(), true)] {
-            let mut child = spawn(text);
-            assert_eq!(
-                await_title(&mut child, &mark, &nonce, std::time::Duration::from_secs(8)).unwrap(),
-                expected
-            );
-            child.wait().unwrap();
+        // Wrong token, then matching token from a child KNOWN to have died.
+        // wait() before the supervisor call makes this rejection deterministic.
+        for text in ["wrong", nonce.as_str()] {
+            let mut child = spawn(text, false);
+            assert!(child.wait().unwrap().success());
+            assert_eq!(fs::read_to_string(&mark).unwrap(), text);
+            assert!(!await_title(&mut child, &mark, &nonce, std::time::Duration::from_secs(8)).unwrap());
             assert!(!mark.exists());
         }
+        // An incorrect marker is also rejected while its author is still
+        // running; the timeout must terminate that child, not promote it.
+        let mut wrong_alive = spawn("wrong", true);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while fs::read_to_string(&mark).as_deref().ok() != Some("wrong")
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let wrote_wrong = fs::read_to_string(&mark).as_deref().ok() == Some("wrong");
+        let rejected = await_title(&mut wrong_alive, &mark, &nonce, std::time::Duration::from_millis(150));
+        let stopped = wrong_alive.try_wait().unwrap().is_some();
+        let _ = wrong_alive.kill();
+        wrong_alive.wait().unwrap();
+        assert!(wrote_wrong);
+        assert!(!rejected.unwrap());
+        assert!(stopped);
+        assert!(!mark.exists());
+        let mut alive = spawn(&nonce, true);
+        let accepted = await_title(&mut alive, &mark, &nonce, std::time::Duration::from_secs(8));
+        // Clean up before asserting, even on failure.
+        let was_alive = alive.try_wait().unwrap().is_none();
+        let _ = alive.kill();
+        alive.wait().unwrap();
+        assert!(accepted.unwrap());
+        assert!(was_alive);
+        assert!(!mark.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -979,7 +1015,7 @@ mod windows {
             match try_boot(&i, active) {
                 Ok(true) => return true,
                 Ok(false) => eprintln!(
-                    "Update build {} did not reach the title screen.",
+                    "Update build {} did not keep a ready title process alive.",
                     active.number
                 ),
                 Err(e) => eprintln!("Update build {} failed: {e:#}", active.number),

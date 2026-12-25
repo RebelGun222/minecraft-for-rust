@@ -119,23 +119,26 @@ pub enum Outcome {
 /// arbitrary enchantments, luck, or non-player contexts. Unknown/unadmitted
 /// rows never result in a guessed item or a silent zero drop.
 pub fn ordinary_player_drop(state_id: u16, eligibility: HarvestEligibility) -> Outcome {
-    let Some(state) = registry().state_key(state_id) else {
+    const MODES: &[u8; 1312] = include_bytes!("../assets/loot-modes-26.4.txt");
+    let Some((number, key)) = registry().state_owner(state_id) else {
         return Outcome::Unsupported("unknown 26.4 state".into());
     };
-    let Some(block) = state.block_key.strip_prefix("minecraft:") else {
-        return Outcome::Unsupported("unknown block namespace".into());
-    };
-    let full = format!("minecraft:blocks/{block}");
-    let Some(table) = index().table(&full) else {
-        return Outcome::Unsupported(format!("no compared table for {full}"));
-    };
-    let Some(mode) = table.mode else {
-        return Outcome::Unsupported(
-            table
-                .reason
-                .clone()
-                .unwrap_or_else(|| "unadmitted table".into()),
-        );
+    let mode = match MODES[number] {
+        b'S' => Mode::SelfOne,
+        b'L' => Mode::SlabState,
+        b'-' => return Outcome::Unsupported(format!("no compared table for {key}")),
+        _ => {
+            // Decode full audit information only for an explicitly unsupported table.
+            let table = key
+                .strip_prefix("minecraft:")
+                .and_then(|k| index().table(&format!("minecraft:blocks/{k}")));
+            return Outcome::Unsupported(
+                table
+                    .and_then(|t| t.reason.as_deref())
+                    .unwrap_or("unadmitted table")
+                    .into(),
+            );
+        }
     };
     match eligibility {
         HarvestEligibility::Unknown => {
@@ -146,19 +149,14 @@ pub fn ordinary_player_drop(state_id: u16, eligibility: HarvestEligibility) -> O
     }
     let count = match mode {
         Mode::SelfOne => 1,
-        Mode::SlabState => match state
-            .properties
-            .iter()
-            .find(|(k, _)| *k == "type")
-            .map(|(_, v)| *v)
-        {
+        Mode::SlabState => match registry().known_state_property(number, state_id, "type") {
             Some("top" | "bottom") => 1,
             Some("double") => 2,
             _ => return Outcome::Unsupported("unrecognized slab state".into()),
         },
     };
     Outcome::Drop {
-        item: state.block_key.to_owned(),
+        item: key.to_owned(),
         count,
     }
 }

@@ -59,7 +59,7 @@ jobs:
             throw 'The packaged 26.4 crafting path or protected save upgrade did not survive replay'
           }
           if (($record.physical_shapes_26_4 -join ',') -ne '1311,37840,936,956' -or $record.bottom_slab_ray_distance -ne 2.5) {throw 'Unexpected physical geometry in the packaged launcher'}
-          if ($record.ordinary_furnace_26_4 -ne 'passed' -or ($record.loot_26_4 -join ',') -ne '1420,723,106,591') {
+          if ($record.ordinary_furnace_26_4 -ne 'passed' -or $record.ordinary_iron_26_4 -ne 'passed' -or ($record.loot_26_4 -join ',') -ne '1420,723,106,591') {
             throw 'Ordinary furnace replay or imported loot counts failed'
           }
           Get-Content $out -Raw

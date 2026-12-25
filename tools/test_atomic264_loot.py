@@ -1,12 +1,22 @@
 import json
 from pathlib import Path
 import unittest
-from atomic264_loot import build, encode, execution, first_difference, summarize
+from atomic264_loot import build, encode, execution, first_difference, summarize, runtime_modes
 
 ROOT=Path(__file__).resolve().parents[1]
 ASSET=ROOT/'atomic-client/assets/loot-index-26.4.json'
 
 class LootTests(unittest.TestCase):
+    def test_hot_path_projection_is_identical_for_all_block_keys(self):
+        facts=json.loads(ASSET.read_bytes())
+        registry=json.loads((ASSET.parent/'registry-26.4.json').read_bytes())
+        data=(ASSET.parent/'loot-modes-26.4.txt').read_bytes()
+        self.assertEqual(len(data),1312)
+        self.assertEqual(data,runtime_modes(facts,registry))
+        for i,row in enumerate(registry['blocks']):
+            table=facts['tables'].get('minecraft:blocks/'+row[0].removeprefix('minecraft:'))
+            self.assertEqual(data[i:i+1],b'-' if table is None else {
+                'self_one':b'S','slab_state':b'L',None:b'?'}[table['mode']])
     def test_exact_coverage(self):
         facts=json.loads(ASSET.read_bytes())
         self.assertEqual(len(facts['tables']),1420)

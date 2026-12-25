@@ -338,6 +338,7 @@ pub async fn play_with_art_and_font(
                 clicked: left_pressed.then_some(pointer),
                 move_focus: focus_move,
                 accept: is_key_pressed(KeyCode::Enter),
+                page_delta: i32::from(is_key_pressed(KeyCode::PageDown))-i32::from(is_key_pressed(KeyCode::PageUp)),
             },
             selected,
         );

@@ -63,6 +63,7 @@ pub mod diagnostics;
 pub mod registry264;
 pub mod thermal264;
 pub mod loot264;
+pub mod harvest264;
 mod ordinary_loot264;
 pub mod offsets264;
 pub mod shapes264;
@@ -176,7 +177,7 @@ impl World {
 
     fn decode_document(doc: WorldDoc, format: WorldFormat) -> Result<Self, Failure> {
         let mineral = format == WorldFormat::Mine && doc.version == 5;
-        let shared = format == WorldFormat::Creative && doc.version == 6;
+        let shared = format == WorldFormat::Creative && matches!(doc.version, 6 | 7);
         let supported = matches!(doc.version, 1..=4) || mineral || shared;
         if !supported
             || (doc.version < 3 && !doc.wood_axes.is_empty())
@@ -233,6 +234,7 @@ impl World {
                 .by_atomic(&id)
                 .ok_or("Unknown shared Creative block; original save was not changed")?;
             if !blocks.contains(&at)
+                || (doc.version == 6 && entry.is_expansion())
                 || materials.contains_key(&at)
                 || shared_cubes.insert(at, entry).is_some()
             {
@@ -268,18 +270,22 @@ impl World {
         let mut blocks = Vec::new();
         let mut materials = Vec::new();
         let mut shared_cubes = Vec::new();
+        let mut expansion = false;
         for (cell, block) in self.blocks.snapshot() {
             blocks.push(cell);
             match block {
                 None => {}
                 Some(BlockAt::Legacy(kind)) => materials.push((cell, kind)),
                 Some(BlockAt::Shared(entry)) => {
+                    expansion |= entry.is_expansion();
                     shared_cubes.push((cell, entry.atomic_key().to_owned()))
                 }
             }
         }
         WorldDoc {
-            version: if !shared_cubes.is_empty() {
+            version: if expansion {
+                7
+            } else if !shared_cubes.is_empty() {
                 6
             } else if self.has_minerals() {
                 5
@@ -327,10 +333,14 @@ impl World {
             let previous: WorldDoc = serde_json::from_slice(&bytes)?;
             let version = previous.version;
             Self::decode_document(previous, format)?;
-            if version == 6 {
+            if version == 7 {
+                next.version = 7; // A v7 world need not shrink when its last expansion block is removed.
+            } else if next.version == 7 {
+                creative_backup = Some((bytes, "pre-creative-v7"));
+            } else if version == 6 {
                 next.version = 6;
             } else if next.version == 6 {
-                creative_backup = Some(bytes);
+                creative_backup = Some((bytes, "pre-shared-v6"));
             } else {
                 preserve_before_state_upgrade(path, &bytes, version, &mut next)?;
             }
@@ -339,8 +349,8 @@ impl World {
         if serde_json::to_vec(&next)?.len() as u64 > WORLD_SAVE_LIMIT {
             return Err("The world would exceed the save reader's file limit".into());
         }
-        if let Some(bytes) = creative_backup {
-            preserve_save_copy(path, &bytes, "pre-shared-v6")?;
+        if let Some((bytes, tag)) = creative_backup {
+            preserve_save_copy(path, &bytes, tag)?;
         }
         write_save(path, &next)
     }

@@ -165,10 +165,29 @@ def build(jar,reference):
 def encode(facts):
     return (json.dumps(facts,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n').encode()
 
+def runtime_modes(facts, registry):
+    """One ASCII byte per declared block, not table text; ordering is the verified numeric block ID."""
+    require(facts['version'] == '26.4' and tuple(registry['version']) == VERSION,'wrong runtime input version')
+    mode={None:b'?', 'self_one':b'S','slab_state':b'L'}
+    values=[]
+    for row in registry['blocks']:
+        key=row[0]
+        require(key.startswith('minecraft:'),'unknown namespace')
+        table=facts['tables'].get('minecraft:blocks/'+key[len('minecraft:'):])
+        values.append(b'-' if table is None else mode[table['mode']])
+    require(len(values)==1311 and values.count(b'S')==723 and values.count(b'L')==106
+            and values.count(b'?')==397, 'runtime mode coverage changed')
+    return b''.join(values)+b'\n'
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('minestom_jar','reference','output'):p.add_argument(name,type=Path)
+    p.add_argument('--registry',type=Path)
+    p.add_argument('--runtime-modes',type=Path)
     a=p.parse_args()
+    require(bool(a.registry)==bool(a.runtime_modes),'pass registry and runtime-modes together')
     facts=build(a.minestom_jar,a.reference)
     a.output.write_bytes(encode(facts))
+    if a.runtime_modes:
+        a.runtime_modes.write_bytes(runtime_modes(facts,json.loads(a.registry.read_bytes())))
     print(json.dumps({k:v for k,v in facts.items() if k!='tables'},sort_keys=True,indent=2))

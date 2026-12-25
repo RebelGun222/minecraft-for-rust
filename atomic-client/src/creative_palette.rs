@@ -25,6 +25,95 @@ mod tests {
     }
 
     #[test]
+    fn expansion_page_keeps_legacy_order_and_selects_every_new_identity() {
+        let ui = Layout::new(vec2(1000., 680.));
+        let mut palette = Palette::new();
+        assert_eq!(palette.pages[0].len(), 33);
+        assert_eq!(palette.pages[1].len(), 32);
+        assert_eq!(palette.pages[0][0].atomic_key(), "atomic:black_concrete");
+        assert_eq!(
+            palette.frame(
+                &ui,
+                Input {
+                    toggle: true,
+                    ..Default::default()
+                },
+                0
+            ),
+            Event::Opened
+        );
+        assert_eq!(
+            palette.frame(
+                &ui,
+                Input {
+                    clicked: Some(ui.next().center()),
+                    ..Default::default()
+                },
+                0
+            ),
+            Event::Consumed
+        );
+        assert_eq!(palette.page, 1);
+        assert!(palette.slots[4].is_none());
+        for i in 0..palette.pages[1].len() {
+            let expected = palette.pages[1][i].atomic_key();
+            assert_eq!(
+                palette.frame(
+                    &ui,
+                    Input {
+                        clicked: Some(ui.slot(i).center()),
+                        ..Default::default()
+                    },
+                    4
+                ),
+                Event::Chosen(4)
+            );
+            assert_eq!(
+                palette.slots[4].unwrap().shared().unwrap().atomic_key(),
+                expected
+            );
+        }
+        assert_eq!(
+            palette.frame(
+                &ui,
+                Input {
+                    clicked: Some(ui.slot(32).center()),
+                    ..Default::default()
+                },
+                4
+            ),
+            Event::Consumed
+        );
+        assert_eq!(
+            palette.frame(
+                &ui,
+                Input {
+                    page_delta: -1,
+                    ..Default::default()
+                },
+                4
+            ),
+            Event::Consumed
+        );
+        assert_eq!(palette.page, 0);
+        assert_eq!(
+            palette.frame(
+                &ui,
+                Input {
+                    accept: true,
+                    ..Default::default()
+                },
+                4
+            ),
+            Event::Chosen(4)
+        );
+        assert_eq!(
+            palette.slots[4].unwrap().shared().unwrap().atomic_key(),
+            "atomic:black_concrete"
+        );
+    }
+
+    #[test]
     fn modal_consumes_open_choose_close_and_preserves_four_original_slots() {
         let mut palette = Palette::new();
         let ui = Layout::new(vec2(1000., 680.));
@@ -163,6 +252,29 @@ impl Selection {
                     return "Керамика".into();
                 }
                 let family = cube.family_name();
+                if cube.is_expansion() && family != "wool" {
+                    return match path {
+                        "oak_planks" => "Дубовые доски",
+                        "spruce_planks" => "Еловые доски",
+                        "birch_planks" => "Берёзовые доски",
+                        "jungle_planks" => "Тропические доски",
+                        "acacia_planks" => "Акациевые доски",
+                        "cherry_planks" => "Вишнёвые доски",
+                        "dark_oak_planks" => "Доски тёмного дуба",
+                        "pale_oak_planks" => "Доски бледного дуба",
+                        "mangrove_planks" => "Мангровые доски",
+                        "poplar_planks" => "Тополевые доски",
+                        "bamboo_planks" => "Бамбуковые доски",
+                        "crimson_planks" => "Багровые доски",
+                        "warped_planks" => "Искажённые доски",
+                        "stone_bricks" => "Каменные кирпичи",
+                        "mossy_stone_bricks" => "Замшелые кирпичи",
+                        "cracked_stone_bricks" => "Потрескавшиеся кирпичи",
+                        "chiseled_stone_bricks" => "Резные каменные кирпичи",
+                        _ => path,
+                    }
+                    .to_owned();
+                }
                 let color = path
                     .strip_suffix(family)
                     .and_then(|s| s.strip_suffix('_'))
@@ -188,6 +300,8 @@ impl Selection {
                 };
                 if family == "concrete" {
                     format!("{male} бетон")
+                } else if family == "wool" {
+                    format!("{female} шерсть")
                 } else {
                     format!("{female} керамика")
                 }
@@ -219,6 +333,24 @@ impl Layout {
             46. * s,
         )
     }
+    // Three otherwise unused cells below the 33 legacy rows remain blank.
+    // Header paging buttons do not move existing native input coordinates.
+    fn previous(&self) -> Rect {
+        Rect::new(
+            self.panel.right() - 78. * self.scale,
+            self.panel.y + 36. * self.scale,
+            23. * self.scale,
+            22. * self.scale,
+        )
+    }
+    fn next(&self) -> Rect {
+        Rect::new(
+            self.panel.right() - 48. * self.scale,
+            self.panel.y + 36. * self.scale,
+            23. * self.scale,
+            22. * self.scale,
+        )
+    }
     fn at(&self, at: Vec2) -> Option<usize> {
         (0..CELLS).find(|&i| {
             let r = self.slot(i);
@@ -234,6 +366,7 @@ pub(crate) struct Input {
     pub clicked: Option<Vec2>,
     pub move_focus: i32,
     pub accept: bool,
+    pub page_delta: i32,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Event {
@@ -246,17 +379,28 @@ pub(crate) enum Event {
 
 pub(crate) struct Palette {
     pub(crate) slots: [Option<Selection>; 9],
-    rows: Vec<&'static CubeEntry>,
+    pages: [Vec<&'static CubeEntry>; 2],
+    page: usize,
     open: bool,
     focus: usize,
 }
 impl Palette {
     pub(crate) fn new() -> Self {
-        let rows: Vec<_> = CubeRegistry::embedded().entries().collect();
-        assert!(!rows.is_empty() && rows.len() <= CELLS);
+        let pages = [false, true].map(|expansion| {
+            CubeRegistry::embedded()
+                .entries()
+                .filter(|row| row.is_expansion() == expansion)
+                .collect::<Vec<_>>()
+        });
+        assert!(
+            pages
+                .iter()
+                .all(|rows| !rows.is_empty() && rows.len() <= CELLS)
+        );
         Self {
             slots: std::array::from_fn(|i| Material::ALL.get(i).copied().map(Selection::Legacy)),
-            rows,
+            pages,
+            page: 0,
             open: false,
             focus: 0,
         }
@@ -276,15 +420,33 @@ impl Palette {
             self.open = false;
             return Event::Closed;
         }
+        let delta = if let Some(at) = input.clicked {
+            if layout.previous().contains(at) {
+                -1
+            } else if layout.next().contains(at) {
+                1
+            } else {
+                0
+            }
+        } else {
+            input.page_delta
+        };
+        if delta != 0 {
+            self.page = (self.page as i32 + delta).clamp(0, 1) as usize;
+            self.focus = 0;
+            return Event::Consumed;
+        }
+        // PageUp/PageDown or header arrows; directional arrows still move within a page.
+        let rows = &self.pages[self.page];
         self.focus = (self.focus as i32)
             .saturating_add(input.move_focus)
-            .clamp(0, self.rows.len() as i32 - 1) as usize;
+            .clamp(0, rows.len() as i32 - 1) as usize;
         let row = if let Some(at) = input.clicked {
             layout.at(at)
         } else {
             input.accept.then_some(self.focus)
         };
-        let Some((i, cube)) = row.and_then(|i| self.rows.get(i).map(|&cube| (i, cube))) else {
+        let Some((i, cube)) = row.and_then(|i| rows.get(i).map(|&cube| (i, cube))) else {
             return Event::Consumed;
         };
         self.focus = i;
@@ -311,6 +473,7 @@ impl Palette {
         }
         let r = layout.panel;
         let s = layout.scale;
+        let rows = &self.pages[self.page];
         let draw_label = |text: &str, x: f32, y: f32, size: f32, color: Color| {
             draw_text_ex(
                 text,
@@ -326,7 +489,7 @@ impl Palette {
         };
         let focused = layout
             .at(hover)
-            .filter(|&i| i < self.rows.len())
+            .filter(|&i| i < rows.len())
             .unwrap_or(self.focus);
         let lavender = Color::from_rgba(194, 173, 246, 255);
         draw_rectangle(
@@ -364,16 +527,31 @@ impl Palette {
             WHITE,
         );
         draw_label(
-            if russian {
-                "Бетон и керамика · 33 блока"
-            } else {
-                "Concrete and terracotta · 33 blocks"
+            match (russian, self.page) {
+                (true, 0) => "Бетон и керамика · 1/2",
+                (false, 0) => "Concrete / terracotta · 1/2",
+                (true, _) => "Доски, кирпичи, шерсть · 2/2",
+                (false, _) => "Planks / bricks / wool · 2/2",
             },
             r.x + 36. * s,
             r.y + 49. * s,
             15. * s,
             LIGHTGRAY,
         );
+        for (q, label, enabled) in [
+            (layout.previous(), "<", self.page > 0),
+            (layout.next(), ">", self.page < 1),
+        ] {
+            draw_rectangle(q.x, q.y, q.w, q.h, Color::from_rgba(89, 73, 113, 255));
+            draw_rectangle_lines(q.x, q.y, q.w, q.h, s, if enabled { lavender } else { GRAY });
+            draw_label(
+                label,
+                q.x + 7. * s,
+                q.y + 15. * s,
+                16. * s,
+                if enabled { WHITE } else { GRAY },
+            );
+        }
         for i in 0..CELLS {
             let q = layout.slot(i);
             let color = if i == focused {
@@ -390,11 +568,11 @@ impl Palette {
                 s,
                 if i == focused { lavender } else { GRAY },
             );
-            if let Some(&cube) = self.rows.get(i) {
+            if let Some(&cube) = rows.get(i) {
                 draw_texture(cube, textures, q.center(), 27. * s);
             }
         }
-        if let Some(&cube) = self.rows.get(focused) {
+        if let Some(&cube) = rows.get(focused) {
             let label = Selection::Shared(cube).label(russian);
             let provenance = match textures
                 .shared_face(cube.texture(Face::PositiveY))

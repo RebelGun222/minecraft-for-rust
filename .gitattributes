@@ -15,3 +15,5 @@ atomic-client/assets/fuels-26.4.json text eol=lf
 third_party/go-mclib-position/LICENSE-MIT text eol=lf
 third_party/voxel-furnace/LICENSE-MIT text eol=lf
 atomic-client/assets/loot-index-26.4.json text eol=lf
+atomic-client/assets/loot-modes-26.4.txt text eol=lf
+atomic-client/assets/harvest-26.4.json text eol=lf

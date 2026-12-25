@@ -82,6 +82,7 @@ fn ordinary_saved_slabs_are_reopened_and_never_accepted_as_old_or_mine_records()
     use std::fs;
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("survival.json");
+    Survival::new().save(&Survival::starter_world(),&path).unwrap();
     let (mut w, mut s) = Survival::open(&path).unwrap();
     s.save(&w, &path).unwrap();
     let original = fs::read(&path).unwrap();
@@ -336,6 +337,7 @@ fn crafted_normal_stone_pickaxe_can_be_reopened_after_save() {
 fn refuses_an_incompatible_inventory_before_overwriting_previous_valid_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("survival.json");
+    Survival::new().save(&Survival::starter_world(),&path).unwrap();
     let (world, mut state) = Survival::open(&path).unwrap();
     state.save(&world, &path).unwrap();
     let prev = std::fs::read(&path).unwrap();
@@ -468,6 +470,7 @@ fn every_embedded_normal_recipe_output_and_obtainable_drop_survives_save() {
 fn v8_accepts_registry_items_only_in_ordinary_survival_and_keeps_old_bytes_on_each_failure(){
     let dir=tempfile::tempdir().unwrap();
     let path=dir.path().join("survival.json");
+    Survival::new().save(&Survival::starter_world(),&path).unwrap();
     let (w,mut s)=Survival::open(&path).unwrap();
     s.add(Item::Stick,1);
     s.save(&w,&path).unwrap();
@@ -503,6 +506,7 @@ fn explicit_copy_upgrade_and_restore_never_write_back_to_the_source_world() {
     let stable=tmp.path().join("stable"); let preview=tmp.path().join("preview");
     std::fs::create_dir(&stable).unwrap(); std::fs::create_dir(&preview).unwrap();
     let src=stable.join("survival.json"); let dst=preview.join("survival.json");
+    Survival::new().save(&Survival::starter_world(),&src).unwrap();
     let (w,mut s)=Survival::open(&src).unwrap(); s.add(Item::Stick,2); s.save(&w,&src).unwrap();
     let pristine=std::fs::read(&src).unwrap();
     std::fs::copy(&src,&dst).unwrap();

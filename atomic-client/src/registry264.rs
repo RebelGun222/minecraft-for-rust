@@ -195,7 +195,9 @@ impl Registry {
                 .is_ok(),
         )
     }
-    pub fn block_id(&self,key:&str)->Option<u16>{self.blocks.get(key).copied()}
+    pub fn block_id(&self, key: &str) -> Option<u16> {
+        self.blocks.get(key).copied()
+    }
     pub fn default_state(&self, key: &str) -> Option<u16> {
         Some(self.rows.blocks.get(usize::from(*self.blocks.get(key)?))?.2)
     }
@@ -211,7 +213,8 @@ impl Registry {
         }
         u16::try_from(usize::from(r.1) + offset).ok()
     }
-    pub fn state_key(&self, id: u16) -> Option<State<'_>> {
+    /// Reading the owner alone doesn't allocate state properties.
+    pub fn state_owner(&self, id: u16) -> Option<(usize, &str)> {
         if id >= self.rows.states {
             return None;
         }
@@ -220,6 +223,36 @@ impl Registry {
             .blocks
             .partition_point(|r| r.1 <= id)
             .checked_sub(1)?;
+        Some((i, &self.rows.blocks[i].0))
+    }
+    /// Projects one property from the registry's mixed-radix encoding without
+    /// building a vector of properties. Same order as state_key and state_id.
+    pub fn state_property(&self, id: u16, name: &str) -> Option<&str> {
+        let owner = self.state_owner(id)?.0;
+        self.known_state_property(owner, id, name)
+    }
+    pub(crate) fn known_state_property(&self, owner: usize, id: u16, name: &str) -> Option<&str> {
+        let row = self.rows.blocks.get(owner)?;
+        let mut offset = usize::from(id.checked_sub(row.1)?);
+        if self
+            .rows
+            .blocks
+            .get(owner + 1)
+            .map_or(self.rows.states, |r| r.1)
+            <= id
+        {
+            return None;
+        }
+        for (k, domain) in row.3.iter().rev() {
+            if k == name {
+                return Some(&domain[offset % domain.len()]);
+            }
+            offset /= domain.len();
+        }
+        None
+    }
+    pub fn state_key(&self, id: u16) -> Option<State<'_>> {
+        let i = self.state_owner(id)?.0;
         let r = &self.rows.blocks[i];
         let mut offset = usize::from(id - r.1);
         let mut props: Vec<_> =

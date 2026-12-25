@@ -20,13 +20,22 @@ use std::{path::PathBuf, sync::Arc};
 
 #[path = "normal_furnace_view.rs"]
 mod normal_furnace_view;
-pub(crate) use normal_furnace_view::ordinary_furnace_replay;
+pub(crate) use normal_furnace_view::{ordinary_furnace_replay, ordinary_iron_replay};
 
 pub fn config() -> Conf {
     Conf {
         window_title: "Atomic Client · survival trial".into(),
         ..app::config()
     }
+}
+
+// Read-only downward sweep using the same actual body/shape collision
+// provider as movement; do not infer grounded from a block ID or coordinates.
+fn dry_grounded(player: &Player, world: &crate::World) -> bool {
+    !player.flying
+        && player.body().is_some_and(|b| {
+            crate::geometry::resolve::resolve(world, &b, [0., -0.001, 0.], false, 0.)[1] > -0.00005
+        })
 }
 
 fn capture(value: bool) {
@@ -888,7 +897,8 @@ pub fn write_starter_world(path: &std::path::Path) -> Result<(), crate::Failure>
             std::io::Error::new(std::io::ErrorKind::AlreadyExists, "World already exists").into(),
         );
     }
-    Survival::new().save(&Survival::starter_world(), path)
+    let (world, state) = Survival::new_ordinary();
+    state.save(&world, path)
 }
 
 pub async fn play(path: PathBuf, texture: Option<PathBuf>) {
@@ -1164,12 +1174,14 @@ pub async fn play_with_art(
             }
         }
         let held = captured && !switched && is_mouse_button_down(MouseButton::Left);
-        let work = state.mine(
+        let grounded = !held || practice || dry_grounded(&player, &world);
+        let work = state.mine_with_grounded(
             &mut world,
             target.map(|(cell, _)| cell),
             held,
             selected,
             ticks,
+            grounded,
         );
         let (edited, progress) = match work {
             Mining::Progress(a, b) => (false, f32::from(a) / f32::from(b)),
@@ -1255,9 +1267,13 @@ pub async fn play_with_art(
             // No simulation state, timing or input changes; never log names or profile paths.
             if practice && std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1") {
                 let p = player.position();
-                let aimed = target.and_then(|(cell, _)| world.material(cell))
+                let aimed = target
+                    .and_then(|(cell, _)| world.material(cell))
                     .map_or("air", |m| m.catalog_id());
-                eprintln!("Atomic GUI mine ray: {aimed} feet {:.4},{:.4},{:.4}",p.x,p.y,p.z);
+                eprintln!(
+                    "Atomic GUI mine ray: {aimed} feet {:.4},{:.4},{:.4}",
+                    p.x, p.y, p.z
+                );
             }
             message = match state.save(&world, &path) {
                 Ok(()) => {
@@ -1484,6 +1500,19 @@ pub async fn play_with_art(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_dry_mining_contact_is_real_ground_not_airborne() {
+        let world = crate::World::starter();
+        let mut player = Player::spawn(&world);
+        assert!(dry_grounded(&player, &world));
+        player.tick_with_half_step(&world, Vec3::ZERO, true, 0.05);
+        assert!(!dry_grounded(&player, &world));
+        for _ in 0..50 {
+            player.tick_with_half_step(&world, Vec3::ZERO, false, 0.05);
+        }
+        assert!(dry_grounded(&player, &world));
+    }
 
     #[test]
     fn reserved_layout_keeps_nine_cell_hits_and_confirmation_separate() {

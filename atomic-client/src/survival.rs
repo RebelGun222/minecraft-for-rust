@@ -13,6 +13,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
+#[path = "ordinary_iron264.rs"]
+mod ordinary_iron264;
+
 pub(crate) use crate::catalog::Station;
 pub(crate) const SLOT_COUNT: usize = 9;
 pub(crate) const STORAGE_COUNT: usize = 27;
@@ -113,6 +116,7 @@ pub(crate) struct Survival {
     furnaces: BTreeMap<Cell, Furnace>,
     pub(crate) thermal: BTreeMap<Cell, Thermal>,
     thermal_format: bool,
+    iron_format: bool,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -134,6 +138,7 @@ impl Survival {
             furnaces: BTreeMap::new(),
             thermal: BTreeMap::new(),
             thermal_format: false,
+            iron_format: false,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -165,6 +170,30 @@ impl Survival {
         }
         assert!(world.place([4, 1, 1], Material::Wood));
         world
+    }
+
+    /// Atomic starter template only; not a claim of Java terrain generation.
+    /// No existing world is retrofitted with this resource layout.
+    pub(crate) fn new_ordinary() -> (World, Self) {
+        let mut world = Self::starter_world();
+        for z in 2..=4 {
+            let at = [5, 0, z];
+            assert!(world.set(at, false));
+            assert!(world.place(at, Material::Stone));
+        }
+        // Five ore units allow two deliberately incorrect tool breaks and
+        // still leave three raw iron for the actual furnace-to-pick route.
+        for z in 1..=5 {
+            assert!(world.place([6, 1, z], Material::IronOre));
+        }
+        assert!(world.place([5, 1, 1], Material::Wood));
+        (
+            world,
+            Self {
+                iron_format: true,
+                ..Self::new()
+            },
+        )
     }
 
     fn terrain_base() -> World {
@@ -645,6 +674,20 @@ impl Survival {
         slot: usize,
         ticks: u16,
     ) -> Mining {
+        // Existing headless callers provide the normal dry-grounded context;
+        // the live application supplies its actual collision contact below.
+        self.mine_with_grounded(world, target, held, slot, ticks, true)
+    }
+
+    pub(crate) fn mine_with_grounded(
+        &mut self,
+        world: &mut World,
+        target: Option<Cell>,
+        held: bool,
+        slot: usize,
+        ticks: u16,
+        grounded: bool,
+    ) -> Mining {
         let Some((cell, block)) = target
             .filter(|_| held)
             .and_then(|cell| world.material(cell).map(|kind| (cell, kind)))
@@ -670,6 +713,34 @@ impl Survival {
         let def = catalog()
             .state(block.catalog_id(), world.state_id(cell))
             .expect("registered world material");
+        let stack = self.slots.get(slot).copied().flatten();
+        let verified = if !self.practice
+            && (block == Material::IronOre || ordinary_iron264::named_pick(item))
+        {
+            if !grounded {
+                self.progress = None;
+                return Mining::Failed("26.4 dry mining plan requires grounded player".into());
+            }
+            if block == Material::IronOre && !self.iron_format {
+                return Mining::Failed("Iron ore requires an ordinary v10 world".into());
+            }
+            match ordinary_iron264::plan(
+                if work.slab.is_some() {
+                    SLAB_JAVA
+                } else {
+                    def.java_key.as_str()
+                },
+                stack,
+            ) {
+                Ok(plan) => Some(plan),
+                Err(message) => {
+                    self.progress = None;
+                    return Mining::Failed(message);
+                }
+            }
+        } else {
+            None
+        };
         let tier = item.and_then(|i| catalog().item(i).pick_tier);
         let needs_pick = work.slab.is_some() || def.needs_pick;
         let minimum = if work.slab.is_some() {
@@ -677,8 +748,16 @@ impl Survival {
         } else {
             def.min_pick_tier.unwrap_or(PickTier::Wood)
         };
-        let can_harvest = !needs_pick || tier.is_some_and(|tier| tier >= minimum);
-        let required = if work.slab.is_some() {
+        let can_harvest = verified.as_ref().map_or_else(
+            || !needs_pick || tier.is_some_and(|tier| tier >= minimum),
+            |p| p.can_harvest,
+        );
+        let required = if let Some(plan) = verified.as_ref() {
+            match u16::try_from(plan.ticks) {
+                Ok(ticks) if ticks > 0 => ticks,
+                _ => return Mining::Failed("Unverified mining duration".into()),
+            }
+        } else if work.slab.is_some() {
             // Dry normal mining comparator (no effects); exact Java timing is not claimed.
             let speed = item
                 .and_then(|i| catalog().item(i).mining_speed_reference)
@@ -704,7 +783,14 @@ impl Survival {
         }
         let drop = if !can_harvest {
             None
-        } else if let Some(result) = crate::ordinary_loot264::oak_log_hand(world, cell, self.practice, item.is_none()) {
+        } else if !self.practice && block == Material::IronOre {
+            match ordinary_iron264::raw_iron_drop() {
+                Ok(drop) => Some(drop),
+                Err(message) => return Mining::Failed(message),
+            }
+        } else if let Some(result) =
+            crate::ordinary_loot264::oak_log_hand(world, cell, self.practice, item.is_none())
+        {
             match result {
                 Ok(drop) => Some(drop),
                 Err(message) => return Mining::Failed(message),
@@ -780,7 +866,16 @@ impl Survival {
                 age: 0,
             });
         }
-        if tier.is_some() && needs_pick {
+        if let Some(plan) = verified {
+            if plan.wear != 0 {
+                let s = self.slots[slot].as_mut().expect("validated equipped tool");
+                s.wear += plan.wear;
+                if s.wear >= plan.max_damage {
+                    self.slots[slot] = None;
+                }
+            }
+            self.iron_format = true;
+        } else if tier.is_some() && needs_pick {
             let s = self.slots[slot].as_mut().expect("selected tool");
             s.wear += 1;
             if s.wear >= catalog().item(s.item).durability {
@@ -870,7 +965,9 @@ impl Survival {
                     .any(|s| s.item == Item::Furnace)
                 || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if thermal {
+            version: if self.iron_format && !self.practice {
+                10
+            } else if thermal {
                 9
             } else if registry_items {
                 8
@@ -920,7 +1017,11 @@ impl Survival {
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
             let upgrading_slabs = previous_format < 7 && next.version == 7;
-            if previous_format == 9 {
+            if previous_format == 10 {
+                next.version = 10;
+            } else if next.version == 10 {
+                preserve_save_copy(path, &bytes, "pre-iron-v10")?;
+            } else if previous_format == 9 {
                 next.version = 9;
             } else if next.version == 9 {
                 preserve_save_copy(path, &bytes, "pre-thermal-v9")?;
@@ -952,7 +1053,13 @@ impl Survival {
             // The checked outer v4 migration owns the gate rollback copy.
             // Do not save an already v4 inventory under a rollback filename
             // when the first placed gate later upgrades only the inner world.
-            if matches!(next.version, 8 | 9)
+            if previous_format == 10 && next.version == 10 && version < 3 && next.world.version == 3
+            {
+                // A v10 starter can later gain its first horizontal log.
+                // Keep the older exact inner-format rollback contract too;
+                // the outer pre-iron copy is only for a real outer upgrade.
+                preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
+            } else if matches!(next.version, 8 | 9 | 10)
                 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
@@ -984,12 +1091,9 @@ impl Survival {
     ) -> Result<(World, Self), Failure> {
         match read_existing_save(path, SAVE_LIMIT)? {
             Some(data) => Self::decode(serde_json::from_slice(&data)?, practice, rules),
+            None if !practice => Ok(Self::new_ordinary()),
             None => Ok((
-                if practice {
-                    Self::practice_world()
-                } else {
-                    Self::starter_world()
-                },
+                Self::practice_world(),
                 Self {
                     practice,
                     rules,
@@ -1007,15 +1111,16 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8 | 9)
+            matches!(d.version, 1 | 7 | 8 | 9 | 10)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = matches!(d.version, 8 | 9) && !practice;
-        let slab_format = matches!(d.version, 7 | 8 | 9) && !practice;
-        let thermal_format = d.version == 9 && !practice;
+        let registry_format = matches!(d.version, 8 | 9 | 10) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9 | 10) && !practice;
+        let thermal_format = matches!(d.version, 9 | 10) && !practice;
+        let iron_format = d.version == 10 && !practice;
         if !valid_version
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
@@ -1059,10 +1164,9 @@ impl Survival {
                         && matches!(d.item, Item::Coal | Item::RawIron))
             })
             || (!practice
-                && d.world
-                    .materials
-                    .iter()
-                    .any(|(_, m)| matches!(m, Material::CoalOre | Material::IronOre)))
+                && d.world.materials.iter().any(|(_, m)| {
+                    *m == Material::CoalOre || (*m == Material::IronOre && !iron_format)
+                }))
         {
             return Err("Unsupported survival save version or inventory".into());
         }
@@ -1121,6 +1225,7 @@ impl Survival {
                 furnaces,
                 thermal,
                 thermal_format,
+                iron_format,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,

@@ -326,7 +326,7 @@ pub(super) async fn run() {
             } else if local.is_some() {
                 l.text("Активен локальный пакет", "Local package is active")
             } else {
-                l.text("Используются встроенные правила", "Using built-in rules")
+                l.text("Выживание: 26.4 · учебная шахта: 26.3", "Survival: 26.4 · practice mine: 26.3")
             }
         } else if page == Page::Bindings {
             l.text(

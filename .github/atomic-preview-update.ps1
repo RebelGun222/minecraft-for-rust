@@ -2,7 +2,7 @@
 # Run after live.ps1; reuse its verified Mesa archive and saved candidate.
 param([string]$Candidate=$env:ATOMIC_TEST_EXE,[string]$ExpectedHash=$env:EXPECTED_HASH)
 $ErrorActionPreference='Stop'
-if (!$IsWindows -or !$env:RUNNER_TEMP) {throw 'Windows CI required'}
+if (!$IsWindows -or !$env:RUNNER_TEMP -or $env:GITHUB_ACTIONS -ne 'true') {throw 'Windows GitHub CI required'}
 $n=[long]$env:ATOMIC_RELEASE_BUILD
 if ($n -lt 2) {throw 'Build N must be >=2 for previous build fixture'}
 $prior=$n-1
@@ -51,12 +51,45 @@ function Wait-Window($path,$title) {
 function Post-Native([IntPtr]$w,[uint32]$m,[long]$a,[long]$b) {
     if (![AtomicPreviewInput]::PostMessageW($w,$m,[IntPtr]::new($a),[IntPtr]::new($b))) {throw "Native input failed: $m"}
 }
-function Wait-Log($path,$marker) {
+function Wait-Log($path,$marker,[int]$count=1) {
     for ($i=0;$i -lt 30;$i++) {
-        if ((Test-Path -LiteralPath $path) -and ([string](Get-Content -LiteralPath $path -Raw)).Contains($marker)) {return}
+        if ((Test-Path -LiteralPath $path) -and
+            [regex]::Matches([string](Get-Content -LiteralPath $path -Raw),[regex]::Escape($marker)).Count -ge $count) {return}
         Start-Sleep 1
     }
-    throw "Missing production marker '$marker' in $path"
+    throw "Missing production marker '$marker' x $count in $path"
+}
+function Click-Native([IntPtr]$w,[int]$x,[int]$y) {
+    $xy=($y -shl 16) -bor $x
+    Post-Native $w 0x200 0 $xy
+    Post-Native $w 0x201 1 $xy
+    Start-Sleep -Milliseconds 250
+    Post-Native $w 0x202 0 $xy
+    Start-Sleep -Milliseconds 250
+}
+function Test-Profile([IntPtr]$w) {
+    # Persist the existing nickname by the actual Profile → Save button.
+    # This proves the roaming read/write uses the synthetic preview path,
+    # including the previously seeded nondefault nickname and RAM.
+    # No user profile is edited; the synthetic fixture is restored verbatim.
+    $original=[IO.File]::ReadAllBytes($previewProfile)
+    if ((Digest $previewProfile) -ne $profileHash) {throw 'Unexpected preview profile before GUI save'}
+    try {
+        $past=[DateTime]::UtcNow.AddDays(-1)
+        [IO.File]::SetLastWriteTimeUtc($previewProfile,$past)
+        Click-Native $w 90 412 # launcher sidebar Profile
+        Click-Native $w 540 290 # profile Save nickname; current name remains
+        for ($i=0;$i -lt 30;$i++) {
+            if ([IO.File]::GetLastWriteTimeUtc($previewProfile) -gt $past.AddSeconds(1)) {break}
+            Start-Sleep -Milliseconds 250
+        }
+        if ([IO.File]::GetLastWriteTimeUtc($previewProfile) -le $past.AddSeconds(1)) {throw 'GUI did not write the redirected roaming preview profile'}
+        $actual=Get-Content -LiteralPath $previewProfile -Raw | ConvertFrom-Json
+        if ($actual.Nickname -cne 'PreviewTest' -or $actual.RAM -ne 4096) {throw 'GUI did not preserve the synthetic roaming profile identity'}
+        Click-Native $w 90 130 # return Home before Play
+    } finally {
+        [IO.File]::WriteAllBytes($previewProfile,$original)
+    }
 }
 function Close-Native($p) {
     $p.Refresh()
@@ -71,17 +104,37 @@ function Test-Play($launcher,$path,$log) {
     $rect=[AtomicPreviewInput+Rect]::new()
     if ($launcher.HasExited -or !$w -or ![AtomicPreviewInput]::GetClientRect($w,[ref]$rect) -or $rect.Right -lt 400 -or $rect.Bottom -lt 338) {throw 'Unusable launcher window'}
     Start-Sleep -Seconds 2
-    $xy=(337 -shl 16) -bor 314
-    Post-Native $w 0x200 0 $xy
-    Post-Native $w 0x201 1 $xy
-    Start-Sleep -Milliseconds 250
-    Post-Native $w 0x202 0 $xy
+    Test-Profile $w
+    if (Test-Path -LiteralPath $previewResources) {throw 'Expected fresh synthetic local resources directory before Play'}
+    Click-Native $w 314 337
     $client=Wait-Window $path 'Atomic Client · Main menu'
     if ($client.Id -eq $launcher.Id -or $launcher.HasExited) {throw 'Play did not start a distinct client process'}
     Wait-Log $log 'Atomic client entry: --atomic-menu'
     Wait-Log $log 'Atomic client menu screen: Title'
+    if (!(Test-Path -LiteralPath $previewResources -PathType Container)) {throw 'Play did not prepare the redirected local preview directory'}
+    # Native menu transform matches live.ps1; click Singleplayer/Solo then use
+    # Escape back. The two screen transitions prove a responsive rendered menu.
+    $client.Refresh()
+    $cw=$client.MainWindowHandle
+    $cr=[AtomicPreviewInput+Rect]::new()
+    if (!$cw -or ![AtomicPreviewInput]::GetClientRect($cw,[ref]$cr)) {throw 'No client drawable area'}
+    $fit=[Math]::Max(.01,[Math]::Min(($cr.Right-12)/480,($cr.Bottom-12)/340))
+    $k=[Math]::Min(1.95,$fit*.865)
+    $cx=[int][Math]::Round(($cr.Right-480*$k)/2+$k*240)
+    $cy=[int][Math]::Round(($cr.Bottom-340*$k)/2+$k*163)
+    Start-Sleep -Milliseconds 500
+    Click-Native $cw $cx $cy
+    Wait-Log $log 'Atomic client menu screen: Solo'
+    Post-Native $cw 0x100 27 0x10001
+    Start-Sleep -Milliseconds 250
+    Post-Native $cw 0x101 27 0xc0010001L
+    Wait-Log $log 'Atomic client menu screen: Title' 2
     Close-Native $client
     if ($launcher.HasExited) {throw 'Launcher exited while playing'}
+    if (@(Get-ChildItem -LiteralPath $previewResources -Force).Count) {throw 'Unexpected resources in synthetic preview directory'}
+    # Remove only the newly created and verified empty fixture directory so
+    # each independent Play (N-1, N, fallback N-1) must prove it again.
+    Remove-Item -LiteralPath $previewResources
 }
 function Open-Starter($log) {
     return Start-Process $starter -WorkingDirectory $root -RedirectStandardError $log -PassThru
@@ -93,8 +146,15 @@ function Canary($path,$value) {
 function Guard-Snapshot {
     $lines=foreach ($dir in $guardDirs) {
         Get-ChildItem -LiteralPath $dir -Force -Recurse | ForEach-Object {
-            $rel=$_.FullName.Substring($root.Length)
-            if ($_.PSIsContainer) {"$rel directory"} else {"$rel $(Digest $_.FullName)"}
+            $entry=$_
+            $preview=$false
+            foreach ($path in $previewDirs) {
+                if ($entry.FullName -eq $path -or $entry.FullName.StartsWith("$path\",[StringComparison]::OrdinalIgnoreCase)) {$preview=$true}
+            }
+            if (!$preview) {
+                $rel=$entry.FullName.Substring($root.Length)
+                if ($entry.PSIsContainer) {"$rel directory"} else {"$rel $(Digest $entry.FullName)"}
+            }
         }
     }
     return (($lines | Sort-Object) -join "`n")
@@ -124,19 +184,22 @@ try {
     $env:NO_PROXY=''
     $env:APPDATA=Join-Path $root 'roaming'
     $env:LOCALAPPDATA=Join-Path $root 'local'
-    $guardDirs=@((Join-Path $env:APPDATA 'Atomic'),(Join-Path $env:LOCALAPPDATA 'Atomic'),(Join-Path $env:APPDATA '.minecraft'),(Join-Path $root '.atomic-standalone-updates'))
+    $guardDirs=@($env:APPDATA,$env:LOCALAPPDATA,(Join-Path $root '.atomic-standalone-updates'))
+    $previewDirs=@((Join-Path $env:APPDATA 'AtomicIntegration26.4'),(Join-Path $env:LOCALAPPDATA 'AtomicIntegration26.4'))
     Canary (Join-Path $env:APPDATA 'Atomic/settings.json') '{"Nickname":"KeepStable"}'
     Canary (Join-Path $env:LOCALAPPDATA 'Atomic/standalone/worlds/default.json') '{"version":1,"blocks":[[0,0,2]]}'
     Canary (Join-Path $env:LOCALAPPDATA 'Atomic/standalone/worlds/survival.json') 'stable survival sentinel'
     Canary (Join-Path $env:LOCALAPPDATA 'Atomic/standalone/client-options.json') 'stable options sentinel'
-    Canary (Join-Path $env:APPDATA '.minecraft/saves/test/level.dat') 'vanilla level sentinel'
+    Canary (Join-Path $env:APPDATA '.minecraft/saves/test/level.dat') 'vanilla roaming sentinel'
+    Canary (Join-Path $env:LOCALAPPDATA '.minecraft/saves/test/level.dat') 'vanilla local sentinel'
     Canary (Join-Path $root '.atomic-standalone-updates/selection.json') 'stable updater sentinel'
     $before=Guard-Snapshot
-    $profile=Join-Path $env:APPDATA 'AtomicIntegration26.4/settings.json'
+    $previewProfile=Join-Path $env:APPDATA 'AtomicIntegration26.4/settings.json'
+    $previewResources=Join-Path $env:LOCALAPPDATA 'AtomicIntegration26.4/standalone/resources'
     $world=Join-Path $env:LOCALAPPDATA 'AtomicIntegration26.4/standalone/worlds/default.json'
-    Canary $profile '{"Nickname":"PreviewTest","RAM":4096}'
+    Canary $previewProfile '{"Nickname":"PreviewTest","RAM":4096}'
     Canary $world '{"version":1,"blocks":[[0,0,2],[0,0,5]]}'
-    $profileHash=Digest $profile
+    $profileHash=Digest $previewProfile
     $worldHash=Digest $world
 
     $oldLog=Join-Path $root 'prior.log'
@@ -168,7 +231,7 @@ try {
     Wait-Log $goodLog 'Atomic update: unavailable'
     Test-Play $updated $active $goodLog
     Close-Native $updated
-    Write-Host "Positive local activation #$prior -> #${n}: genuine Play opens updated client menu."
+    Write-Host "Positive local activation #$prior -> #${n}: genuine Play navigates the updated client menu; redirected local and roaming profile proved."
 
     # Same-length corruption; preserve authenticated metadata.
     $bytes=[IO.File]::ReadAllBytes($active)
@@ -188,8 +251,8 @@ try {
     Test-Play $fallbackWindow $starter $badLog
     Close-Native $fallbackWindow
     if ((Digest $starter) -ne $starterHash -or (Digest $Candidate) -ne $ExpectedHash -or (Digest $target) -ne $ExpectedHash) {throw 'Starter or upload artifact modified'}
-    if ((Guard-Snapshot) -cne $before -or (Digest $profile) -ne $profileHash -or (Digest $world) -ne $worldHash) {throw 'Stable or preview canary modified'}
-    Write-Host 'Native same-size SHA failure: failed selection cleared, prior Play opened client; stable/Minecraft guard trees and preview profile/world unchanged.'
+    if ((Guard-Snapshot) -cne $before -or (Digest $previewProfile) -ne $profileHash -or (Digest $world) -ne $worldHash) {throw 'Stable or preview canary modified'}
+    Write-Host 'Native same-size SHA failure: failed selection cleared, prior Play navigated responsive client; both isolated AppData trees protected; synthetic preview profile restored and world unchanged.'
 } finally {
     # Stop ONLY processes in the newly allocated fixture; retain diagnostic logs.
     Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object {
