@@ -48,6 +48,9 @@ jobs:
           if ($record.logs_used -ne 2 -or $record.planks -ne 8 -or ($record.reloaded_planks -join ',') -ne '8,8') {
             throw 'Invalid inventory balance or reopen'
           }
+          if (($record.registry_26_4 -join ',') -ne '1686,1311,37840,163,241,318') {
+            throw 'Unexpected identities in packaged build'
+          }
           Get-Content $out -Raw
       - name: Native Windows launcher, menus, gameplay and persistence
         if: runner.os == 'Windows'
@@ -60,3 +63,11 @@ jobs:
             throw 'Tested binary was changed'
           }
           "Tested SHA-256 $env:EXPECTED_HASH" >> $env:GITHUB_STEP_SUMMARY
+      - name: Save tested Windows EXE as a branch-only artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-integration-${{ github.sha }}-windows-x64
+          path: rebel-launcher/target/release/Atomic.exe
+          if-no-files-found: error
+          retention-days: 14

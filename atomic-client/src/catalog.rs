@@ -143,8 +143,17 @@ pub(crate) struct Catalog {
 
 impl Catalog {
     fn load() -> Self {
-        serde_json::from_str(include_str!("../assets/catalog-v1.json"))
-            .expect("valid embedded catalog schema")
+        let mut c: Self = serde_json::from_str(include_str!("../assets/catalog-v1.json"))
+            .expect("valid embedded catalog schema");
+        // Preserve serialized Atomic keys; use one version's actual limits for
+        // mining wear, cursor transfers, picking up, crafting and save validation.
+        for item in &mut c.items {
+            let facts = crate::registry264::registry().item(&item.java_key)
+                .expect("every admitted legacy item maps to a 26.4 key");
+            item.stack_limit = facts.stack_size;
+            item.durability = facts.max_damage;
+        }
+        c
     }
 
     fn validate(&self) -> Result<(), String> {

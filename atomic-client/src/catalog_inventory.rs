@@ -17,7 +17,7 @@ pub struct ItemFacts {
 }
 
 #[derive(Debug)]
-pub struct ItemRegistry(BTreeMap<String, ItemFacts>);
+pub struct ItemRegistry(BTreeMap<String, ItemFacts>, &'static str);
 
 fn valid_item_id(key: &str) -> bool {
     key.strip_prefix("minecraft:").is_some_and(|path| {
@@ -94,9 +94,21 @@ impl ItemRegistry {
                 },
             );
         }
-        Ok(Self(registry))
+        Ok(Self(registry, TARGET))
     }
 
+    /// Exact 26.4 facts, never mislabeled as the older 26.3 file format.
+    pub fn java264() -> &'static Self {
+        static CACHE: std::sync::OnceLock<ItemRegistry> = std::sync::OnceLock::new();
+        CACHE.get_or_init(|| {
+            let facts = crate::registry264::registry();
+            Self(facts.item_keys().map(|k| {
+                let row = facts.item(k).unwrap();
+                (k.to_owned(), ItemFacts { stack_limit: u16::from(row.stack_size),
+                    max_wear: (row.max_damage != 0).then_some(row.max_damage) })
+            }).collect(), "26.4")
+        })
+    }
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -226,7 +238,7 @@ impl StableInventory {
         self.validate(registry)?;
         serde_json::to_vec(&SaveInventory {
             schema: SCHEMA,
-            target: TARGET,
+            target: registry.1,
             hotbar: &self.hotbar,
             bag: &self.bag,
         })
@@ -240,7 +252,7 @@ impl StableInventory {
         let doc = strict_value(bytes).map_err(|_| "Invalid or duplicate inventory JSON")?;
         let doc: StoredInventory =
             serde_json::from_value(doc).map_err(|_| "Invalid inventory fields")?;
-        if doc.schema != SCHEMA || doc.target != TARGET {
+        if doc.schema != SCHEMA || doc.target != registry.1 {
             return Err("Unsupported inventory version".into());
         }
         let result = Self {

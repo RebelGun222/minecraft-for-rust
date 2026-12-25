@@ -30,6 +30,42 @@
       "executable_count": 1,
       "java_equal_count": 0,
       "scope": "Atomic --atomic-verify on Linux, Rustcraft sections + sweep, one Atomic inventory, two real reloads"
+    },
+    {
+      "feature": "versioned_items_264",
+      "unit": "named 26.4 item identities including air",
+      "available_count": 1686,
+      "admitted_count": 1686,
+      "executable_count": 1685,
+      "java_equal_count": 0,
+      "scope": "Numeric ID, stable key, stack limit and max damage agree in Minestom and go-mclib. 1685 non-air entries validated through the generic inventory; 16 legacy item types consume these facts in ordinary Survival. Other items not thereby obtainable."
+    },
+    {
+      "feature": "versioned_states_264",
+      "unit": "explicit block state IDs mapped in both directions",
+      "available_count": 37840,
+      "admitted_count": 37840,
+      "executable_count": 37840,
+      "java_equal_count": 0,
+      "scope": "1311 blocks; verified external numeric ID against stable key + ordered property set for every row. Does not imply shapes, placement or rendering."
+    },
+    {
+      "feature": "versioned_tags_264",
+      "unit": "block and item tags with resolved memberships",
+      "available_count": 559,
+      "admitted_count": 559,
+      "executable_count": null,
+      "java_equal_count": 0,
+      "scope": "318 block + 241 item tags. Factual membership, not recipes or tool mechanics."
+    },
+    {
+      "feature": "versioned_entities_264",
+      "unit": "numeric ID and body/eye dimensions",
+      "available_count": 163,
+      "admitted_count": 163,
+      "executable_count": 0,
+      "java_equal_count": 0,
+      "scope": "Dimensions only. No new entities are spawned by this registry."
     }
   ],
   "verification": {
@@ -43,9 +79,11 @@
       "launcher_cli": "passed"
     },
     "windows": {
-      "cross_build": "passed",
-      "native_cli": "not_run",
-      "native_gui": "not_run",
+      "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",
+      "run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51802670230",
+      "native_cli": "passed (baseline)",
+      "native_gui": "passed (baseline)",
+      "downloadable_artifact": "none in baseline run",
       "hardware_gpu": "not_run"
     },
     "java": "not_run"

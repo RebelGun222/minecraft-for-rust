@@ -60,6 +60,7 @@ pub mod crate_app;
 pub mod crate_practice;
 mod creative_palette;
 pub mod diagnostics;
+pub mod registry264;
 mod furnace;
 mod gate;
 pub mod geometry;

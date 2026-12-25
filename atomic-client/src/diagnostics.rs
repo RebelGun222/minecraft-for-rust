@@ -141,6 +141,7 @@ pub fn verify() -> Result<Value, Failure> {
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
+        "registry_26_4": crate::registry264::registry().counts(),
         "wall_z": stopped.z,
         "blocked_x": blocked_x,
         "free_x": free_x,
