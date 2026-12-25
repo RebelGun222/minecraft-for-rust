@@ -1,0 +1,199 @@
+block	reason
+minecraft:acacia_leaves	not zero/one deterministic pool
+minecraft:amethyst_cluster	unknown/missing fields
+minecraft:attached_melon_stem	unknown/missing fields
+minecraft:attached_pumpkin_stem	unknown/missing fields
+minecraft:azalea_leaves	not zero/one deterministic pool
+minecraft:barrel	unsupported modifier list
+minecraft:beacon	unsupported modifier list
+minecraft:bee_nest	unknown/missing fields
+minecraft:beehive	unknown/missing fields
+minecraft:beetroots	unknown/missing fields
+minecraft:birch_leaves	not zero/one deterministic pool
+minecraft:black_banner	unsupported modifier list
+minecraft:black_shulker_box	unsupported modifier list
+minecraft:blast_furnace	unsupported modifier list
+minecraft:blue_banner	unsupported modifier list
+minecraft:blue_shulker_box	unsupported modifier list
+minecraft:brewing_stand	unsupported modifier list
+minecraft:brown_banner	unsupported modifier list
+minecraft:brown_mushroom_block	unsupported count modifier
+minecraft:brown_shulker_box	unsupported modifier list
+minecraft:bush	unknown/missing fields
+minecraft:campfire	unsupported modifier list
+minecraft:carrots	unknown/missing fields
+minecraft:cherry_leaves	not zero/one deterministic pool
+minecraft:chest	unsupported modifier list
+minecraft:chorus_flower	unknown/missing fields
+minecraft:chorus_plant	unsupported count modifier
+minecraft:coal_ore	unknown/missing fields
+minecraft:cobweb	unknown/missing fields
+minecraft:composter	not zero/one deterministic pool
+minecraft:copper_chest	unsupported modifier list
+minecraft:copper_golem_statue	unknown/missing fields
+minecraft:copper_ore	unsupported count modifier
+minecraft:creaking_heart	unsupported count modifier
+minecraft:creeper_head	unsupported modifier list
+minecraft:cyan_banner	unsupported modifier list
+minecraft:cyan_shulker_box	unsupported modifier list
+minecraft:dark_oak_leaves	not zero/one deterministic pool
+minecraft:dead_bush	unknown predicate ref
+minecraft:decorated_pot	unsupported entry
+minecraft:deepslate_coal_ore	unknown/missing fields
+minecraft:deepslate_copper_ore	unsupported count modifier
+minecraft:deepslate_diamond_ore	unknown/missing fields
+minecraft:deepslate_emerald_ore	unknown/missing fields
+minecraft:deepslate_gold_ore	unknown/missing fields
+minecraft:deepslate_iron_ore	unknown/missing fields
+minecraft:deepslate_lapis_ore	unsupported count modifier
+minecraft:deepslate_redstone_ore	unsupported count modifier
+minecraft:diamond_ore	unknown/missing fields
+minecraft:dispenser	unsupported modifier list
+minecraft:dragon_head	unsupported modifier list
+minecraft:dropper	unsupported modifier list
+minecraft:emerald_ore	unknown/missing fields
+minecraft:enchanting_table	unsupported modifier list
+minecraft:exposed_copper_chest	unsupported modifier list
+minecraft:exposed_copper_golem_statue	unknown/missing fields
+minecraft:fern	unknown predicate ref
+minecraft:flowering_azalea_leaves	not zero/one deterministic pool
+minecraft:furnace	unsupported modifier list
+minecraft:gilded_blackstone	unknown/missing fields
+minecraft:glow_lichen	unknown predicate ref
+minecraft:glowstone	unsupported count modifier
+minecraft:gold_ore	unknown/missing fields
+minecraft:gravel	unknown/missing fields
+minecraft:gray_banner	unsupported modifier list
+minecraft:gray_shulker_box	unsupported modifier list
+minecraft:green_banner	unsupported modifier list
+minecraft:green_shulker_box	unsupported modifier list
+minecraft:hanging_roots	unknown predicate ref
+minecraft:hopper	unsupported modifier list
+minecraft:iron_ore	unknown/missing fields
+minecraft:jungle_leaves	not zero/one deterministic pool
+minecraft:lapis_ore	unsupported count modifier
+minecraft:large_fern	not zero/one deterministic pool
+minecraft:leaf_litter	unsupported modifier list
+minecraft:light_blue_banner	unsupported modifier list
+minecraft:light_blue_shulker_box	unsupported modifier list
+minecraft:light_gray_banner	unsupported modifier list
+minecraft:light_gray_shulker_box	unsupported modifier list
+minecraft:lime_banner	unsupported modifier list
+minecraft:lime_shulker_box	unsupported modifier list
+minecraft:magenta_banner	unsupported modifier list
+minecraft:magenta_shulker_box	unsupported modifier list
+minecraft:mangrove_leaves	unknown/missing fields
+minecraft:mangrove_propagule	unknown/missing fields
+minecraft:melon	unsupported count modifier
+minecraft:melon_stem	unknown/missing fields
+minecraft:nether_gold_ore	unsupported count modifier
+minecraft:nether_quartz_ore	unknown/missing fields
+minecraft:nether_sprouts	unknown predicate ref
+minecraft:nether_wart	unknown/missing fields
+minecraft:oak_leaves	not zero/one deterministic pool
+minecraft:orange_banner	unsupported modifier list
+minecraft:orange_poplar_leaves	not zero/one deterministic pool
+minecraft:orange_shulker_box	unsupported modifier list
+minecraft:oxidized_copper_chest	unsupported modifier list
+minecraft:oxidized_copper_golem_statue	unknown/missing fields
+minecraft:pale_hanging_moss	unknown/missing fields
+minecraft:pale_moss_carpet	unsupported modifier list
+minecraft:pale_oak_leaves	not zero/one deterministic pool
+minecraft:piglin_head	unsupported modifier list
+minecraft:pink_banner	unsupported modifier list
+minecraft:pink_petals	unsupported modifier list
+minecraft:pink_shulker_box	unsupported modifier list
+minecraft:pitcher_crop	unknown/missing fields
+minecraft:pitcher_plant	unknown/missing fields
+minecraft:player_head	unsupported modifier list
+minecraft:potatoes	unknown/missing fields
+minecraft:potted_acacia_sapling	not zero/one deterministic pool
+minecraft:potted_allium	not zero/one deterministic pool
+minecraft:potted_azalea_bush	not zero/one deterministic pool
+minecraft:potted_azure_bluet	not zero/one deterministic pool
+minecraft:potted_bamboo	not zero/one deterministic pool
+minecraft:potted_birch_sapling	not zero/one deterministic pool
+minecraft:potted_blue_orchid	not zero/one deterministic pool
+minecraft:potted_brown_mushroom	not zero/one deterministic pool
+minecraft:potted_cactus	not zero/one deterministic pool
+minecraft:potted_cherry_sapling	not zero/one deterministic pool
+minecraft:potted_closed_eyeblossom	not zero/one deterministic pool
+minecraft:potted_cornflower	not zero/one deterministic pool
+minecraft:potted_crimson_fungus	not zero/one deterministic pool
+minecraft:potted_crimson_roots	not zero/one deterministic pool
+minecraft:potted_dandelion	not zero/one deterministic pool
+minecraft:potted_dark_oak_sapling	not zero/one deterministic pool
+minecraft:potted_dead_bush	not zero/one deterministic pool
+minecraft:potted_fern	not zero/one deterministic pool
+minecraft:potted_flowering_azalea_bush	not zero/one deterministic pool
+minecraft:potted_golden_dandelion	not zero/one deterministic pool
+minecraft:potted_jungle_sapling	not zero/one deterministic pool
+minecraft:potted_lily_of_the_valley	not zero/one deterministic pool
+minecraft:potted_mangrove_propagule	not zero/one deterministic pool
+minecraft:potted_oak_sapling	not zero/one deterministic pool
+minecraft:potted_open_eyeblossom	not zero/one deterministic pool
+minecraft:potted_orange_tulip	not zero/one deterministic pool
+minecraft:potted_oxeye_daisy	not zero/one deterministic pool
+minecraft:potted_pale_oak_sapling	not zero/one deterministic pool
+minecraft:potted_pink_tulip	not zero/one deterministic pool
+minecraft:potted_poplar_sapling	not zero/one deterministic pool
+minecraft:potted_poppy	not zero/one deterministic pool
+minecraft:potted_red_mushroom	not zero/one deterministic pool
+minecraft:potted_red_tulip	not zero/one deterministic pool
+minecraft:potted_spruce_sapling	not zero/one deterministic pool
+minecraft:potted_torchflower	not zero/one deterministic pool
+minecraft:potted_warped_fungus	not zero/one deterministic pool
+minecraft:potted_warped_roots	not zero/one deterministic pool
+minecraft:potted_white_tulip	not zero/one deterministic pool
+minecraft:potted_wither_rose	not zero/one deterministic pool
+minecraft:pumpkin_stem	unknown/missing fields
+minecraft:purple_banner	unsupported modifier list
+minecraft:purple_shulker_box	unsupported modifier list
+minecraft:red_banner	unsupported modifier list
+minecraft:red_mushroom_block	unsupported count modifier
+minecraft:red_poplar_leaves	not zero/one deterministic pool
+minecraft:red_shulker_box	unsupported modifier list
+minecraft:redstone_ore	unsupported count modifier
+minecraft:resin_clump	unsupported modifier list
+minecraft:sculk_vein	unsupported modifier list
+minecraft:sea_lantern	unsupported count modifier
+minecraft:seagrass	unknown predicate ref
+minecraft:short_dry_grass	unknown/missing fields
+minecraft:short_grass	unknown predicate ref
+minecraft:shulker_box	unsupported modifier list
+minecraft:skeleton_skull	unsupported modifier list
+minecraft:small_dripleaf	unknown predicate ref
+minecraft:smoker	unsupported modifier list
+minecraft:snow	unknown/missing fields
+minecraft:soul_campfire	unsupported modifier list
+minecraft:spruce_leaves	not zero/one deterministic pool
+minecraft:sweet_berry_bush	unknown/missing fields
+minecraft:tall_dry_grass	unknown/missing fields
+minecraft:tall_grass	not zero/one deterministic pool
+minecraft:tall_seagrass	unknown predicate ref
+minecraft:torchflower_crop	unknown/missing fields
+minecraft:trapped_chest	unsupported modifier list
+minecraft:twisting_vines	unknown/missing fields
+minecraft:twisting_vines_plant	unknown/missing fields
+minecraft:vine	unknown predicate ref
+minecraft:waxed_copper_chest	unsupported modifier list
+minecraft:waxed_copper_golem_statue	unknown/missing fields
+minecraft:waxed_exposed_copper_chest	unsupported modifier list
+minecraft:waxed_exposed_copper_golem_statue	unknown/missing fields
+minecraft:waxed_oxidized_copper_chest	unsupported modifier list
+minecraft:waxed_oxidized_copper_golem_statue	unknown/missing fields
+minecraft:waxed_weathered_copper_chest	unsupported modifier list
+minecraft:waxed_weathered_copper_golem_statue	unknown/missing fields
+minecraft:weathered_copper_chest	unsupported modifier list
+minecraft:weathered_copper_golem_statue	unknown/missing fields
+minecraft:weeping_vines	unknown/missing fields
+minecraft:weeping_vines_plant	unknown/missing fields
+minecraft:wheat	unknown/missing fields
+minecraft:white_banner	unsupported modifier list
+minecraft:white_shulker_box	unsupported modifier list
+minecraft:wildflowers	unsupported modifier list
+minecraft:wither_skeleton_skull	unsupported modifier list
+minecraft:yellow_banner	unsupported modifier list
+minecraft:yellow_poplar_leaves	not zero/one deterministic pool
+minecraft:yellow_shulker_box	unsupported modifier list
+minecraft:zombie_head	unsupported modifier list

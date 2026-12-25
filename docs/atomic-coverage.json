@@ -167,13 +167,13 @@
       "scope": "Agreement in 1226/1226 blocks, 110/110 entity tables, 58/58 chests, 26/26 gameplay. An additional 53 mcmeta entries in 12 other groups have no paired comparator. Hashes, histograms, reference counts and admission status; represents data, not execution of all conditions."
     },
     {
-      "feature": "loot264_ordinary_plans",
+      "feature": "loot264_legacy_projection",
       "unit": "compared block table IDs",
       "available_count": 1226,
       "admitted_count": 829,
       "executable_count": 829,
       "java_equal_count": 0,
-      "scope": "Exact admitted shapes: 723 self-one tables, 106 type-conditional slabs. Enumerated all block states; the caller must establish harvest eligibility, no explosion. 397 nontrivial tables remain explicitly unsupported."
+      "scope": "Historical separate self-one/slab projection (723+106); it remains a compatibility comparison, not the current admission limit."
     },
     {
       "feature": "loot264_ordinary_game",
@@ -182,7 +182,7 @@
       "admitted_count": 3,
       "executable_count": 3,
       "java_equal_count": 0,
-      "scope": "Only oak log harvested bare-handed now uses these new 26.4 loot plans through the real ordinary Survival::mine path. All X/Y/Z saved and reloaded before mining; one stack per broken log, no second drop, same three items after reload and pickup. Other blocks are not silently migrated."
+      "scope": "Initial three oak axis snapshots still tested; not the complete list of routes. The common executor and masonry now use the same validated plan for additional real Survival blocks."
     },
     {
       "feature": "dry_tool_rules_264",
@@ -309,13 +309,40 @@
       "executable_count": 3,
       "java_equal_count": 0,
       "scope": "Actual fresh empty Atomic inventory; 12 natural stones in new worlds only, wooden pick, eight-cobble furnace, four stones smelted and four brick items crafted; two derivative recipes, valid and ineligible breaks, pickup and two reopens. Admission/visual data reuse Creative rather than duplicating behavior. Format v12 only on first placement and exact prior backup. No Java parity or user-PC GUI inferred."
+    },
+    {
+      "feature": "loot264_common_whole_block_tables",
+      "unit": "cross-checked exact 26.4 block tables",
+      "available_count": 1226,
+      "admitted_count": 1028,
+      "executable_count": 1028,
+      "java_equal_count": 0,
+      "scope": "Ordinary non-explosion, known plain item, harvest eligibility preconfirmed; includes 723 self-one, 106 slab and 199 additional whole programs; 198 explicitly denied. Other 110 entities/58 chests/26 gameplay tables structurally checked only; no claim that 1028 blocks are playable."
+    },
+    {
+      "feature": "loot264_common_exact_state_outcomes",
+      "unit": "complete state registry IDs for bare hand and known plain pick with identical preconfirmed harvest",
+      "available_count": 37840,
+      "admitted_count": 34420,
+      "executable_count": 34420,
+      "java_equal_count": 0,
+      "scope": "Independent source-form evaluator and explicit stateId-to-properties mapping vs compiled runtime; 28,805 previously covered states + 5,615 new. 2,931 no drop, 899 distinct nonempty item IDs. Excluded 3,420 states are not estimated. Reference is not a running vanilla client/server."
+    },
+    {
+      "feature": "loot264_common_ordinary_hook",
+      "unit": "distinct ordinary playable block IDs routed through one table interpreter",
+      "available_count": 9,
+      "admitted_count": 9,
+      "executable_count": 9,
+      "java_equal_count": 0,
+      "scope": "Oak log, stone, cobblestone, oak planks, crafting table, dry cobblestone slab, and the 3 separately admitted stone-brick variants. Production tool, state and source outcome are checked before mutation. Exact native witnesses are per Windows run; not a claim of 9/9 GUI cases."
     }
   ],
   "verification": {
     "linux": {
-      "client": 288,
+      "client": 295,
       "launcher": 32,
-      "python": 134,
+      "python": 137,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
@@ -335,7 +362,8 @@
       "worldgen_offline_summary_tests": 2,
       "thermal_break_contexts": 24,
       "native_feed_policy": "deterministic production decision and PowerShell event transcript; actual Home click and remote status reported only from Windows; distinct from real post-publication download",
-      "craft_probe_264": "14,760/14,760 source-index cases; 10,935 complete transactions. Old 34 mismatches are retained and reproducible."
+      "craft_probe_264": "14,760/14,760 source-index cases; 10,935 complete transactions. Old 34 mismatches are retained and reproducible.",
+      "loot_reference_264": "All 34,420 admitted state outputs vs original source-form evaluator and explicit stateId map, bare/plain with preconfirmed eligibility; 2,931 empty and 899 distinct nonempty item IDs."
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",
@@ -363,7 +391,13 @@
       "iron_preview_exe_bytes": 7159296,
       "iron_preview_exe_sha256": "b2a2e8425d2eb04fa17c3d60a79328735a60109a1ffb9058ae66fe078a9944ac",
       "iron_preview_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51815697066/artifacts/17861541123",
-      "specialist_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51818613589"
+      "specialist_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51818613589",
+      "specialist_preview_result": "Green #9: 99 Creative cubes, ordinary honey with full-inventory rollback, distinct ordinary blast furnace/smoker on prepared stock, ore-to-pick, real historical #5 local activation and corrupt fallback with protected saves. Not a published network update.",
+      "specialist_preview_sha": "a1a9d9a7a42642194b2bdcc4660007537e01e80f",
+      "specialist_preview_exe_bytes": 7349760,
+      "specialist_preview_exe_sha256": "6e653843736d5f3713e3aab4df1e295c76f3475dc4fb043528150685a7ce3f91",
+      "specialist_preview_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51818613589/artifacts/17863415261",
+      "preview10_status": "Rejected for user delivery: native workbench placement failed after a 59-tick continuous mine also broke collateral stone, though pre-staged authentic #5→#10 and corrupt rollback/old save refusal passed. New Windows replay releases input on actual first broken block and independently asserts the neighbor."
     },
     "java": "not_run"
   }

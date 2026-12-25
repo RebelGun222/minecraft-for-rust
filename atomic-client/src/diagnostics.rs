@@ -175,7 +175,8 @@ pub fn verify() -> Result<Value, Failure> {
     crate::survival_app::ordinary_furnace_replay(sandbox.path())?;
     crate::survival_app::ordinary_iron_replay(sandbox.path())?;
     crate::survival_app::ordinary_fast_stations_replay(sandbox.path())?;
-    let loot_26_4 = crate::loot264::index().counts();
+    let loot_26_4 = crate::loot264::index().counts(); // historical baseline only
+    let common_loot = crate::loot_fingerprint264::ordinary_fingerprint()?;
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
@@ -183,6 +184,7 @@ pub fn verify() -> Result<Value, Failure> {
         "ordinary_iron_26_4": "passed",
         "ordinary_fast_stations_26_4": "prepared-stock synthetic replay passed; not fresh-world path",
         "loot_26_4": loot_26_4,
+        "loot_common_plain_26_4": common_loot,
         "physical_shapes_26_4":physical.counts(),
         "bottom_slab_ray_distance":half_hit.distance,
         "recipes_26_4": crate::recipe_index264::index().counts(),

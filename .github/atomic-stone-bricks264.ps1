@@ -68,7 +68,13 @@ function Test-NormalStoneBricks264($Launcher,[switch]$Quick) {
         $placed=Save-And-Read $w $save
         if ((Get-FileHash -LiteralPath $save).Hash -ne $digest) {throw 'Loaded physical v12 brick changed on F5'}
         Choose-Item $w $placed 'atomic:wooden_pickaxe'
+        $lootReceipt='Atomic loot264 program: minecraft:stone_bricks state=9901 sha256=6f940fea9d4a8dccac20fb35dbca0e32e0ff293bc5447e0b2df11c54c3dc6e39 drop=minecraft:stone_bricks count=1'
+        if ($env:ATOMIC_VERIFY_LOOT264 -eq '1') {$receiptsBefore=Get-MarkerCount $lootReceipt}
         Hold-Mine $w 1450
+        if ($env:ATOMIC_VERIFY_LOOT264 -eq '1') {
+            Wait-UpdateLog "$root/start.log" $lootReceipt ($receiptsBefore+1)
+            if ((Get-MarkerCount $lootReceipt) -ne $receiptsBefore+1) {throw 'Expected exactly one accepted masonry loot table outcome'}
+        }
         Start-Sleep -Milliseconds 750
         function Assert-StoneBricksRecovered264($doc) {
             if ($doc.version -ne 12 -or $doc.world.version -ne 9 -or

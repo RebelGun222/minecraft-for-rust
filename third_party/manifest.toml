@@ -151,3 +151,32 @@ adapter = "atomic-client/src/harvest264.rs"
 verification = "cargo test --locked --manifest-path atomic-client/Cargo.toml harvest264 and tools/test_atomic264_harvest.py"
 decision = "probe only: numerical comparator, not 26.4 dataset, no Azalea code or runtime dependency shipped"
 imported_files = []
+
+[[candidate]]
+name = "voxelcraft-loot"
+repo = "https://github.com/BrendanH18/VoxelCraft"
+revision = "af4618ba05e64ba59d168053767733027af32488"
+path = "src/loot_data/table.rs"
+license = "MIT OR Apache-2.0"
+sha256 = "cb8c74a802b1207f42f3697133a1c11ef7a560486f897ed851bd73ed5c0946db"
+adapter = "atomic-client/src/ordinary_loot264.rs"
+verification = "cargo test --locked --manifest-path atomic-client/Cargo.toml loot_program264"
+decision = "admit source-derived deterministic singleton pool algorithm, not donor runtime"
+
+[[import]]
+source = "voxelcraft-loot"
+revision = "af4618ba05e64ba59d168053767733027af32488"
+license = "MIT"
+feature = "deterministic ordinary block loot program evaluator"
+adapter = "atomic-client/src/ordinary_loot264.rs"
+verification = "cargo test --locked --manifest-path atomic-client/Cargo.toml"
+changes = "Adapted choice expansion, short-circuit alternatives, condition and fixed modifier execution to Atomic explicitly typed plain block/tool/harvest constraints; no donor assets, RNG, references or full runtime."
+upstream = [
+    { path = "src/loot_data/table.rs", sha256 = "cb8c74a802b1207f42f3697133a1c11ef7a560486f897ed851bd73ed5c0946db" },
+    { path = "src/loot_data/condition.rs", sha256 = "d588e4416ed8007ca2b2bb5241e6b634eec8dbbc800044dfd1fd6d532d3c6251" },
+    { path = "src/loot_data/function.rs", sha256 = "7241b64b9b039787e932e02b5e3ff1b1f673c21d96dbfb089ae6ff6e0d2752e7" },
+]
+files = [
+    { path = "atomic-client/src/loot_program264.rs", sha256 = "56dfabf24062ea8f0e50658d9eae2f7c096ec7106c9595ff3a547b0eb01f14df" },
+    { path = "third_party/voxel-loot/LICENSE-MIT", sha256 = "d98619a42d0b01af82152ba57898b39056f16563c06e2347748510cd072c0061" },
+]

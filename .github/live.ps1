@@ -1442,15 +1442,22 @@ function Normal-InventoryClick([IntPtr]$Window,[double]$X,[double]$Y,[switch]$Ri
     Send-Click $Window $dx $dy -Move -Right:$Right
 }
 
-function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick) {
+function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick,[switch]$VerifyLootProgram) {
+    if ($VerifyLootProgram) {Assert-LootProgramFixtureProfile264}
     $dir=Split-Path $world
     $survival=Join-Path $dir 'survival.json'
     $rollback=Join-Path $dir 'survival.pre-slab-v7.json'
     $paths=@($world,$profile,(Join-Path $dir 'mine-practice.json'),(Join-Path $dir 'slab-practice.json'))
+    if ($VerifyLootProgram) {$paths+=@((Join-Path (Split-Path $dir) 'client-options.json')) + @($guardFiles.Keys)}
     $protected=@{}
     foreach ($p in $paths) {$protected[$p]=if (Test-Path $p) {(Get-FileHash $p).Hash} else {$null}}
+    if ($VerifyLootProgram) {
+        foreach ($p in $guardFiles.Keys) {if ($protected[$p] -ne $guardFiles[$p]) {throw "Stable canary already changed: $p"}}
+    }
     $original=if (Test-Path $survival) {[IO.File]::ReadAllBytes($survival)} else {$null}
-    if (Test-Path $rollback) {throw 'Unexpected pre-existing survival test rollback'}
+    $originalHash=if ($null -ne $original){(Get-FileHash -LiteralPath $survival).Hash}else{$null}
+    $originalStamp=if ($null -ne $original){[IO.File]::GetLastWriteTimeUtc($survival)}else{$null}
+    if (@(Get-ChildItem -LiteralPath $dir -Filter 'survival.pre-slab-v7*.json').Count) {throw 'Unexpected pre-existing survival test rollback'}
     $game=$null
     try {
         # Old Survival inventory and a bench that a player could have placed in 818.
@@ -1521,7 +1528,15 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick) {
         Write-Host 'Native 821 ordinary Survival: two RMB placements consumed exactly two slabs and stored one double.'
 
         Choose-Item $w $state 'atomic:wooden_pickaxe'
+        if ($VerifyLootProgram) {
+            $receipt='Atomic loot264 program: minecraft:cobblestone_slab state=16103 sha256=2f235a0d2b7c7bca5ec2097e6e3d973a7b0dc3448eb73f2317f44dc75f33dc98 drop=minecraft:cobblestone_slab count=2'
+            $rolls=Get-MarkerCount $receipt
+        }
         Hold-Mine $w 1770
+        if ($VerifyLootProgram) {
+            Wait-UpdateLog "$root/start.log" $receipt ($rolls+1)
+            if ((Get-MarkerCount $receipt) -ne ($rolls+1)) {throw 'Double slab emitted multiple programs'}
+        }
         $broken=Save-And-Read $w $survival
         $loot=@($broken.drops | Where-Object { $_.item -eq 'atomic:cobblestone_slab' })
         if ((Slab-State $broken '0,1,2') -ne '' -or $loot.Count -ne 1 -or $loot[0].count -ne 2) {
@@ -1529,6 +1544,9 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick) {
         }
         Assert-Count $broken 'atomic:cobblestone_slab' 4
         Write-Host 'Native 821 ordinary Survival: breaking removed the double and left a single loose stack x2.'
+        if ($VerifyLootProgram -and (($loot[0].cell -join ',') -ne '0,1,2' -or
+            (($broken.world.blocks | ForEach-Object {$_ -join ','} | Sort-Object) -join ';') -ne '0,0,1;0,0,2;0,0,3;0,0,4;0,0,5' -or
+            $broken.world.materials.Count -ne 0 -or $broken.drops.Count -ne 1)) {throw 'Exact double-slab geometry/drop did not match'}
         if ((Get-ItemStack $broken 'atomic:wooden_pickaxe').wear -ne 1) {throw 'Exactly one tool use expected'}
         Hold-Key $w 87 0x11 410
         $picked=Save-And-Read $w $survival
@@ -1553,12 +1571,33 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick) {
             (Get-FileHash $rollback).Hash -ne $oldDigest -or $saved.version -ne 7) {
             throw 'Restart did not preserve the new inventory and exactly one old rollback'
         }
+        if ($VerifyLootProgram) {
+            $digest=(Get-FileHash -LiteralPath $survival).Hash
+            Close-Game $w $game; $game=$null
+            $game=Start-Client $Launcher; $w=$game.MainWindowHandle
+            Select-World $w 2
+            if ((Get-FileHash -LiteralPath $survival).Hash -ne $digest) {throw 'Double slab second reopen changed bytes'}
+            $saved=Save-And-Read $w $survival
+            Assert-Count $saved 'atomic:cobblestone_slab' 6
+            if ((Get-FileHash -LiteralPath $survival).Hash -ne $digest -or
+                $saved.drops.Count -ne 0 -or (Slab-State $saved '0,1,2') -ne '' -or
+                (Get-ItemStack $saved 'atomic:wooden_pickaxe').wear -ne 1 -or
+                (Get-FileHash -LiteralPath $rollback).Hash -ne $oldDigest -or
+                (Get-MarkerCount $receipt) -ne ($rolls+1)) {throw 'Double slab second reopen lost geometry/loot/wear or repeated program'}
+            Write-Host 'Native ordinary 26.4 double cobblestone slab: source receipt + actual one loose stack x2 + collected, two restarts.'
+        }
         Close-Game $w $game
         $game=$null
         Write-Host 'Native 821 ordinary Survival: Play and Solo, E 2x2, actual RMB 3x3, failed row, six crafted slabs, same-cell double, one broken stack x2, pickup, save/return, restart and exact old bytes retained.'
     } finally {
         if ($game -and !$game.HasExited) {Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue}
-        if ($null -ne $original) {[IO.File]::WriteAllBytes($survival,[byte[]]$original)}
+        if ($null -ne $original) {
+            [IO.File]::WriteAllBytes($survival,[byte[]]$original)
+            if ($VerifyLootProgram) {
+                [IO.File]::SetLastWriteTimeUtc($survival,$originalStamp)
+                if ((Get-FileHash -LiteralPath $survival).Hash -ne $originalHash -or [IO.File]::GetLastWriteTimeUtc($survival) -ne $originalStamp) {throw 'Original synthetic slab save not restored'}
+            }
+        }
         elseif (Test-Path $survival) {Remove-Item -LiteralPath $survival}
         Get-ChildItem -LiteralPath $dir -Filter 'survival.pre-slab-v7*.json' | Remove-Item -Force
         foreach ($p in $paths) {
@@ -1739,7 +1778,13 @@ try {
             }
         }
         Test-NormalStoneSave $launcher
-        Test-NormalSurvivalSlabs $launcher
+        if ($env:ATOMIC_VERIFY_LOOT264 -eq '1') {
+            . "$PSScriptRoot/atomic-loot-program264.ps1"
+            Test-NormalSurvivalSlabs $launcher -VerifyLootProgram
+            Test-NormalLootProgram264 $launcher
+        } else {
+            Test-NormalSurvivalSlabs $launcher
+        }
         if ($env:ATOMIC_VERIFY_REGISTRY264 -eq '1') {
             . "$PSScriptRoot/atomic-registry264.ps1"
             Test-Registry264Craft $launcher

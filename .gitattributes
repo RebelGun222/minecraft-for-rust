@@ -21,3 +21,12 @@ atomic-client/assets/harvest-26.4.json text eol=lf
 # Sources of the reproducible 26.4 Creative audit.
 atomic-client/assets/creative-masonry-26.4.json text eol=lf
 tools/cube-admission264/cube-admission-34.json text eol=lf
+
+# Oracle baselines, imported bytes and generated data must survive Windows checkout unchanged.
+tools/craft-probe264/summary-before-padding.json text eol=lf
+tools/craft-probe264/summary.json text eol=lf
+atomic-client/assets/loot-programs-26.4.json text eol=lf
+atomic-client/src/loot_program264.rs text eol=lf
+third_party/voxel-loot/LICENSE-MIT text eol=lf
+tools/loot-reference264/expected.json text eol=lf
+docs/loot-program-denied-26.4.tsv text eol=lf

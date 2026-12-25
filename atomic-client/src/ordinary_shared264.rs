@@ -3,7 +3,7 @@
 //! no access to the other 96 Creative cubes, no recipe or visual fallback.
 use crate::{
     harvest264::{self, HarvestPlan},
-    loot264::{self, HarvestEligibility, Outcome},
+    loot264::{self, HarvestEligibility},
     registry264::registry,
     shared_cubes::{CubeEntry, CubeRegistry},
 };
@@ -39,7 +39,12 @@ pub(crate) fn plan(
     }
     harvest264::dry_plan(entry.java_key(), held, wear)
 }
-pub(crate) fn drop(entry: &CubeEntry, plan: &HarvestPlan) -> Result<bool, String> {
+pub(crate) fn drop(
+    entry: &CubeEntry,
+    plan: &HarvestPlan,
+    held: Option<crate::survival::Stack>,
+    receipt: &mut Option<String>,
+) -> Result<Option<(crate::catalog::Item, u8)>, String> {
     let key = entry.java_key();
     let state = registry()
         .state_id(key, &[])
@@ -49,9 +54,15 @@ pub(crate) fn drop(entry: &CubeEntry, plan: &HarvestPlan) -> Result<bool, String
     } else {
         HarvestEligibility::ConfirmedIneligible
     };
-    match loot264::ordinary_player_drop(state, eligibility) {
-        Outcome::Drop { item, count: 1 } if item == key => Ok(true),
-        Outcome::NoDrop if !plan.can_harvest => Ok(false),
-        _ => Err("Unsupported ordinary shared cube loot".into()),
+    let result =
+        crate::ordinary_loot264::resolve_registered_state(state, held, eligibility, receipt)?;
+    match result {
+        Some((item, 1))
+            if plan.can_harvest && crate::catalog::catalog().item(item).java_key == key =>
+        {
+            Ok(Some((item, 1)))
+        }
+        None if !plan.can_harvest => Ok(None),
+        _ => Err("Unsupported ordinary shared cube outcome".into()),
     }
 }

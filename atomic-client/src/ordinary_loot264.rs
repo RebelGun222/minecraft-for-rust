@@ -1,58 +1,137 @@
-//! Small ordinary Survival adapter: only the already playable bare-hand oak
-//! log is admitted. No fallback is authorized once this resolver claims a
-//! block. The pinned 26.4 Minestom oak_log row says requiresTool=false; its
-//! explicit axis states x/y/z are resolved through registry264. The loot
-//! table is the separately cross-checked 26.4 self_one rule, not 26.3 loot.
-//! The existing mining-time comparator is intentionally unchanged.
+//! Ordinary Survival adapter for already playable, plain block routes.
+//! The table engine receives actual registry state, known plain tool and
+//! the outer mining result; no fallback is allowed for a claimed route.
 use crate::{
     Axis, Cell, Material, World,
     catalog::{Item, catalog},
-    loot264::{HarvestEligibility, Outcome, ordinary_player_drop},
+    geometry::SlabKind,
+    loot_program264::{self, PlainTool},
+    loot264::{HarvestEligibility, Outcome},
     registry264::registry,
+    survival::Stack,
 };
 
-/// None: leave all existing routes untouched (including practice and tools).
-/// Some(Err): claimed context failed validation; do not fall back or emit.
-/// Some(Ok): typed existing inventory item and count for the single existing
-/// world-break transaction, never an independent inventory/drop mutation.
-pub(crate) fn oak_log_hand(
+pub(crate) fn ordinary_block(
     world: &World,
     cell: Cell,
     practice: bool,
-    bare_hand: bool,
-) -> Option<Result<(Item, u8), String>> {
-    if practice
-        || !bare_hand
-        || world.material(cell) != Some(Material::Wood)
-        || world.slab(cell).is_some()
+    held: Option<Stack>,
+    eligibility: HarvestEligibility,
+    receipt: &mut Option<String>,
+) -> Option<Result<Option<(Item, u8)>, String>> {
+    if practice {
+        return None;
+    }
+    let material = world.material(cell)?;
+    let slab = world.slab(cell);
+    if slab.is_none()
+        && !matches!(
+            material,
+            Material::Wood
+                | Material::Stone
+                | Material::Cobblestone
+                | Material::Planks
+                | Material::CraftingTable
+        )
     {
         return None;
     }
-    Some(resolve_oak_log(world, cell))
+    Some(resolve(
+        world,
+        cell,
+        material,
+        slab,
+        held,
+        eligibility,
+        receipt,
+    ))
 }
-fn resolve_oak_log(world: &World, cell: Cell) -> Result<(Item, u8), String> {
-    let axis = match world.wood_axis(cell).ok_or("Missing oak log axis")? {
-        Axis::X => "x",
-        Axis::Y => "y",
-        Axis::Z => "z",
-    };
-    let state = registry()
-        .state_id("minecraft:oak_log", &[("axis", axis)])
-        .ok_or("Unknown 26.4 oak log state")?;
-    match ordinary_player_drop(state, HarvestEligibility::ConfirmedEligible) {
-        Outcome::Drop { item, count } if item == "minecraft:oak_log" && count == 1 => {
-            let item = catalog()
-                .item_from_java(&item)
-                .ok_or("Oak log drop not available in inventory")?;
-            if item != Item::Log {
-                return Err("Unexpected oak log inventory mapping".into());
-            }
-            #[cfg(test)]
-            HITS.with(|n| n.set(n.get() + 1));
-            Ok((item, 1))
+fn resolve(
+    world: &World,
+    cell: Cell,
+    material: Material,
+    slab: Option<SlabKind>,
+    held: Option<Stack>,
+    eligibility: HarvestEligibility,
+    receipt: &mut Option<String>,
+) -> Result<Option<(Item, u8)>, String> {
+    let state = if let Some(shape) = slab {
+        if material != Material::Cobblestone {
+            return Err("unsupported slab base".into());
         }
-        Outcome::Unsupported(reason) => Err(format!("26.4 oak log drop unsupported: {reason}")),
-        _ => Err("Unexpected 26.4 oak log drop".into()),
+        let kind = match shape {
+            SlabKind::Bottom => "bottom",
+            SlabKind::Top => "top",
+            SlabKind::Double => "double",
+        };
+        // Atomic slabs only carry shape; their implemented ordinary world has
+        // no fluid state. This is the actual dry state, not a waterlogged claim.
+        registry().state_id(
+            "minecraft:cobblestone_slab",
+            &[("type", kind), ("waterlogged", "false")],
+        )
+    } else if material == Material::Wood {
+        let axis = match world.wood_axis(cell).ok_or("Missing oak log axis")? {
+            Axis::X => "x",
+            Axis::Y => "y",
+            Axis::Z => "z",
+        };
+        registry().state_id("minecraft:oak_log", &[("axis", axis)])
+    } else {
+        let d = catalog()
+            .state(material.catalog_id(), world.state_id(cell))
+            .ok_or("unknown Atomic block state")?;
+        // These ordinary route definitions have no active state properties.
+        let id = registry().state_id(&d.java_key, &[]);
+        id
+    }
+    .ok_or("Missing confirmed registry state")?;
+    resolve_registered_state(state, held, eligibility, receipt)
+}
+pub(crate) fn resolve_registered_state(
+    state: u16,
+    held: Option<Stack>,
+    eligibility: HarvestEligibility,
+    receipt: &mut Option<String>,
+) -> Result<Option<(Item, u8)>, String> {
+    let tool = match held {
+        None => PlainTool::BareHand,
+        Some(s) => {
+            let item = catalog().item(s.item);
+            if s.count == 0
+                || s.count > item.stack_limit
+                || (item.durability == 0 && s.wear != 0)
+                || (item.durability > 0 && s.wear >= item.durability)
+            {
+                PlainTool::Unknown
+            } else {
+                PlainTool::PlainItem(&item.java_key)
+            }
+        }
+    };
+    #[cfg(test)]
+    HITS.with(|n| n.set(n.get() + 1));
+    let outcome = loot_program264::roll(state, tool, eligibility);
+    match &outcome {
+        Outcome::Drop { item, count } => {
+            let mapped = catalog()
+                .item_from_java(&item)
+                .ok_or("loot item unavailable in inventory")?;
+            let n = u8::try_from(*count).map_err(|_| "loot count overflow")?;
+            if catalog().item(mapped).java_key != *item
+                || n == 0
+                || n > catalog().item(mapped).stack_limit
+            {
+                return Err("unrepresentable loot plan".into());
+            }
+            *receipt = loot_program264::receipt(state, &outcome);
+            Ok(Some((mapped, n)))
+        }
+        Outcome::NoDrop => {
+            *receipt = loot_program264::receipt(state, &outcome);
+            Ok(None)
+        }
+        Outcome::Unsupported(reason) => Err(format!("26.4 loot unsupported: {reason}")),
     }
 }
 
@@ -84,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn exact_axes_and_no_claim_for_other_contexts() {
+    fn exact_axes_and_no_claim_for_practice() {
         let world = setup();
         for (cell, axis, id) in AXES {
             assert_eq!(world.wood_axis(cell), Some(axis));
@@ -103,13 +182,39 @@ mod tests {
                 Some(id)
             );
             assert_eq!(
-                oak_log_hand(&world, cell, false, true),
-                Some(Ok((Item::Log, 1)))
+                ordinary_block(
+                    &world,
+                    cell,
+                    false,
+                    None,
+                    HarvestEligibility::ConfirmedEligible,
+                    &mut None,
+                ),
+                Some(Ok(Some((Item::Log, 1))))
             );
-            assert_eq!(oak_log_hand(&world, cell, true, true), None);
-            assert_eq!(oak_log_hand(&world, cell, false, false), None);
+            assert_eq!(
+                ordinary_block(
+                    &world,
+                    cell,
+                    true,
+                    None,
+                    HarvestEligibility::ConfirmedEligible,
+                    &mut None,
+                ),
+                None
+            );
         }
-        assert_eq!(oak_log_hand(&world, ANCHOR, false, true), None);
+        assert_eq!(
+            ordinary_block(
+                &world,
+                ANCHOR,
+                false,
+                None,
+                HarvestEligibility::ConfirmedIneligible,
+                &mut None,
+            ),
+            Some(Ok(None))
+        );
     }
 
     #[test]
@@ -164,5 +269,91 @@ mod tests {
         assert_eq!(survivor.count(Item::Log), 3);
         assert!(survivor.drops.is_empty());
         assert!(AXES.into_iter().all(|(cell, _, _)| !world.solid(cell)));
+    }
+
+    #[test]
+    fn actual_common_engine_stone_slab_and_plain_routes_survive_two_reopens() {
+        use crate::{geometry::SlabKind, slab_practice};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("ordinary-loot-program.json");
+        let (mut world, mut s) = Survival::open(&path).unwrap();
+        let stone = [3, 1, 3];
+        let planks = [4, 1, 3];
+        let slab = [1, 1, 3];
+        assert!(world.place(stone, Material::Stone));
+        assert!(world.place(planks, Material::Planks));
+        assert_eq!(s.add(Item::CobblestoneSlab, 2), 0);
+        assert_eq!(s.add(Item::WoodenPickaxe, 1), 0);
+        for form in [SlabKind::Bottom, SlabKind::Double] {
+            let hit = slab_practice::select(&world, [1.5, 4., 3.5], [0., -1., 0.], 5.).unwrap();
+            assert!(s.place_slab(&mut world, hit, 0, None));
+            assert_eq!(world.slab(slab), Some(form));
+        }
+        s.save(&world, &path).unwrap();
+        let (mut world, mut s) = Survival::open(&path).unwrap();
+        HITS.with(|n| n.set(0));
+        for (i, (cell, slot, expected, count)) in [
+            (stone, 1, Item::Cobblestone, 1),
+            (slab, 1, Item::CobblestoneSlab, 2),
+            (planks, 8, Item::Planks, 1),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                s.mine(&mut world, Some(cell), true, slot, u16::MAX),
+                Mining::Broken
+            );
+            assert_eq!(HITS.with(|n| n.get()), i as u32 + 1);
+            let d = s.drops.last().unwrap();
+            assert_eq!((d.cell, d.item, d.count), (cell, expected, count));
+            assert_eq!(
+                s.mine(&mut world, Some(cell), true, slot, u16::MAX),
+                Mining::Idle
+            );
+        }
+        assert_eq!(s.drops.len(), 3);
+        s.save(&world, &path).unwrap();
+        let (world, mut s) = Survival::open(&path).unwrap();
+        assert_eq!(s.drops.len(), 3);
+        for cell in [stone, slab, planks] {
+            s.pickup(cell.map(|n| n as f32 + 0.5), u16::MAX);
+        }
+        assert_eq!(s.count(Item::Cobblestone), 1);
+        assert_eq!(s.count(Item::CobblestoneSlab), 2);
+        assert_eq!(s.count(Item::Planks), 1);
+        assert!(s.drops.is_empty());
+        s.save(&world, &path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        for _ in 0..2 {
+            let (w, s) = Survival::open(&path).unwrap();
+            assert_eq!(s.count(Item::Cobblestone), 1);
+            assert_eq!(s.count(Item::CobblestoneSlab), 2);
+            assert_eq!(s.count(Item::Planks), 1);
+            assert!(s.drops.is_empty());
+            assert!([stone, slab, planks].into_iter().all(|c| !w.solid(c)));
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn actual_invalid_plain_tool_fails_before_removal_or_wear() {
+        let mut world = World::starter();
+        let target = [3, 1, 3];
+        assert!(world.place(target, Material::Stone));
+        let mut s = Survival::new();
+        s.slots[0] = Some(Stack {
+            item: Item::WoodenPickaxe,
+            count: 1,
+            wear: catalog().item(Item::WoodenPickaxe).durability,
+        });
+        let before = s.slots;
+        assert!(matches!(
+            s.mine(&mut world, Some(target), true, 0, u16::MAX),
+            Mining::Failed(_)
+        ));
+        assert_eq!(s.slots, before);
+        assert!(world.solid(target));
+        assert!(s.drops.is_empty());
     }
 }

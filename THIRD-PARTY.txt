@@ -1437,6 +1437,8 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 Thermal transactions and experience-grant logic: VoxelCraft 1.12.
 https://github.com/BrendanH18/VoxelCraft/blob/af4618ba05e64ba59d168053767733027af32488/src/world/furnace.rs
+Deterministic block loot program adaptation: VoxelCraft loot_data/table.rs, condition.rs, function.rs.
+https://github.com/BrendanH18/VoxelCraft/tree/af4618ba05e64ba59d168053767733027af32488/src/loot_data
 MIT License
 
 Copyright (c) 2026 Brendan Hallas

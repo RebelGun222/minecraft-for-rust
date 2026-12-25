@@ -31,7 +31,6 @@ const MAX_SLAB_RECORDS: usize = 8192;
 const SLAB_PICKUP_RADIUS: f32 = 1.0; // Atomic comparator, not yet measured against Java 26.3.
 const SLAB_HARDNESS: f32 = 2.; // pinned 26.3 block facts.
 const SLAB_JAVA: &str = "minecraft:cobblestone_slab";
-const SLAB_LOOT: &str = "minecraft:blocks/cobblestone_slab";
 
 fn is_zero(x: &u64) -> bool {
     *x == 0
@@ -42,14 +41,6 @@ fn one() -> u8 {
 }
 fn is_one(x: &u8) -> bool {
     *x == 1
-}
-
-fn slab_state(shape: SlabKind) -> &'static str {
-    match shape {
-        SlabKind::Bottom => "bottom",
-        SlabKind::Top => "top",
-        SlabKind::Double => "double",
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -819,11 +810,33 @@ impl Survival {
             .filter(|(last, _)| *last == work)
             .map_or(0, |(_, n)| n);
         let now = previous.saturating_add(ticks).min(required);
+        let prior_progress = self.progress;
         self.progress = Some((work, now));
         if now < required {
             return Mining::Progress(now, required);
         }
-        let drop = if !can_harvest {
+        let eligibility = if can_harvest {
+            crate::loot264::HarvestEligibility::ConfirmedEligible
+        } else {
+            crate::loot264::HarvestEligibility::ConfirmedIneligible
+        };
+        let mut loot_receipt = None;
+        let drop = if let Some(result) = crate::ordinary_loot264::ordinary_block(
+            world,
+            cell,
+            self.practice,
+            stack,
+            eligibility,
+            &mut loot_receipt,
+        ) {
+            match result {
+                Ok(drop) => drop,
+                Err(message) => {
+                    self.progress = prior_progress;
+                    return Mining::Failed(message);
+                }
+            }
+        } else if !can_harvest {
             None
         } else if ordinary_station {
             match crate::ordinary_stations264::plain_station_drop(block) {
@@ -834,31 +847,6 @@ impl Survival {
             match ordinary_iron264::raw_iron_drop() {
                 Ok(drop) => Some(drop),
                 Err(message) => return Mining::Failed(message),
-            }
-        } else if let Some(result) =
-            crate::ordinary_loot264::oak_log_hand(world, cell, self.practice, item.is_none())
-        {
-            match result {
-                Ok(drop) => Some(drop),
-                Err(message) => return Mining::Failed(message),
-            }
-        } else if let Some(shape) = work.slab {
-            let mut context = LootContext::block(SLAB_JAVA);
-            context
-                .state
-                .insert("type".into(), slab_state(shape).into());
-            context.tool = item.map(|i| catalog().item(i).java_key.clone());
-            match RuleSet::embedded_normal_survival().roll(SLAB_LOOT, &context, 0) {
-                Ok(ref stacks)
-                    if stacks.len() == 1
-                        && stacks[0].is_plain()
-                        && stacks[0].item == SLAB_JAVA
-                        && (1..=2).contains(&stacks[0].count) =>
-                {
-                    Some((Item::CobblestoneSlab, stacks[0].count as u8))
-                }
-                Ok(_) => return Mining::Failed("Unverified normal slab result".into()),
-                Err(e) => return Mining::Failed(e),
             }
         } else if let Some(table) = &def.loot_table {
             if !self.practice {
@@ -1001,6 +989,9 @@ impl Survival {
                 self.slots[slot] = None;
             }
         }
+        if let Some(receipt) = loot_receipt {
+            eprintln!("{receipt}");
+        }
         Mining::Broken
     }
 
@@ -1048,12 +1039,9 @@ impl Survival {
         if now < required {
             return Mining::Progress(now, required);
         }
-        let drop = match ordinary_shared264::drop(cube, &plan) {
-            Ok(true) => match catalog().item_from_java(cube.java_key()) {
-                Some(i) => Some(i),
-                None => return Mining::Failed("Missing ordinary shared item".into()),
-            },
-            Ok(false) => None,
+        let mut loot_receipt = None;
+        let drop = match ordinary_shared264::drop(cube, &plan, stack, &mut loot_receipt) {
+            Ok(x) => x,
             Err(e) => return Mining::Failed(e),
         };
         if drop.is_some() && self.drops.len() >= MAX_DROPS {
@@ -1065,11 +1053,11 @@ impl Survival {
             return Mining::Idle;
         }
         self.progress = None;
-        if let Some(item) = drop {
+        if let Some((item, count)) = drop {
             self.drops.push(Drop {
                 cell,
                 item,
-                count: 1,
+                count,
                 age: 0,
             });
         }
@@ -1079,6 +1067,9 @@ impl Survival {
             if tool.wear >= plan.max_damage {
                 self.slots[slot] = None;
             }
+        }
+        if let Some(receipt) = loot_receipt {
+            eprintln!("{receipt}");
         }
         Mining::Broken
     }

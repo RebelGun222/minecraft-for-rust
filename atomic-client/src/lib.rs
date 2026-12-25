@@ -63,6 +63,10 @@ pub mod diagnostics;
 pub mod registry264;
 pub mod thermal264;
 pub mod loot264;
+mod loot_program264;
+mod loot_fingerprint264;
+#[cfg(test)]
+mod loot_reference264_tests;
 pub mod harvest264;
 mod ordinary_loot264;
 mod ordinary_stations264;

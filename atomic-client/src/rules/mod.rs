@@ -845,6 +845,8 @@ impl RuleSet {
         })
     }
 
+    /// Historical 26.3 comparator; ordinary mining dispatches to the 26.4 program.
+    #[cfg(test)]
     pub(crate) fn embedded_normal_survival() -> &'static Self {
         static RULES: OnceLock<RuleSet> = OnceLock::new();
         RULES.get_or_init(|| {

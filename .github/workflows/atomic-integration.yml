@@ -76,6 +76,10 @@ jobs:
           if ($record.ordinary_furnace_26_4 -ne 'passed' -or $record.ordinary_iron_26_4 -ne 'passed' -or ($record.loot_26_4 -join ',') -ne '1420,723,106,591') {
             throw 'Ordinary furnace replay or imported loot counts failed'
           }
+          $lp = $record.loot_common_plain_26_4
+          if ($lp.tables -ne 1028 -or $lp.states -ne 34420 -or $lp.no_drop -ne 2931 -or $lp.sha256 -cne '3c5406600aa86f1994d3645828c7322dcf717c14b7cd73fffe64a4fbee371848') {
+            throw 'Packaged plain eligible block drops differ from independently evaluated 26.4 source data'
+          }
           if ($record.ordinary_fast_stations_26_4 -cne 'prepared-stock synthetic replay passed; not fresh-world path') {
             throw 'Both fast stations must run through actual prepared inventory, save and XP in packaged client; no fresh-world parity claimed'
           }
@@ -96,6 +100,7 @@ jobs:
           $env:ATOMIC_PREVIEW_TEST = '1'
           $env:ATOMIC_VERIFY_REGISTRY264 = '1'
           $env:ATOMIC_GUI_PROBE = '1'
+          $env:ATOMIC_VERIFY_LOOT264 = '1'
           Copy-Item rebel-launcher/target/release/Atomic.exe rebel-launcher/target/release/Atomic-26.4-Preview.exe
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic-26.4-Preview.exe).Path
           $env:EXPECTED_HASH = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
