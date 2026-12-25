@@ -1,0 +1,400 @@
+{
+  "target": "26.4",
+  "schema": "atomic-static-masonry-v1",
+  "go_revision": "3705082273ae2c6c46db30e988ea5bdc12ff88f4",
+  "mcmeta_revision": "7161196877ca83314bf2ebf209f4def73fe0456f",
+  "colors": {
+    "granitoids": [
+      136,
+      128,
+      119
+    ],
+    "brick": [
+      156,
+      90,
+      66
+    ],
+    "nether_bricks": [
+      95,
+      61,
+      72
+    ],
+    "end_stone": [
+      196,
+      193,
+      143
+    ],
+    "blackstone": [
+      73,
+      75,
+      90
+    ],
+    "tuff": [
+      112,
+      129,
+      117
+    ],
+    "sulfur": [
+      197,
+      176,
+      77
+    ],
+    "cinnabar": [
+      169,
+      79,
+      67
+    ],
+    "calcite": [
+      207,
+      211,
+      198
+    ],
+    "deepslate": [
+      82,
+      90,
+      103
+    ]
+  },
+  "rows": [
+    {
+      "java": "minecraft:granite",
+      "family": "granitoids",
+      "ru": "Гранит",
+      "state": 2,
+      "block": 2,
+      "item": 2,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_granite",
+      "family": "granitoids",
+      "ru": "Полированный гранит",
+      "state": 3,
+      "block": 3,
+      "item": 3,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:diorite",
+      "family": "granitoids",
+      "ru": "Диорит",
+      "state": 4,
+      "block": 4,
+      "item": 4,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_diorite",
+      "family": "granitoids",
+      "ru": "Полированный диорит",
+      "state": 5,
+      "block": 5,
+      "item": 5,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:andesite",
+      "family": "granitoids",
+      "ru": "Андезит",
+      "state": 6,
+      "block": 6,
+      "item": 6,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_andesite",
+      "family": "granitoids",
+      "ru": "Полированный андезит",
+      "state": 7,
+      "block": 7,
+      "item": 7,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:bricks",
+      "family": "brick",
+      "ru": "Кирпичи",
+      "state": 3832,
+      "block": 219,
+      "item": 388,
+      "hardness": 2.0,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:mud_bricks",
+      "family": "brick",
+      "ru": "Саманные кирпичи",
+      "state": 9906,
+      "block": 385,
+      "item": 470,
+      "hardness": 1.5,
+      "blast": 3.0
+    },
+    {
+      "java": "minecraft:nether_bricks",
+      "family": "nether_bricks",
+      "ru": "Незерские кирпичи",
+      "state": 11481,
+      "block": 435,
+      "item": 514,
+      "hardness": 2.0,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:end_stone",
+      "family": "end_stone",
+      "ru": "Камень Края",
+      "state": 11624,
+      "block": 447,
+      "item": 526,
+      "hardness": 3.0,
+      "blast": 9.0
+    },
+    {
+      "java": "minecraft:end_stone_bricks",
+      "family": "end_stone",
+      "ru": "Кирпичи Края",
+      "state": 17602,
+      "block": 728,
+      "item": 527,
+      "hardness": 3.0,
+      "blast": 9.0
+    },
+    {
+      "java": "minecraft:red_nether_bricks",
+      "family": "nether_bricks",
+      "ru": "Красные незерские кирпичи",
+      "state": 17657,
+      "block": 741,
+      "item": 675,
+      "hardness": 2.0,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_blackstone",
+      "family": "blackstone",
+      "ru": "Полированный чернит",
+      "state": 26428,
+      "block": 1028,
+      "item": 1567,
+      "hardness": 2.0,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_blackstone_bricks",
+      "family": "blackstone",
+      "ru": "Кирпичи из чернита",
+      "state": 26429,
+      "block": 1029,
+      "item": 1571,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:cracked_polished_blackstone_bricks",
+      "family": "blackstone",
+      "ru": "Треснувшие кирпичи из чернита",
+      "state": 26430,
+      "block": 1030,
+      "item": 1574,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:cracked_nether_bricks",
+      "family": "nether_bricks",
+      "ru": "Треснувшие незерские кирпичи",
+      "state": 27280,
+      "block": 1042,
+      "item": 515,
+      "hardness": 2.0,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:tuff",
+      "family": "tuff",
+      "ru": "Туф",
+      "state": 27650,
+      "block": 1085,
+      "item": 24,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_tuff",
+      "family": "tuff",
+      "ru": "Полированный туф",
+      "state": 28061,
+      "block": 1089,
+      "item": 29,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:tuff_bricks",
+      "family": "tuff",
+      "ru": "Туфовые кирпичи",
+      "state": 28473,
+      "block": 1094,
+      "item": 33,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:sulfur",
+      "family": "sulfur",
+      "ru": "Сера",
+      "state": 28885,
+      "block": 1099,
+      "item": 38,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_sulfur",
+      "family": "sulfur",
+      "ru": "Полированная сера",
+      "state": 29301,
+      "block": 1104,
+      "item": 43,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:sulfur_bricks",
+      "family": "sulfur",
+      "ru": "Серные кирпичи",
+      "state": 29712,
+      "block": 1108,
+      "item": 47,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:cinnabar",
+      "family": "cinnabar",
+      "ru": "Киноварь",
+      "state": 30124,
+      "block": 1113,
+      "item": 52,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_cinnabar",
+      "family": "cinnabar",
+      "ru": "Полированная киноварь",
+      "state": 30535,
+      "block": 1117,
+      "item": 56,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:cinnabar_bricks",
+      "family": "cinnabar",
+      "ru": "Киноварные кирпичи",
+      "state": 30946,
+      "block": 1121,
+      "item": 60,
+      "hardness": 1.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:calcite",
+      "family": "calcite",
+      "ru": "Кальцит",
+      "state": 31358,
+      "block": 1126,
+      "item": 11,
+      "hardness": 0.75,
+      "blast": 0.75
+    },
+    {
+      "java": "minecraft:polished_calcite",
+      "family": "calcite",
+      "ru": "Полированный кальцит",
+      "state": 31772,
+      "block": 1131,
+      "item": 16,
+      "hardness": 0.75,
+      "blast": 0.75
+    },
+    {
+      "java": "minecraft:polished_calcite_bricks",
+      "family": "calcite",
+      "ru": "Кальцитовые кирпичи",
+      "state": 32183,
+      "block": 1135,
+      "item": 20,
+      "hardness": 0.75,
+      "blast": 0.75
+    },
+    {
+      "java": "minecraft:cobbled_deepslate",
+      "family": "deepslate",
+      "ru": "Колотый глубинный сланец",
+      "state": 35893,
+      "block": 1267,
+      "item": 9,
+      "hardness": 3.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:polished_deepslate",
+      "family": "deepslate",
+      "ru": "Полированный глубинный сланец",
+      "state": 36304,
+      "block": 1271,
+      "item": 10,
+      "hardness": 3.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:deepslate_tiles",
+      "family": "deepslate",
+      "ru": "Плитка из глубинного сланца",
+      "state": 36715,
+      "block": 1275,
+      "item": 473,
+      "hardness": 3.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:deepslate_bricks",
+      "family": "deepslate",
+      "ru": "Кирпичи из глубинного сланца",
+      "state": 37126,
+      "block": 1279,
+      "item": 471,
+      "hardness": 3.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:cracked_deepslate_bricks",
+      "family": "deepslate",
+      "ru": "Треснувшие сланцевые кирпичи",
+      "state": 37538,
+      "block": 1284,
+      "item": 472,
+      "hardness": 3.5,
+      "blast": 6.0
+    },
+    {
+      "java": "minecraft:cracked_deepslate_tiles",
+      "family": "deepslate",
+      "ru": "Треснувшая сланцевая плитка",
+      "state": 37539,
+      "block": 1285,
+      "item": 474,
+      "hardness": 3.5,
+      "blast": 6.0
+    }
+  ]
+}

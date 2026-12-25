@@ -3,9 +3,12 @@ use atomic_client::shared_cubes::{Channel, CubeRegistry, Face};
 #[test]
 fn concrete_and_terracotta_share_one_model_but_keep_their_own_keys_and_facts() {
     let source = CubeRegistry::embedded();
-    assert_eq!(source.len(), 65);
+    assert_eq!(source.len(), 99);
     assert_eq!(
-        source.entries().filter(|row| !row.is_expansion()).count(),
+        source
+            .entries()
+            .filter(|row| row.creative_version() == 6)
+            .count(),
         33
     );
     assert_eq!(source.model_count(), 1);
@@ -117,5 +120,71 @@ fn expansion_uses_exact_tag_item_state_and_supported_full_cube_shapes() {
         "minecraft:white_glazed_terracotta",
     ] {
         assert!(source.by_java(denied).is_none(), "{denied}");
+    }
+}
+
+#[test]
+fn masonry_identity_shape_and_conditional_loot_are_independent() {
+    use atomic_client::{
+        harvest264::dry_plan,
+        loot264::{HarvestEligibility, Outcome, ordinary_player_drop},
+        registry264::registry,
+        shapes264::{Channel as Physical, Evidence, shapes},
+    };
+    let reg = registry();
+    let source = CubeRegistry::embedded();
+    let mut keys = std::collections::BTreeSet::new();
+    for row in source.entries().filter(|r| r.creative_version() == 8) {
+        let java = row.java_key();
+        assert!(keys.insert(java));
+        let state = reg.state_id(java, &[]).unwrap();
+        assert_eq!(reg.default_state(java), Some(state));
+        let item = reg.item(java).unwrap();
+        assert_eq!(item.stack_size, 64);
+        assert_eq!(shapes().properties(java).unwrap().item, Some(java));
+        for (physical, channel) in [
+            (Physical::Outline, Channel::Selection),
+            (Physical::Collision, Channel::Collision),
+            (Physical::Occlusion, Channel::Occlusion),
+        ] {
+            let sample = shapes().sample(state, physical).unwrap();
+            assert_ne!(sample.evidence, Evidence::NeedsWorldContext);
+            assert_eq!(sample.boxes.len(), 1);
+            assert_eq!(sample.boxes[0].endpoints(), [[0., 0., 0.], [1., 1., 1.]]);
+            assert_eq!(row.bounds(channel), Some(sample.boxes[0]));
+        }
+        assert!(row.bounds(Channel::Interaction).is_none());
+        assert_eq!(row.model_key(), "atomic:model/full_cube");
+        assert!(!dry_plan(java, None, 0).unwrap().can_harvest);
+        assert!(
+            dry_plan(java, Some("minecraft:wooden_pickaxe"), 0)
+                .unwrap()
+                .can_harvest
+        );
+        assert_eq!(
+            ordinary_player_drop(state, HarvestEligibility::ConfirmedEligible),
+            Outcome::Drop {
+                item: java.to_string(),
+                count: 1
+            }
+        );
+        assert_eq!(
+            ordinary_player_drop(state, HarvestEligibility::ConfirmedIneligible),
+            Outcome::NoDrop
+        );
+        assert!(matches!(
+            ordinary_player_drop(state, HarvestEligibility::Unknown),
+            Outcome::Unsupported(_)
+        ));
+    }
+    assert_eq!(keys.len(), 34);
+    for unsupported in [
+        "minecraft:deepslate",
+        "minecraft:basalt",
+        "minecraft:sand",
+        "minecraft:magma_block",
+        "minecraft:oak_planks",
+    ] {
+        assert!(source.by_java(unsupported).is_none());
     }
 }

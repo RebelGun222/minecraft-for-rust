@@ -147,6 +147,48 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_starter_short_press_changes_no_bytes_or_drops_then_breaks_only_after_60_ticks() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("survival.json");
+        let (mut w, mut s) = Survival::open(&p).unwrap();
+        let cells = [[0, 1, 2], [0, 1, 3], [0, 2, 4], [4, 1, 1], [5, 1, 1]];
+        let first = cells[2];
+        s.save(&w, &p).unwrap();
+        let before = std::fs::read(&p).unwrap();
+        let actual: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        let mut wood: Vec<_> = actual["world"]["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|pair| pair[1] == "wood")
+            .map(|pair| serde_json::from_value::<[i32; 3]>(pair[0].clone()).unwrap())
+            .collect();
+        wood.sort();
+        assert_eq!(wood, cells);
+        assert_eq!(
+            s.mine(&mut w, Some(first), true, 0, 16),
+            Mining::Progress(16, 60)
+        );
+        assert_eq!(
+            s.mine(&mut w, Some(first), true, 0, 43),
+            Mining::Progress(59, 60)
+        );
+        assert!(s.drops.is_empty());
+        assert_eq!(s.count(Item::Log), 0);
+        s.save(&w, &p).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), before);
+        assert_eq!(s.mine(&mut w, Some(first), true, 0, 1), Mining::Broken);
+        assert_eq!(s.drops.len(), 1);
+        assert!(!w.solid(first));
+        for cell in cells.into_iter().filter(|c| *c != first) {
+            assert_eq!(w.material(cell), Some(Material::Wood));
+        }
+        assert_eq!(s.pickup([0.5, 1.0, 5.5], 10), 1);
+        assert_eq!(s.count(Item::Log), 1);
+        assert!(s.drops.is_empty());
+    }
+
+    #[test]
     fn v10_first_log_axis_backup_is_exact_and_retains_new_ore() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("survival.json");

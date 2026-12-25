@@ -210,18 +210,41 @@
       "executable_count": 32,
       "java_equal_count": 0,
       "scope": "Twelve non-oak plank materials, four stone-brick variants and sixteen wool colors; one 26.4 default state/full shape per block. The old 33 shared cubes remain in order, 65 total. Placement/removal/save/reopen, resource-pack priority and v6→v7 copy rollback are tested independently. Not survival acquisition, fire or Java visuals."
+    },
+    {
+      "feature": "creative_masonry_264",
+      "unit": "reviewed additional Creative block identities (1,232 screened after excluding 65 shared and 14 legacy IDs)",
+      "available_count": 34,
+      "admitted_count": 34,
+      "executable_count": 34,
+      "java_equal_count": 0,
+      "scope": "34 of 126 bounded mechanical candidates; original procedural swatches, not exact Java art. One model, third palette page; all 34 selected/placed/removed/saved/reopened through Rust. Conditional eligible and ineligible self-drop plans are data evidence, not fresh-world Survival acquisition."
+    },
+    {
+      "feature": "java_save_probe264",
+      "unit": "synthetic CLI save directory inspected with actual Rust binary",
+      "available_count": 1,
+      "admitted_count": 1,
+      "executable_count": 1,
+      "java_equal_count": 0,
+      "scope": "Developer-only, no game integration. Typed level.dat DataVersion 5136 + header-only regions; negative coordinates and damaged header refusal. Ten Linux unit + one subprocess integration test; no original world, no chunk payloads, writer, or Java round trip."
     }
   ],
   "verification": {
     "linux": {
-      "client": 268,
+      "client": 273,
       "launcher": 31,
-      "python": 126,
+      "python": 131,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
       "launcher_cli": "passed",
-      "launcher_preview": 31
+      "launcher_preview": 31,
+      "ignored_preview_contract_native_candidate": 1,
+      "save_probe_unit": 10,
+      "save_probe_cli": 1,
+      "cube_admission_offline_ci": 3,
+      "cube_admission_full_local": 7
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",
@@ -239,7 +262,9 @@
       "furnace_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51814112367",
       "preview5_windows_exe_sha256": "e2cbf4b711857d0bbf7ba52028fa7ff0487106f663b8b9acdfb957c4c634dcef",
       "preview5_windows_exe_bytes": 6068224,
-      "preview5_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51812331190/artifacts/17860420250"
+      "preview5_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51812331190/artifacts/17860420250",
+      "furnace_preview_result": "Native ordinary furnace, partial progress/two Click Play runs, one charcoal+XP, old mining, storage, menu passed. Overall FAILED: old post-800ms test still required exactly 3 wood blocks in a changed fresh starter with 4. No EXE. Same control path and old data tested headlessly against both exact historical source trees; old GUI error does not prove a successful 800ms run.",
+      "iron_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51815697066"
     },
     "java": "not_run"
   }

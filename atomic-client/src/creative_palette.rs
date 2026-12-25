@@ -114,6 +114,120 @@ mod tests {
     }
 
     #[test]
+    fn third_page_all_cells_at_every_supported_window_size() {
+        for (w, h) in [(240., 360.), (1000., 680.), (1920., 1080.)] {
+            let ui = Layout::new(vec2(w, h));
+            let mut p = Palette::new();
+            assert_eq!(
+                p.pages.iter().map(Vec::len).collect::<Vec<_>>(),
+                [33, 32, 34]
+            );
+            assert_eq!(
+                p.frame(
+                    &ui,
+                    Input {
+                        toggle: true,
+                        ..Default::default()
+                    },
+                    0
+                ),
+                Event::Opened
+            );
+            for _ in 0..2 {
+                assert_eq!(
+                    p.frame(
+                        &ui,
+                        Input {
+                            clicked: Some(ui.next().center()),
+                            ..Default::default()
+                        },
+                        0
+                    ),
+                    Event::Consumed
+                );
+            }
+            assert_eq!(p.page, 2);
+            assert!(p.slots[4].is_none());
+            for i in 0..34 {
+                let row = p.pages[2][i];
+                assert_eq!(
+                    p.frame(
+                        &ui,
+                        Input {
+                            clicked: Some(ui.slot(i).center()),
+                            ..Default::default()
+                        },
+                        4
+                    ),
+                    Event::Chosen(4)
+                );
+                assert_eq!(
+                    p.slots[4].unwrap().shared().unwrap().atomic_key(),
+                    row.atomic_key()
+                );
+                assert!(
+                    Selection::Shared(row)
+                        .label(true)
+                        .chars()
+                        .any(|c| ('А'..='я').contains(&c))
+                );
+            }
+            let last = p.slots[4].unwrap().shared().unwrap().atomic_key();
+            for i in 34..36 {
+                assert_eq!(
+                    p.frame(
+                        &ui,
+                        Input {
+                            clicked: Some(ui.slot(i).center()),
+                            ..Default::default()
+                        },
+                        4
+                    ),
+                    Event::Consumed
+                );
+                assert_eq!(p.slots[4].unwrap().shared().unwrap().atomic_key(), last);
+            }
+            assert_eq!(
+                p.frame(
+                    &ui,
+                    Input {
+                        page_delta: 1,
+                        ..Default::default()
+                    },
+                    4
+                ),
+                Event::Consumed
+            );
+            assert_eq!(p.page, 2);
+            assert_eq!(
+                p.frame(
+                    &ui,
+                    Input {
+                        page_delta: -1,
+                        ..Default::default()
+                    },
+                    4
+                ),
+                Event::Consumed
+            );
+            assert_eq!(p.page, 1);
+            assert_eq!(
+                p.frame(
+                    &ui,
+                    Input {
+                        clicked: Some(ui.previous().center()),
+                        ..Default::default()
+                    },
+                    4
+                ),
+                Event::Consumed
+            );
+            assert_eq!(p.page, 0);
+            assert_eq!(p.pages[0][0].atomic_key(), "atomic:black_concrete");
+        }
+    }
+
+    #[test]
     fn modal_consumes_open_choose_close_and_preserves_four_original_slots() {
         let mut palette = Palette::new();
         let ui = Layout::new(vec2(1000., 680.));
@@ -248,6 +362,9 @@ impl Selection {
                 if !russian {
                     return path.replace('_', " ");
                 }
+                if let Some((ru, _, _)) = cube.masonry_visual() {
+                    return ru.to_owned();
+                }
                 if path == "terracotta" {
                     return "Керамика".into();
                 }
@@ -379,19 +496,23 @@ pub(crate) enum Event {
 
 pub(crate) struct Palette {
     pub(crate) slots: [Option<Selection>; 9],
-    pages: [Vec<&'static CubeEntry>; 2],
+    pages: Vec<Vec<&'static CubeEntry>>,
     page: usize,
     open: bool,
     focus: usize,
 }
 impl Palette {
     pub(crate) fn new() -> Self {
-        let pages = [false, true].map(|expansion| {
-            CubeRegistry::embedded()
-                .entries()
-                .filter(|row| row.is_expansion() == expansion)
-                .collect::<Vec<_>>()
-        });
+        // Preserve the established group boundaries; split future groups into
+        // bounded pages automatically instead of throwing away overflow rows.
+        let mut pages = Vec::new();
+        let mut groups = std::collections::BTreeMap::<u8, Vec<&'static CubeEntry>>::new();
+        for row in CubeRegistry::embedded().entries() {
+            groups.entry(row.creative_version()).or_default().push(row);
+        }
+        for rows in groups.values() {
+            pages.extend(rows.chunks(CELLS).map(|page| page.to_vec()));
+        }
         assert!(
             pages
                 .iter()
@@ -432,7 +553,9 @@ impl Palette {
             input.page_delta
         };
         if delta != 0 {
-            self.page = (self.page as i32 + delta).clamp(0, 1) as usize;
+            self.page = (self.page as i32)
+                .saturating_add(delta)
+                .clamp(0, self.pages.len() as i32 - 1) as usize;
             self.focus = 0;
             return Event::Consumed;
         }
@@ -526,13 +649,16 @@ impl Palette {
             23. * s,
             WHITE,
         );
+        let category = match (russian, rows[0].creative_version()) {
+            (true, 6) => "Бетон и керамика",
+            (false, 6) => "Concrete / terracotta",
+            (true, 7) => "Доски, кирпичи, шерсть",
+            (false, 7) => "Planks / bricks / wool",
+            (true, _) => "Камни и кладка",
+            (false, _) => "Stone and masonry",
+        };
         draw_label(
-            match (russian, self.page) {
-                (true, 0) => "Бетон и керамика · 1/2",
-                (false, 0) => "Concrete / terracotta · 1/2",
-                (true, _) => "Доски, кирпичи, шерсть · 2/2",
-                (false, _) => "Planks / bricks / wool · 2/2",
-            },
+            &format!("{category} · {}/{}", self.page + 1, self.pages.len()),
             r.x + 36. * s,
             r.y + 49. * s,
             15. * s,
@@ -540,7 +666,7 @@ impl Palette {
         );
         for (q, label, enabled) in [
             (layout.previous(), "<", self.page > 0),
-            (layout.next(), ">", self.page < 1),
+            (layout.next(), ">", self.page + 1 < self.pages.len()),
         ] {
             draw_rectangle(q.x, q.y, q.w, q.h, Color::from_rgba(89, 73, 113, 255));
             draw_rectangle_lines(q.x, q.y, q.w, q.h, s, if enabled { lavender } else { GRAY });
@@ -585,13 +711,36 @@ impl Palette {
                 _ if russian => "Временная текстура",
                 _ => "Placeholder texture",
             };
+            let label = if cube.creative_version() >= 8 {
+                label
+            } else {
+                format!("{label} · {provenance}")
+            };
+            let text_size = if cube.creative_version() >= 8 {
+                13.
+            } else {
+                15.
+            };
             draw_label(
-                &format!("{label} · {provenance}"),
+                &label,
                 r.x + 36. * s,
-                r.y + 390. * s,
-                15. * s,
+                r.y + if cube.creative_version() >= 8 {
+                    387. * s
+                } else {
+                    390. * s
+                },
+                text_size * s,
                 WHITE,
             );
+            if cube.creative_version() >= 8 {
+                draw_label(
+                    provenance,
+                    r.x + 36. * s,
+                    r.y + 401. * s,
+                    11. * s,
+                    LIGHTGRAY,
+                );
+            }
         }
         draw_label(
             if russian {
@@ -600,7 +749,11 @@ impl Palette {
                 "Click: add to hotbar   E / Esc: close"
             },
             r.x + 36. * s,
-            r.y + 413. * s,
+            r.y + if rows[0].creative_version() >= 8 {
+                420. * s
+            } else {
+                413. * s
+            },
             15. * s,
             LIGHTGRAY,
         );

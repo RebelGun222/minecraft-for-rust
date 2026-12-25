@@ -1,0 +1,436 @@
+{
+  "baseline": {
+    "legacy_catalog": 14,
+    "shared": 65,
+    "unique_existing": 79,
+    "unreviewed_remaining": 1232
+  },
+  "baseline_code_sha256": "1761653036ea91a9c1bd07639b954135cca7174790217224d10c57e6424c98ed",
+  "baseline_published_commit": "5d047bf286114ff2c57989d71928a33aae059151",
+  "baseline_tree": "04b2d1bd8b7aaf414e1d4019b69634cc3a6926a3",
+  "checkout_hashes": {
+    "atomic-client/assets/block-shapes-26.4.json": "5bc16049502231ccd506f635f52114c37335dc8ece1aede0e059f7280775a972",
+    "atomic-client/assets/catalog-v1.json": "e032017c3456a11e367db89c3abb75136d6ffb7b9f24ae4091801f8cafbf3218",
+    "atomic-client/assets/loot-index-26.4.json": "4a1fcf56b401069d5a9cc3c059da877c1d995ae59f4296a9040cdeeae0aaf85d",
+    "atomic-client/assets/registry-26.4.json": "f98ccfa256aeed700da6585dd883d98a990502c2c81621df02b53354052c42c5",
+    "atomic-client/assets/shared-cubes-26.3.json": "908797a8f1de68a9b594dcedc13ac2c0294fc7f7ee6b35badb5f8c522516d363",
+    "atomic-client/src/shared_cubes.rs": "1761653036ea91a9c1bd07639b954135cca7174790217224d10c57e6424c98ed",
+    "tools/atomic264_loot.py": "068e44f86e9340bd7e481a9ba091264a756e1d74b272ef0e890ae08351e2f5ca",
+    "tools/atomic264_registry.py": "9b023186850dc81d1c7cf0140aaf04d386ecd038db32b46667941cc8a0e4575c",
+    "tools/atomic264_shapes.py": "1ec3062a892f51ad15f33f6168067deee69c5812f26d1860ae5d206301b18e88"
+  },
+  "common_candidate_facts": {
+    "flags_scope": "null means field omitted by pinned Minestom; not independently proven false",
+    "item_crafting_remainder": null,
+    "item_max_damage": 0,
+    "item_stack": 64,
+    "loot_mode": "self_one",
+    "min_tool": "wooden_pickaxe",
+    "runtime_status": "not integrated; require placement, save, removal, UI tests and visual review",
+    "shape_evidence": {
+      "camera": "full_one_static_source",
+      "collision": "full_two_static_sources",
+      "interaction": "empty_one_static_source",
+      "occlusion": "full_one_static_source",
+      "outline": "full_two_static_sources"
+    },
+    "state_count": 1,
+    "visual_readiness": "unverified_face_mapping_own_placeholder_only",
+    "visual_scope": {
+      "camera_is_not_model": true,
+      "flags_scope": "null means field omitted by pinned Minestom; not independently proven false",
+      "full_cube_is_not_face_texture_mapping": true,
+      "missing_face_mapping": "no pinned licensed per-face model or texture proof in scoped sources",
+      "placeholder_policy": "use original neutral placeholder only, with visible source label; no exact artwork claim",
+      "runtime_status": "not integrated; require placement, save, removal, UI tests and visual review"
+    }
+  },
+  "family_counts": {
+    "blackstone": 3,
+    "brick": 2,
+    "calcite": 3,
+    "cinnabar": 3,
+    "deepslate": 6,
+    "end_stone": 2,
+    "granitoids": 6,
+    "nether_bricks": 3,
+    "sulfur": 3,
+    "tuff": 3
+  },
+  "full_report_sha256": "47893157cb0af34612830451aa411b31d91299188494d8bce81e26969f3e32ae",
+  "fully_verified_java_visuals": 0,
+  "fully_verified_new_gameplay": 0,
+  "go_revision": "3705082273ae2c6c46db30e988ea5bdc12ff88f4",
+  "mcmeta_revision": "7161196877ca83314bf2ebf209f4def73fe0456f",
+  "mechanical_candidates": 126,
+  "purpose": "dev_only_reference_not_runtime_asset",
+  "reviewed_family_candidates": 34,
+  "rows": [
+    {
+      "blast_resistance": 6.0,
+      "block_id": 2,
+      "default_state_id": 2,
+      "family": "granitoids",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:granite",
+      "item_id": 2,
+      "key": "minecraft:granite"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 3,
+      "default_state_id": 3,
+      "family": "granitoids",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:polished_granite",
+      "item_id": 3,
+      "key": "minecraft:polished_granite"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 4,
+      "default_state_id": 4,
+      "family": "granitoids",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:diorite",
+      "item_id": 4,
+      "key": "minecraft:diorite"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 5,
+      "default_state_id": 5,
+      "family": "granitoids",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:polished_diorite",
+      "item_id": 5,
+      "key": "minecraft:polished_diorite"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 6,
+      "default_state_id": 6,
+      "family": "granitoids",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:andesite",
+      "item_id": 6,
+      "key": "minecraft:andesite"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 7,
+      "default_state_id": 7,
+      "family": "granitoids",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:polished_andesite",
+      "item_id": 7,
+      "key": "minecraft:polished_andesite"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 219,
+      "default_state_id": 3832,
+      "family": "brick",
+      "hardness": 2.0,
+      "identity_save_key": "atomic:bricks",
+      "item_id": 388,
+      "key": "minecraft:bricks"
+    },
+    {
+      "blast_resistance": 3.0,
+      "block_id": 385,
+      "default_state_id": 9906,
+      "family": "brick",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:mud_bricks",
+      "item_id": 470,
+      "key": "minecraft:mud_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 435,
+      "default_state_id": 11481,
+      "family": "nether_bricks",
+      "hardness": 2.0,
+      "identity_save_key": "atomic:nether_bricks",
+      "item_id": 514,
+      "key": "minecraft:nether_bricks"
+    },
+    {
+      "blast_resistance": 9.0,
+      "block_id": 447,
+      "default_state_id": 11624,
+      "family": "end_stone",
+      "hardness": 3.0,
+      "identity_save_key": "atomic:end_stone",
+      "item_id": 526,
+      "key": "minecraft:end_stone"
+    },
+    {
+      "blast_resistance": 9.0,
+      "block_id": 728,
+      "default_state_id": 17602,
+      "family": "end_stone",
+      "hardness": 3.0,
+      "identity_save_key": "atomic:end_stone_bricks",
+      "item_id": 527,
+      "key": "minecraft:end_stone_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 741,
+      "default_state_id": 17657,
+      "family": "nether_bricks",
+      "hardness": 2.0,
+      "identity_save_key": "atomic:red_nether_bricks",
+      "item_id": 675,
+      "key": "minecraft:red_nether_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1028,
+      "default_state_id": 26428,
+      "family": "blackstone",
+      "hardness": 2.0,
+      "identity_save_key": "atomic:polished_blackstone",
+      "item_id": 1567,
+      "key": "minecraft:polished_blackstone"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1029,
+      "default_state_id": 26429,
+      "family": "blackstone",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:polished_blackstone_bricks",
+      "item_id": 1571,
+      "key": "minecraft:polished_blackstone_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1030,
+      "default_state_id": 26430,
+      "family": "blackstone",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:cracked_polished_blackstone_bricks",
+      "item_id": 1574,
+      "key": "minecraft:cracked_polished_blackstone_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1042,
+      "default_state_id": 27280,
+      "family": "nether_bricks",
+      "hardness": 2.0,
+      "identity_save_key": "atomic:cracked_nether_bricks",
+      "item_id": 515,
+      "key": "minecraft:cracked_nether_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1085,
+      "default_state_id": 27650,
+      "family": "tuff",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:tuff",
+      "item_id": 24,
+      "key": "minecraft:tuff"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1089,
+      "default_state_id": 28061,
+      "family": "tuff",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:polished_tuff",
+      "item_id": 29,
+      "key": "minecraft:polished_tuff"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1094,
+      "default_state_id": 28473,
+      "family": "tuff",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:tuff_bricks",
+      "item_id": 33,
+      "key": "minecraft:tuff_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1099,
+      "default_state_id": 28885,
+      "family": "sulfur",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:sulfur",
+      "item_id": 38,
+      "key": "minecraft:sulfur"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1104,
+      "default_state_id": 29301,
+      "family": "sulfur",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:polished_sulfur",
+      "item_id": 43,
+      "key": "minecraft:polished_sulfur"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1108,
+      "default_state_id": 29712,
+      "family": "sulfur",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:sulfur_bricks",
+      "item_id": 47,
+      "key": "minecraft:sulfur_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1113,
+      "default_state_id": 30124,
+      "family": "cinnabar",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:cinnabar",
+      "item_id": 52,
+      "key": "minecraft:cinnabar"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1117,
+      "default_state_id": 30535,
+      "family": "cinnabar",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:polished_cinnabar",
+      "item_id": 56,
+      "key": "minecraft:polished_cinnabar"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1121,
+      "default_state_id": 30946,
+      "family": "cinnabar",
+      "hardness": 1.5,
+      "identity_save_key": "atomic:cinnabar_bricks",
+      "item_id": 60,
+      "key": "minecraft:cinnabar_bricks"
+    },
+    {
+      "blast_resistance": 0.75,
+      "block_id": 1126,
+      "default_state_id": 31358,
+      "family": "calcite",
+      "hardness": 0.75,
+      "identity_save_key": "atomic:calcite",
+      "item_id": 11,
+      "key": "minecraft:calcite"
+    },
+    {
+      "blast_resistance": 0.75,
+      "block_id": 1131,
+      "default_state_id": 31772,
+      "family": "calcite",
+      "hardness": 0.75,
+      "identity_save_key": "atomic:polished_calcite",
+      "item_id": 16,
+      "key": "minecraft:polished_calcite"
+    },
+    {
+      "blast_resistance": 0.75,
+      "block_id": 1135,
+      "default_state_id": 32183,
+      "family": "calcite",
+      "hardness": 0.75,
+      "identity_save_key": "atomic:polished_calcite_bricks",
+      "item_id": 20,
+      "key": "minecraft:polished_calcite_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1267,
+      "default_state_id": 35893,
+      "family": "deepslate",
+      "hardness": 3.5,
+      "identity_save_key": "atomic:cobbled_deepslate",
+      "item_id": 9,
+      "key": "minecraft:cobbled_deepslate"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1271,
+      "default_state_id": 36304,
+      "family": "deepslate",
+      "hardness": 3.5,
+      "identity_save_key": "atomic:polished_deepslate",
+      "item_id": 10,
+      "key": "minecraft:polished_deepslate"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1275,
+      "default_state_id": 36715,
+      "family": "deepslate",
+      "hardness": 3.5,
+      "identity_save_key": "atomic:deepslate_tiles",
+      "item_id": 473,
+      "key": "minecraft:deepslate_tiles"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1279,
+      "default_state_id": 37126,
+      "family": "deepslate",
+      "hardness": 3.5,
+      "identity_save_key": "atomic:deepslate_bricks",
+      "item_id": 471,
+      "key": "minecraft:deepslate_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1284,
+      "default_state_id": 37538,
+      "family": "deepslate",
+      "hardness": 3.5,
+      "identity_save_key": "atomic:cracked_deepslate_bricks",
+      "item_id": 472,
+      "key": "minecraft:cracked_deepslate_bricks"
+    },
+    {
+      "blast_resistance": 6.0,
+      "block_id": 1285,
+      "default_state_id": 37539,
+      "family": "deepslate",
+      "hardness": 3.5,
+      "identity_save_key": "atomic:cracked_deepslate_tiles",
+      "item_id": 474,
+      "key": "minecraft:cracked_deepslate_tiles"
+    }
+  ],
+  "schema": "atomic-cube-admission-34-review-v1",
+  "screen": {
+    "item": 0,
+    "loot": 35,
+    "offset": 0,
+    "opacity_light": 5,
+    "passed": 126,
+    "physical": 4,
+    "shape_channel_evidence": 143,
+    "special_flags": 20,
+    "stateful": 899
+  },
+  "source_hashes": {
+    "atomic-minestom-data.jar": "e51451806c20f8030fa9c2b54d94c748fe0fee0dda9f4111df52ca69882ebaeb",
+    "go-hardness.go": "603e019b63e06a7bc0d6a2097a914609c451764ae568f8345e630625f6ce9c5d",
+    "go-items.go": "5096999023c9363c4e425b7e881be11b0d4494a2cc25742556f9f51dc5a31367",
+    "go-remainders.go": "fd0c00b3cd1a7a089e5ff0cc59b69a0295307aeed247654ffd7437260925cb2e",
+    "go-shapes.go": "b833c2a9d68c29096a5aaeca77c63e0b1a878e6844a4424194db068acfc15e03"
+  },
+  "version": [
+    "26.4",
+    778,
+    5136,
+    "104.0",
+    "129.0"
+  ]
+}

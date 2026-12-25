@@ -406,6 +406,16 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
     }
     let mut shared = HashMap::with_capacity(shared_texture_keys().len());
     for &key in shared_texture_keys() {
+        let local = key
+            .strip_prefix("block/")
+            .and_then(|k| k.strip_suffix(".png"))
+            .expect("validated cube art key");
+        if CubeRegistry::embedded()
+            .by_atomic(&format!("atomic:{local}"))
+            .is_some_and(|r| r.creative_version() >= 8)
+        {
+            continue;
+        }
         let name = format!("assets/minecraft/textures/{key}");
         if let Ok(Some(bytes)) = read_member(&mut zip, &name, MAX_PNG_BYTES)
             && let Some(image) = decode_png(&bytes)

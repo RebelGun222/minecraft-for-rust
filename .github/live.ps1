@@ -1744,6 +1744,8 @@ try {
             Test-Registry264Craft $launcher
             . "$PSScriptRoot/creative-expansion264.ps1"
             Test-CreativeExpansion264 $launcher
+            . "$PSScriptRoot/creative-masonry264.ps1"
+            Test-CreativeMasonry264 $launcher
             . "$PSScriptRoot/atomic-furnace264.ps1"
             Test-NormalFurnace264 $launcher -Quick
             . "$PSScriptRoot/atomic-iron264.ps1"
@@ -1885,13 +1887,27 @@ try {
         Start-Sleep 2
         Send-Key $sw 13 0x1c
 
+        # Baseline the actual production world BEFORE touching the mouse. Neither
+        # a new side log nor a dropped (but uncollected) item can hide a regression.
+        $baseline = Save-And-Read $sw $survivalPath
+        $baselineHash = (Get-FileHash -LiteralPath $survivalPath).Hash
+        $expectedLogs = '0,1,2;0,1,3;0,2,4;4,1,1;5,1,1'
+        $orderedLogs = @($baseline.world.materials | Where-Object { $_[1] -eq 'wood' } |
+            ForEach-Object { $_[0] -join ',' } | Sort-Object) -join ';'
+        if ($baseline.version -ne 10 -or $orderedLogs -cne $expectedLogs -or
+            (Get-ItemStack $baseline 'atomic:wood') -or @($baseline.drops | Where-Object {$_}).Count) {
+            throw 'Unexpected fresh v10 starter coordinate, inventory or drop baseline'
+        }
         Hold-Mine $sw 800
         $start = Save-And-Read $sw $survivalPath
-        $logsAtStart=@($start.world.materials | Where-Object { $_[1] -eq 'wood' } | ForEach-Object { $_[0] -join ',' })
-        if ((Get-ItemStack $start 'atomic:wood') -or $logsAtStart.Count -ne 5 -or
-            @(@('0,2,4','0,1,3','0,1,2') | Where-Object { $logsAtStart -notcontains $_ }).Count -ne 0) {
-            throw 'Short press did not preserve the three original logs and two v10 side logs'
+        $afterLogs=@($start.world.materials | Where-Object { $_[1] -eq 'wood' } |
+            ForEach-Object { $_[0] -join ',' } | Sort-Object) -join ';'
+        if ((Get-FileHash -LiteralPath $survivalPath).Hash -cne $baselineHash -or
+            $afterLogs -cne $expectedLogs -or (Get-ItemStack $start 'atomic:wood') -or
+            @($start.drops | Where-Object {$_}).Count) {
+            throw 'Short press changed the exact v10 starter, inventory or loose drops'
         }
+        Write-Host '800ms short press: exact before/after v10 save SHA, all five expected coordinates, no inventory wood and no loose drops.'
 
         # Mine the first starter log, then place it against the face of the second.
         Hold-Mine $sw 3700

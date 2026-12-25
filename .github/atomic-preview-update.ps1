@@ -1,11 +1,11 @@
-# Windows CI only. Local post-download activation of actual numbered binaries.
+# Windows CI only. Post-download activation starting with the exact distributed Preview #5.
 # Run after live.ps1; reuse its verified Mesa archive and saved candidate.
-param([string]$Candidate=$env:ATOMIC_TEST_EXE,[string]$ExpectedHash=$env:EXPECTED_HASH)
+param([string]$Candidate=$env:ATOMIC_TEST_EXE,[string]$ExpectedHash=$env:EXPECTED_HASH,[Parameter(Mandatory)][string]$HistoricalExe)
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or !$env:RUNNER_TEMP -or $env:GITHUB_ACTIONS -ne 'true') {throw 'Windows GitHub CI required'}
 $n=[long]$env:ATOMIC_RELEASE_BUILD
-if ($n -lt 2) {throw 'Build N must be >=2 for previous build fixture'}
-$prior=$n-1
+$prior=5
+if ($n -le $prior) {throw 'Candidate must be newer than the distributed Preview #5'}
 $name='Atomic-26.4-Preview'
 $exeName="$name.exe"
 $repo=Split-Path $PSScriptRoot -Parent
@@ -133,7 +133,7 @@ function Test-Play($launcher,$path,$log) {
     if ($launcher.HasExited) {throw 'Launcher exited while playing'}
     if (@(Get-ChildItem -LiteralPath $previewResources -Force).Count) {throw 'Unexpected resources in synthetic preview directory'}
     # Remove only the newly created and verified empty fixture directory so
-    # each independent Play (N-1, N, fallback N-1) must prove it again.
+    # each independent Play (#5, N, fallback #5) must prove it again.
     Remove-Item -LiteralPath $previewResources
 }
 function Open-Starter($log) {
@@ -160,18 +160,15 @@ function Guard-Snapshot {
     return (($lines | Sort-Object) -join "`n")
 }
 try {
-    # Reuse cached release target for N-1; never alter separately saved N.
-    try {
-        $env:ATOMIC_RELEASE_BUILD=[string]$prior
-        cargo build --features integration-preview --locked --release --manifest-path (Join-Path $repo 'rebel-launcher/Cargo.toml')
-        if ($LASTEXITCODE) {throw 'Previous build failed'}
-        Copy-Item -LiteralPath $target -Destination $starter
-        if ((Digest $starter) -eq $ExpectedHash) {throw 'Previous numbered build equals candidate'}
-    } finally {
-        $env:ATOMIC_RELEASE_BUILD=[string]$n
-        Copy-Item -LiteralPath $Candidate -Destination $target -Force
-    }
+    # Do NOT recompile N-1 from this tree. Start from exactly the file previously
+    # given to the tester, verified a second time before any native execution.
+    $HistoricalExe=(Resolve-Path -LiteralPath $HistoricalExe).Path
+    $baselineHash='e2cbf4b711857d0bbf7ba52028fa7ff0487106f663b8b9acdfb957c4c634dcef'
+    if ((Split-Path $HistoricalExe -Leaf) -ne $exeName -or (Get-Item -LiteralPath $HistoricalExe).Length -ne 6068224 -or
+        (Digest $HistoricalExe) -ne $baselineHash -or $baselineHash -eq $ExpectedHash) {throw 'Mismatched or nonhistorical prior executable'}
+    Copy-Item -LiteralPath $HistoricalExe -Destination $starter
     $starterHash=Digest $starter
+    if ($starterHash -ne $baselineHash) {throw 'Historical starter copy was modified'}
     $mesa=Join-Path $env:RUNNER_TEMP 'mesa.7z'
     if ((Digest $mesa) -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') {throw 'Verified Mesa archive from live.ps1 required'}
     7z e $mesa "-o$root" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
@@ -249,8 +246,10 @@ try {
         throw 'Bad hash not blocked, marked failed and reverted'
     }
     Test-Play $fallbackWindow $starter $badLog
+    . "$PSScriptRoot/preview5-save-guard.ps1"
+    Test-Preview5SaveGuard -Launcher $fallbackWindow -Root $root -World $world -HistoricalPath $starter -Log $badLog -V8Fixture (Join-Path $env:ATOMIC_V8_GUARD_DIR 'default.json') -V7Fixture (Join-Path $env:ATOMIC_V8_GUARD_DIR 'default.pre-creative-v8.json')
     Close-Native $fallbackWindow
-    if ((Digest $starter) -ne $starterHash -or (Digest $Candidate) -ne $ExpectedHash -or (Digest $target) -ne $ExpectedHash) {throw 'Starter or upload artifact modified'}
+    if ((Digest $HistoricalExe) -ne $baselineHash -or (Digest $starter) -ne $starterHash -or (Digest $Candidate) -ne $ExpectedHash -or (Digest $target) -ne $ExpectedHash) {throw 'Starter or upload artifact modified'}
     if ((Guard-Snapshot) -cne $before -or (Digest $previewProfile) -ne $profileHash -or (Digest $world) -ne $worldHash) {throw 'Stable or preview canary modified'}
     Write-Host 'Native same-size SHA failure: failed selection cleared, prior Play navigated responsive client; both isolated AppData trees protected; synthetic preview profile restored and world unchanged.'
 } finally {

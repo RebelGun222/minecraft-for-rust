@@ -450,6 +450,29 @@ mod tests {
         let other_asset = if rebel_launcher::distribution::PREVIEW {"Atomic.exe"} else {"Atomic-26.4-Preview.exe"};
         assert_ne!(ASSET,other_asset);
     }
+    #[cfg(feature="integration-preview")]
+    #[test]
+    #[ignore="explicit release-contract test needs the actual compiled candidate Windows GUI executable"]
+    fn candidate_bytes_match_frozen_preview5_release_contract() {
+        let p=PathBuf::from(std::env::var_os("ATOMIC_TEST_EXE").expect("candidate Windows executable"));
+        let hash=std::env::var("EXPECTED_HASH").expect("known candidate hash");
+        let n=std::env::var("ATOMIC_TEST_RELEASE_NUMBER").unwrap().parse::<u64>().unwrap();
+        assert!(n>5);
+        assert_eq!(p.file_name().unwrap(),ASSET);
+        let b=Build::new(n,&hash,fs::metadata(&p).unwrap().len()).unwrap();
+        let release=json!({"tag_name":format!("{TAG}{n}"),"prerelease":true,"draft":false,
+          "assets":[{"name":ASSET,"digest":format!("sha256:{hash}"),"size":b.size,"state":"uploaded","browser_download_url":b.url()}]});
+        let rows=serde_json::to_vec(&[&release]).unwrap();
+        assert_eq!(offer(&rows,5).unwrap(),Some(b.clone()));
+        assert!(offer(&rows,n).unwrap().is_none());
+        validate_file(&p,&b).expect("candidate satisfies Preview #5 size, SHA-256 and PE requirements");
+        for (k,v) in [("draft",json!(true)),("prerelease",json!(false))] {
+            let mut wrong=release.clone();
+            wrong[k]=v;
+            assert!(offer(&serde_json::to_vec(&[wrong]).unwrap(),5).unwrap().is_none());
+        }
+    }
+
     #[test]
     fn damaged_or_wrong_binary_never_changes_selection_and_rollback_preserves_previous() {
         let root = std::env::temp_dir().join(format!("mc-update-test-{}", token().unwrap()));

@@ -52,6 +52,7 @@ enum Family {
     Planks,
     StoneBricks,
     Wool,
+    Masonry,
 }
 impl Family {
     fn name(self) -> &'static str {
@@ -61,6 +62,7 @@ impl Family {
             Self::Planks => "planks",
             Self::StoneBricks => "stone_bricks",
             Self::Wool => "wool",
+            Self::Masonry => "masonry",
         }
     }
     fn physical(self) -> (f32, f32) {
@@ -70,6 +72,7 @@ impl Family {
             Self::Planks => (2., 3.),
             Self::StoneBricks => (1.5, 6.),
             Self::Wool => (0.8, 0.8),
+            Self::Masonry => unreachable!("masonry physical facts come from 26.4"),
         }
     }
 }
@@ -86,6 +89,8 @@ pub enum MinimumTool {
 pub struct CubeEntry {
     #[serde(skip)]
     state264: OnceLock<u16>,
+    #[serde(skip)]
+    masonry: Option<MasonryVisual>,
     block_key: String,
     java_key: String,
     item_key: String,
@@ -112,7 +117,7 @@ impl CubeEntry {
                 .strip_suffix(family)
                 .and_then(|part| part.strip_suffix('_'))
                 .is_some_and(|color| COLORS.contains(&color));
-        if self.is_expansion()
+        if self.creative_version() != 6
             || !same_family
             || self.java_key != format!("minecraft:{local}")
             || self.item_key != self.block_key
@@ -137,6 +142,21 @@ impl CubeEntry {
             self.family,
             Family::Planks | Family::StoneBricks | Family::Wool
         )
+    }
+    /// The minimum Creative save version that understands this key.
+    pub fn creative_version(&self) -> u8 {
+        if self.family == Family::Masonry {
+            8
+        } else if self.is_expansion() {
+            7
+        } else {
+            6
+        }
+    }
+    pub(crate) fn masonry_visual(&self) -> Option<(&str, [u8; 3], u16)> {
+        self.masonry
+            .as_ref()
+            .map(|m| (m.ru.as_str(), m.rgb, m.seed))
     }
     pub fn atomic_key(&self) -> &str {
         &self.block_key
@@ -199,6 +219,34 @@ impl CubeEntry {
     }
 }
 
+#[derive(Debug)]
+struct MasonryVisual {
+    ru: String,
+    rgb: [u8; 3],
+    seed: u16,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MasonryRow {
+    java: String,
+    family: String,
+    ru: String,
+    state: u16,
+    block: u16,
+    item: u16,
+    hardness: f32,
+    blast: f32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MasonryDocument {
+    target: String,
+    schema: String,
+    go_revision: String,
+    mcmeta_revision: String,
+    colors: BTreeMap<String, [u8; 3]>,
+    rows: Vec<MasonryRow>,
+}
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Document {
@@ -255,6 +303,9 @@ impl CubeRegistry {
             registry
                 .add_expansion()
                 .expect("pinned 26.4 Creative cube admission");
+            registry
+                .add_masonry(include_bytes!("../assets/creative-masonry-26.4.json"))
+                .expect("pinned 26.4 masonry admission");
             registry
         })
     }
@@ -329,6 +380,7 @@ impl CubeRegistry {
                 let atomic = format!("atomic:{local}");
                 let row = CubeEntry {
                     state264: OnceLock::from(state),
+                    masonry: None,
                     block_key: atomic.clone(),
                     java_key: java.into(),
                     item_key: atomic.clone(),
@@ -356,6 +408,168 @@ impl CubeRegistry {
             if count != expected {
                 return Err(format!("Incomplete 26.4 tag {tag}: {count}/{expected}"));
             }
+        }
+        Ok(())
+    }
+    /// The reviewed dataset binds state, block, item and lineage. One shared
+    /// model; no per-ID mechanics and no survival placement or mining path.
+    fn add_masonry(&mut self, raw: &[u8]) -> Result<(), String> {
+        use crate::{
+            harvest264,
+            loot264::{self, HarvestEligibility, Mode, Outcome},
+            shapes264::{Channel as Physical, Evidence, shapes},
+        };
+        let doc: MasonryDocument =
+            serde_json::from_value(strict_value(raw).map_err(|_| "invalid masonry JSON")?)
+                .map_err(|_| "invalid masonry fields")?;
+        if doc.target != "26.4"
+            || doc.schema != "atomic-static-masonry-v1"
+            || doc.go_revision != "3705082273ae2c6c46db30e988ea5bdc12ff88f4"
+            || doc.mcmeta_revision != "7161196877ca83314bf2ebf209f4def73fe0456f"
+            || doc.rows.len() != 34
+            || doc.colors.len() != 10
+        {
+            return Err("unreviewed masonry scope".into());
+        }
+        let reg = crate::registry264::registry();
+        let physical = shapes();
+        let mut families = BTreeMap::new();
+        let mut labels = std::collections::BTreeSet::new();
+        let legacy = strict_value(include_bytes!("../assets/catalog-v1.json"))
+            .map_err(|_| "invalid old catalog")?;
+        for row in doc.rows {
+            let java = row.java.as_str();
+            let local = java
+                .strip_prefix("minecraft:")
+                .ok_or("invalid masonry ID")?;
+            let color = *doc.colors.get(&row.family).ok_or("missing swatch family")?;
+            *families.entry(row.family.clone()).or_insert(0) += 1;
+            if row.ru.is_empty() || row.ru.chars().count() > 48 || !labels.insert(row.ru.clone()) {
+                return Err("missing or duplicate masonry translation".into());
+            }
+            let item = reg.item(java).ok_or("missing masonry item")?;
+            let props = physical
+                .properties(java)
+                .ok_or("missing physical masonry facts")?;
+            let state = reg.state_id(java, &[]).ok_or("stateful masonry cube")?;
+            if row.state != state
+                || reg.default_state(java) != Some(state)
+                || reg.block_id(java) != Some(row.block)
+                || reg.item_keys().nth(row.item as usize) != Some(java)
+                || item.stack_size != 64
+                || item.max_damage != 0
+                || item.crafting_remainder.is_some()
+                || props.item != Some(java)
+                || props.position_offset
+                || !props.requires_tool
+                || props.friction != 0.6
+                || (props.hardness as f32, props.blast_resistance as f32)
+                    != (row.hardness, row.blast)
+                || reg.in_block_tag("minecraft:mineable/pickaxe", java) != Some(true)
+                || reg.in_block_tag("minecraft:incorrect_for_wooden_tool", java) != Some(false)
+            {
+                return Err(format!(
+                    "unverified masonry identity / physical facts: {java}"
+                ));
+            }
+            for ch in [Physical::Outline, Physical::Collision, Physical::Occlusion] {
+                let sample = physical.sample(state, ch).ok_or("missing masonry shape")?;
+                let expected = if ch == Physical::Occlusion {
+                    Evidence::OneStaticTable
+                } else {
+                    Evidence::TwoStaticTables
+                };
+                if sample.evidence != expected || sample.boxes != [Aabb::FULL] {
+                    return Err(format!("unsupported masonry shape: {java}"));
+                }
+            }
+            if !physical
+                .sample(state, Physical::Interaction)
+                .ok_or("missing interaction")?
+                .boxes
+                .is_empty()
+            {
+                return Err(format!("unsupported masonry interaction: {java}"));
+            }
+            let bare = harvest264::dry_plan(java, None, 0)?;
+            let wood = harvest264::dry_plan(java, Some("minecraft:wooden_pickaxe"), 0)?;
+            if bare.can_harvest
+                || !wood.can_harvest
+                || wood.hardness != row.hardness
+                || loot264::index()
+                    .table(&format!("minecraft:blocks/{local}"))
+                    .and_then(|t| t.mode)
+                    != Some(Mode::SelfOne)
+                || loot264::ordinary_player_drop(state, HarvestEligibility::ConfirmedEligible)
+                    != (Outcome::Drop {
+                        item: java.to_owned(),
+                        count: 1,
+                    })
+                || loot264::ordinary_player_drop(state, HarvestEligibility::ConfirmedIneligible)
+                    != Outcome::NoDrop
+                || !matches!(
+                    loot264::ordinary_player_drop(state, HarvestEligibility::Unknown),
+                    Outcome::Unsupported(_)
+                )
+            {
+                return Err(format!("unverified conditional drop: {java}"));
+            }
+            let atomic = format!("atomic:{local}");
+            let entry = CubeEntry {
+                state264: OnceLock::from(state),
+                masonry: Some(MasonryVisual {
+                    ru: row.ru,
+                    rgb: color,
+                    seed: state,
+                }),
+                block_key: atomic.clone(),
+                java_key: java.into(),
+                item_key: atomic.clone(),
+                texture: format!("block/{local}.png"),
+                family: Family::Masonry,
+                hardness: row.hardness,
+                blast_resistance: row.blast,
+                // Minestom screen reported opacity 15 and no emitted-light field.
+                // Renderer has no dynamic light simulation: zero emission here
+                // is a placeholder default, not an independently proven effect.
+                minimum_tool: MinimumTool::Wood,
+                stack: 64,
+                blocked_light: 15,
+                emitted_light: 0,
+                break_ticks: serde_json::Value::Null,
+            };
+            // Legacy catalog owns 14 Java identities; no alias/double entry.
+            if legacy["blocks"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|b| b["java_key"] == java))
+            {
+                return Err(format!("masonry alias of existing material: {java}"));
+            }
+            if self.by_java.insert(java.into(), atomic.clone()).is_some()
+                || self.rows.insert(atomic, entry).is_some()
+            {
+                return Err(format!("duplicate masonry identity: {java}"));
+            }
+        }
+        let expected = [
+            ("blackstone", 3),
+            ("brick", 2),
+            ("calcite", 3),
+            ("cinnabar", 3),
+            ("deepslate", 6),
+            ("end_stone", 2),
+            ("granitoids", 6),
+            ("nether_bricks", 3),
+            ("sulfur", 3),
+            ("tuff", 3),
+        ];
+        if families
+            .iter()
+            .map(|(k, v)| (k.as_str(), *v))
+            .collect::<Vec<_>>()
+            != expected
+        {
+            return Err("incomplete reviewed masonry groups".into());
         }
         Ok(())
     }

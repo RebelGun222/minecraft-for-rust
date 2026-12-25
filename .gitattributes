@@ -17,3 +17,7 @@ third_party/voxel-furnace/LICENSE-MIT text eol=lf
 atomic-client/assets/loot-index-26.4.json text eol=lf
 atomic-client/assets/loot-modes-26.4.txt text eol=lf
 atomic-client/assets/harvest-26.4.json text eol=lf
+
+# Sources of the reproducible 26.4 Creative audit.
+atomic-client/assets/creative-masonry-26.4.json text eol=lf
+tools/cube-admission264/cube-admission-34.json text eol=lf

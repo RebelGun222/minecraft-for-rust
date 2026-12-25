@@ -17,7 +17,7 @@ fn every_admitted_creative_cube_round_trips_as_its_own_stable_id() {
     let mut placed = Vec::new();
     for (i, cube) in registry
         .entries()
-        .filter(|row| !row.is_expansion())
+        .filter(|row| row.creative_version() == 6)
         .enumerate()
     {
         let at = [-10 + i as i32 % 17, 1, 2 + i as i32 / 17];
@@ -202,4 +202,119 @@ fn expansion_placed_removed_and_preserved_with_separate_v7_backup() {
     );
     assert_eq!(std::fs::read(&v7).unwrap(), pre_upgrade);
     assert_eq!(std::fs::read(&v6).unwrap(), original);
+}
+
+#[test]
+fn masonry_v8_migrates_v6_and_v7_all_34_place_remove_and_roundtrip() {
+    for old_version in [6, 7] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("world.json");
+        let backup = tmp.path().join("world.pre-creative-v8.json");
+        let reg = CubeRegistry::embedded();
+        let old_cube = if old_version == 6 {
+            "minecraft:black_concrete"
+        } else {
+            "minecraft:acacia_planks"
+        };
+        let mut world = World::starter();
+        assert!(world.place_shared_against([0, 1, 1], [0, 0, 1], reg.by_java(old_cube).unwrap()));
+        world.save_creative(&path).unwrap();
+        let old = std::fs::read(&path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&old).unwrap()["version"],
+            old_version
+        );
+        let mut world = World::open_creative(&path).unwrap();
+        world.save_creative(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        assert!(!backup.exists());
+        let mut placed = Vec::new();
+        for (i, cube) in reg
+            .entries()
+            .filter(|r| r.creative_version() == 8)
+            .enumerate()
+        {
+            let at = [-10 + i as i32 % 17, 1, 3 + i as i32 / 17];
+            let support = [at[0], 0, at[2]];
+            assert!(world.place_shared_against(at, support, cube));
+            assert!(!world.place_shared_against(at, support, cube));
+            assert!(
+                matches!(world.block_at(at),Some(BlockAt::Shared(row)) if row.atomic_key()==cube.atomic_key())
+            );
+            assert_eq!(
+                world.collision_boxes(at)[0],
+                cube.bounds(CubeChannel::Collision).map(|b| b.at(at))
+            );
+            assert_eq!(
+                world.shape(at),
+                cube.bounds(CubeChannel::Selection).map(|b| b.at(at))
+            );
+            // Real selection ray reaches each placed cube, not its supporting floor.
+            assert_eq!(
+                hit(
+                    &world,
+                    [at[0] as f32 + 0.5, 3., at[2] as f32 + 0.5],
+                    [0., -1., 0.],
+                    3.
+                )
+                .unwrap()
+                .0,
+                at
+            );
+            placed.push((at, cube.atomic_key()));
+        }
+        assert_eq!(placed.len(), 34);
+        world.save_creative(&path).unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), old);
+        let newer = std::fs::read(&path).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&newer).unwrap();
+        assert_eq!(doc["version"], 8);
+        assert_eq!(doc["creative_format"], "atomic-creative-v8");
+        assert!(World::open(&path).is_err());
+        assert!(World::from_mine_document(serde_json::from_slice(&newer).unwrap()).is_err());
+        world = World::open_creative(&path).unwrap();
+        for &(at, id) in &placed {
+            assert!(
+                matches!(world.block_at(at),Some(BlockAt::Shared(found)) if found.atomic_key()==id)
+            );
+        }
+        world.save_creative(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), newer);
+        for (at, _) in placed {
+            assert!(world.set(at, false));
+            assert!(world.block_at(at).is_none());
+        }
+        assert!(
+            matches!(world.block_at([0,1,1]),Some(BlockAt::Shared(found)) if found.java_key()==old_cube)
+        );
+        world.save_creative(&path).unwrap();
+        let sticky = std::fs::read(&path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&sticky).unwrap()["version"],
+            8
+        );
+        assert_eq!(std::fs::read(&backup).unwrap(), old);
+        // Unknown v8 format, downgraded v6/v7 with masonry, and future v9.
+        for (version, format) in [
+            (6, None),
+            (7, None),
+            (8, None),
+            (8, Some("foreign-world")),
+            (9, Some("atomic-creative-v8")),
+        ] {
+            let mut invalid = doc.clone();
+            invalid["version"] = version.into();
+            if let Some(fmt) = format {
+                invalid["creative_format"] = fmt.into();
+            } else {
+                invalid.as_object_mut().unwrap().remove("creative_format");
+            }
+            let raw = serde_json::to_vec(&invalid).unwrap();
+            std::fs::write(&path, &raw).unwrap();
+            assert!(World::open_creative(&path).is_err());
+            assert!(world.save_creative(&path).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), raw);
+            assert_eq!(std::fs::read(&backup).unwrap(), old);
+        }
+    }
 }

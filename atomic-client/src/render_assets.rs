@@ -152,6 +152,13 @@ pub fn icon_pixels(art: &ArtInput, key: Key) -> Option<Pixels> {
     own(art, key).or_else(|| external(art, key))
 }
 fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
+    let path = key.strip_prefix("block/")?.strip_suffix(".png")?;
+    if crate::shared_cubes::CubeRegistry::embedded()
+        .by_atomic(&format!("atomic:{path}"))
+        .is_some_and(|r| r.creative_version() >= 8)
+    {
+        return None;
+    }
     if let Some(rgba) = art
         .root
         .as_deref()
@@ -174,6 +181,35 @@ fn expansion_placeholder(key: &str) -> Option<RgbaImage> {
     let path = key.strip_prefix("block/")?.strip_suffix(".png")?;
     let registry = crate::shared_cubes::CubeRegistry::embedded();
     let row = registry.by_atomic(&format!("atomic:{path}"))?;
+    if let Some((_, rgb, seed)) = row.masonry_visual() {
+        // Original procedural illustration, not a reconstruction of Java pixels.
+        // Family swatch hue plus unique pinned state seed and geometric joints.
+        let brick = path.contains("bricks") || path.contains("tiles");
+        let polished = path.contains("polished");
+        return Some(RgbaImage::from_fn(16, 16, |x, y| {
+            let noise = ((u32::from(seed).wrapping_mul(2654435761)
+                ^ x.wrapping_mul(7919)
+                ^ y.wrapping_mul(104729))
+            .rotate_left((x + y) % 23)
+                % 23) as i16
+                - 11;
+            let joint = if brick && (y % 8 == 0 || (x + y / 8 * 3) % 8 == 0) {
+                -38
+            } else if polished {
+                9
+            } else {
+                0
+            };
+            let [r, g, b] = rgb.map(|c| (i16::from(c) + noise + joint).clamp(0, 255) as u8);
+            // Distinct deterministic swatches even when families share a hue.
+            let accent = if x == 0 && y < 16 && (seed & (1u16 << y)) != 0 {
+                12u8
+            } else {
+                0
+            };
+            image::Rgba([r.saturating_add(accent), g, b, 255])
+        }));
+    }
     if !row.is_expansion() {
         return None;
     }
@@ -391,7 +427,7 @@ mod shared_tests {
         for row in registry.entries() {
             let key = row.texture(crate::shared_cubes::Face::PositiveY);
             let pixels = expansion_placeholder(key);
-            if row.is_expansion() {
+            if row.creative_version() >= 7 {
                 let pixels = pixels.unwrap();
                 assert_eq!(pixels.dimensions(), (16, 16));
                 assert!(
@@ -402,7 +438,7 @@ mod shared_tests {
                 assert!(pixels.is_none())
             }
         }
-        assert_eq!(swatches.len(), 32);
+        assert_eq!(swatches.len(), 66);
         let key = "block/birch_planks.png";
         let home = tempfile::tempdir().unwrap();
         fs::create_dir_all(home.path().join("textures/block")).unwrap();
@@ -433,6 +469,36 @@ mod shared_tests {
             Source::LocalPack
         );
         assert!(expansion_placeholder("block/oak_planks.png").is_none());
+    }
+
+    #[test]
+    fn masonry_does_not_decode_or_apply_unverified_named_art() {
+        let home = tempfile::tempdir().unwrap();
+        let key = "block/andesite.png";
+        fs::create_dir_all(home.path().join("textures/block")).unwrap();
+        fs::write(home.path().join("textures").join(key), rgba_png(167)).unwrap();
+        let mut zip = ZipWriter::new(
+            fs::File::create(home.path().join(crate::resource_packs::ARCHIVE_NAME)).unwrap(),
+        );
+        zip.start_file("pack.mcmeta", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        zip.start_file(
+            format!("assets/minecraft/textures/{key}"),
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(&rgba_png(64)).unwrap();
+        zip.finish().unwrap();
+        let art = ArtInput {
+            root: Some(home.path().to_path_buf()),
+            pack: Arc::new(LocalPack::scan(home.path())),
+        };
+        assert!(art.pack.shared_image(key).is_none());
+        assert!(shared_block_pixels(&art, key).is_none());
+        assert!(expansion_placeholder(key).is_some());
+        assert_eq!(art.pack.loaded(), 0);
+        assert_eq!(art.pack.supplemental_loaded(), 0);
     }
 
     #[test]
