@@ -4,29 +4,50 @@ $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory $root | Out-Null
 $env:LOCALAPPDATA = $env:APPDATA = Join-Path $root data
-$world = Join-Path $env:LOCALAPPDATA 'Atomic/standalone/worlds/default.json'
-$profile = Join-Path $env:APPDATA 'Atomic/settings.json'
+$integration = $env:ATOMIC_PREVIEW_TEST -eq '1'
+if ($VerifyUpdate -and $integration) {throw 'Never pass the preview profile to a stable distribution test'}
+$profileDir = if ($integration) {'AtomicIntegration26.4'} else {'Atomic'}
+$script:AtomicProcessName = if ($integration) {'Atomic-26.4-Preview'} else {'Atomic'}
+$exeName = "$script:AtomicProcessName.exe"
+$launcherTitle = if ($integration) {"Atomic Preview 26.4 #$env:ATOMIC_RELEASE_BUILD"} else {'Atomic 0.8.21 #821'}
+$updateStore = if ($integration) {'.atomic-integration-26.4-updates'} else {'.atomic-standalone-updates'}
+$guardFiles = @{}
+if ($integration) {
+    # Never point the preview at an existing user's actual data. These are canaries in the disposable CI directory.
+    foreach($path in @('Atomic/settings.json','Atomic/standalone/worlds/survival.json','Atomic/standalone/worlds/default.json','Atomic/standalone/client-options.json','.minecraft/saves/test/level.dat')) {
+        $p=Join-Path $env:LOCALAPPDATA $path
+        [IO.Directory]::CreateDirectory((Split-Path $p)) | Out-Null
+        [IO.File]::WriteAllText($p,"untouched:$path")
+        $guardFiles[$p]=(Get-FileHash $p).Hash
+    }
+    $p=Join-Path $root '.atomic-standalone-updates/selection.json'
+    [IO.Directory]::CreateDirectory((Split-Path $p)) | Out-Null
+    [IO.File]::WriteAllText($p,'{"channel":"stable-do-not-touch"}')
+    $guardFiles[$p]=(Get-FileHash $p).Hash
+}
+$world = Join-Path $env:LOCALAPPDATA "$profileDir/standalone/worlds/default.json"
+$profile = Join-Path $env:APPDATA "$profileDir/settings.json"
 New-Item -ItemType Directory -Path (Split-Path $world) -Force | Out-Null
 Set-Content -Path $profile -Value '{"Nickname":"TestUser","RAM":4096}'
 # Keep a floor under the spawn and another block directly under the crosshair.
 Set-Content -Path $world -Value '{"version":1,"blocks":[[0,0,2],[0,0,5]]}'
 $profileBefore = (Get-FileHash $profile).Hash
 $worldBefore = (Get-FileHash $world).Hash
-$starterPath = Join-Path $root Atomic.exe
-$store = Join-Path $root '.atomic-standalone-updates'
+$starterPath = Join-Path $root $exeName
+$store = Join-Path $root $updateStore
 $active = if ($VerifyUpdate) { Join-Path $store "821-$env:EXPECTED_HASH/Atomic.exe" } else { $starterPath }
 $active = [IO.Path]::GetFullPath($active)
 
 function Wait-AtomicWindow($title) {
     for ($n = 0; $n -lt 80; $n++) {
-        $proc = Get-Process -Name Atomic -ErrorAction SilentlyContinue |
+        $proc = Get-Process -Name $script:AtomicProcessName -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -eq $active -and $_.MainWindowTitle -eq $title } |
             Select-Object -First 1
         if ($proc) { return $proc }
         if ($starter.HasExited -and $starter.ExitCode -ne 0) { throw "Starter failed: $($starter.ExitCode)" }
         Start-Sleep 1
     }
-    Get-Process -Name Atomic -ErrorAction SilentlyContinue | Format-Table Id,Path,MainWindowTitle | Out-Host
+    Get-Process -Name $script:AtomicProcessName -ErrorAction SilentlyContinue | Format-Table Id,Path,MainWindowTitle | Out-Host
     if (Test-Path $store) { Get-ChildItem -Recurse $store -Filter '*.json' | Get-Content | Out-Host }
     Get-Content "$root/start.log" -Tail 8 | Out-Host
     throw "Missing window $title"
@@ -283,7 +304,7 @@ function Open-Resources([IntPtr]$Window) {
     Open-MenuPage $Window 344 162 'Packs'
 }
 function Test-LocalPacks($Game,$Launcher) {
-    $directory=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/resourcepacks'
+    $directory=Join-Path $env:LOCALAPPDATA "$profileDir/standalone/resourcepacks"
     $canonical=Join-Path $directory 'Faithful 32x - 26.3.zip'
     $mw=$Game.MainWindowHandle
     $missing=Get-MarkerCount 'Atomic resources: Missing 0/12'
@@ -375,7 +396,7 @@ function Select-MenuPreference([IntPtr]$Window,[double]$X,[double]$Y,[int]$Input
 }
 function Test-NewMenu($Game,$Launcher) {
     $mw=$Game.MainWindowHandle
-    $prefs=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/client-options.json'
+    $prefs=Join-Path $env:LOCALAPPDATA "$profileDir/standalone/client-options.json"
     if (Test-Path $prefs) {throw 'Opening title wrote game options without consent'}
     if (![AtomicInput]::SetWindowPos($mw,[IntPtr]::Zero,0,0,1280,720,0x16)) {throw 'Could not size native title'}
     Start-Sleep -Milliseconds 500
@@ -1656,7 +1677,7 @@ try {
     }
 
     if ($VerifyUpdate) {
-        $retainedPackDir=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/resourcepacks'
+        $retainedPackDir=Join-Path $env:LOCALAPPDATA "$profileDir/standalone/resourcepacks"
         python tools/synthetic_pack_810.py $retainedPackDir full --minerals --shared | Out-Host
         if ($LASTEXITCODE) {throw 'Could not seed the live update fixture'}
         $retainedPack=Join-Path $retainedPackDir 'Faithful 32x - 26.3.zip'
@@ -1688,7 +1709,7 @@ try {
         }
     }
     $starter = Start-Process $starterPath -WorkingDirectory $root -PassThru -RedirectStandardError "$root/start.log"
-    $launcher = Wait-AtomicWindow 'Atomic 0.8.21 #821'
+    $launcher = Wait-AtomicWindow $launcherTitle
     if ((Get-FileHash $active).Hash -ne $env:EXPECTED_HASH) { throw 'Running EXE differs' }
     if ($VerifyUpdate -and (Get-Content -Raw (Join-Path $store selection.json) | ConvertFrom-Json).active.build -ne 821) {
         throw 'Running update was not selected'
@@ -1703,7 +1724,7 @@ try {
         # Fail fast on the new native feature and still run every old check on this EXE.
         Close-Game $game.MainWindowHandle $game
         $candidateMine=Join-Path (Split-Path $world) 'mine-practice.json'
-        $creativePackDir=Join-Path $env:LOCALAPPDATA 'Atomic/standalone/resourcepacks'
+        $creativePackDir=Join-Path $env:LOCALAPPDATA "$profileDir/standalone/resourcepacks"
         New-Item -ItemType Directory -Force $creativePackDir | Out-Null
         if (@(Get-ChildItem -LiteralPath $creativePackDir -Filter '*.zip').Count) {throw 'Expected empty isolated pack directory before Creative test'}
         python tools/synthetic_pack_810.py $creativePackDir full --shared | Out-Host
@@ -2197,7 +2218,7 @@ try {
         # Nothing changes on the runner or in the real updater configuration.
         $offlineDir = Join-Path $root offline
         New-Item -ItemType Directory $offlineDir | Out-Null
-        $active = Join-Path $offlineDir Atomic.exe
+        $active = Join-Path $offlineDir $exeName
         Copy-Item $starterPath $active
         Copy-Item "$root/*.dll" $offlineDir
         $proxy = $env:HTTPS_PROXY
@@ -2210,7 +2231,7 @@ try {
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = $noproxy
         }
-        $offline = Wait-AtomicWindow 'Atomic 0.8.21 #821'
+        $offline = Wait-AtomicWindow $launcherTitle
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable'
         # The window title can exist before the first rendered frame.
         Start-Sleep -Seconds 3
@@ -2220,7 +2241,12 @@ try {
         if ($offline.HasExited) { throw 'Offline update check closed launcher' }
         Write-Host 'The Home update button completed a real repeat check when current and a real retry when offline.'
     }
+    if ($integration) {
+        foreach ($p in $guardFiles.Keys) {if ((Get-FileHash -LiteralPath $p).Hash -ne $guardFiles[$p]) {throw "Stable profile modified: $p"}}
+        if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Atomic/standalone/worlds/survival.pre-registry-v8.json')) {throw 'Preview migrated a stable world'}
+        Write-Host "Preview real GUI kept $($guardFiles.Count) stable/Minecraft canaries byte-identical; separate play, save, update button and restart all tested."
+    }
 } finally {
-    Get-Process Atomic -ErrorAction SilentlyContinue |
+    Get-Process -Name $script:AtomicProcessName -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith("$root\") } | Stop-Process -Force
 }

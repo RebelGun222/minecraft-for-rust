@@ -7,15 +7,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const TAG: &str = "atomic-standalone-win-";
-const ASSET: &str = "Atomic.exe";
+const TAG: &str = rebel_launcher::distribution::TAG;
+const ASSET: &str = rebel_launcher::distribution::EXE;
 #[cfg(windows)]
 const FEED: &str =
     "https://api.github.com/repos/RebelGun222/minecraft-for-rust/releases?per_page=30";
 const REPOSITORY: &str = "https://github.com/RebelGun222/minecraft-for-rust";
 #[cfg(windows)]
-const STORE: &str = ".atomic-standalone-updates";
-const GAME: &str = "Atomic.exe";
+const STORE: &str = rebel_launcher::distribution::UPDATE_STORE;
+const GAME: &str = ASSET;
 const MAX_BINARY: u64 = 32 * 1024 * 1024;
 #[cfg(windows)]
 const MAX_JSON: u64 = 512 * 1024;
@@ -78,7 +78,7 @@ fn offer(data: &[u8], current: u64) -> Result<Option<Build>> {
     let mut best = None::<Build>;
     let mut seen = std::collections::BTreeSet::new();
     for item in rows {
-        if item["draft"].as_bool() != Some(false) || item["prerelease"].as_bool() != Some(false) {
+        if item["draft"].as_bool() != Some(false) || item["prerelease"].as_bool() != Some(rebel_launcher::distribution::PREVIEW) {
             continue;
         }
         let Some(n) = item["tag_name"]
@@ -384,7 +384,7 @@ mod tests {
         exe
     }
     fn r(number: u64, draft: bool, url: &str, hash: &str) -> Value {
-        json!({"tag_name":format!("{TAG}{number}"),"draft":draft,"prerelease":false,"assets":[
+        json!({"tag_name":format!("{TAG}{number}"),"draft":draft,"prerelease":rebel_launcher::distribution::PREVIEW,"assets":[
             {"name":ASSET,"digest":format!("sha256:{hash}"),"size":512,"state":"uploaded","browser_download_url":url}
         ]})
     }
@@ -413,8 +413,8 @@ mod tests {
         );
         rows.push(r(5, false, &allowed(5), &hash));
         assert!(offer(&serde_json::to_vec(&rows).unwrap(), 4).is_err());
-        assert_eq!(build_number("atomic-standalone-win-001"), None);
-        assert_eq!(build_number("atomic-standalone-win-../1"), None);
+        assert_eq!(build_number(&format!("{TAG}001")), None);
+        assert_eq!(build_number(&format!("{TAG}../1")), None);
     }
 
     #[test]
@@ -424,7 +424,7 @@ mod tests {
         let mut game = r(11, false, &allowed(11), &hash);
         game["tag_name"] = json!("horizon-26.3-win-11");
         let mut preview = r(12, false, &allowed(12), &hash);
-        preview["prerelease"] = json!(true);
+        preview["prerelease"] = json!(!rebel_launcher::distribution::PREVIEW);
         assert!(
             offer(&serde_json::to_vec(&vec![game, preview]).unwrap(), 9)
                 .unwrap()
@@ -435,6 +435,19 @@ mod tests {
         assert!(offer(&serde_json::to_vec(&vec![lo.clone(), hi, lo]).unwrap(), 9).is_err());
     }
 
+    #[test]
+    fn stable_and_preview_cannot_install_each_others_releases_even_with_larger_number() {
+        let other = if rebel_launcher::distribution::PREVIEW {"atomic-standalone-win-"} else {"atomic-integration-26.4-win-"};
+        let hash = "b".repeat(64);
+        let mut wrong = r(999999,false,&format!("{REPOSITORY}/releases/download/{other}999999/{ASSET}"),&hash);
+        wrong["tag_name"] = json!(format!("{other}999999"));
+        assert!(offer(&serde_json::to_vec(&[&wrong]).unwrap(),1).unwrap().is_none());
+        wrong["prerelease"] = json!(!rebel_launcher::distribution::PREVIEW);
+        assert!(offer(&serde_json::to_vec(&[&wrong]).unwrap(),1).unwrap().is_none());
+        assert_ne!(other,TAG);
+        let other_asset = if rebel_launcher::distribution::PREVIEW {"Atomic.exe"} else {"Atomic-26.4-Preview.exe"};
+        assert_ne!(ASSET,other_asset);
+    }
     #[test]
     fn damaged_or_wrong_binary_never_changes_selection_and_rollback_preserves_previous() {
         let root = std::env::temp_dir().join(format!("mc-update-test-{}", token().unwrap()));
@@ -495,7 +508,7 @@ mod tests {
     #[test]
     fn download_stage_reopen_play_and_rollback() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = tmp.path().join(".atomic-standalone-updates");
+        let store = tmp.path().join(rebel_launcher::distribution::UPDATE_STORE);
         make_folder(&store).unwrap();
         let files = [
             "Atomic/standalone/worlds/default.json",
@@ -623,7 +636,7 @@ mod windows {
                     .file_name()
                     .and_then(|v| v.to_str())
                     .is_some_and(|s| s.eq_ignore_ascii_case(GAME)),
-                "Use the original Atomic.exe filename"
+                "Use the original launcher filename: {GAME}"
             );
             let parent = current.parent().context("Missing executable directory")?;
             let root = if let Some(store) = parent

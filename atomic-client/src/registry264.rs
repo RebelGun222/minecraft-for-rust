@@ -195,6 +195,7 @@ impl Registry {
                 .is_ok(),
         )
     }
+    pub fn block_id(&self,key:&str)->Option<u16>{self.blocks.get(key).copied()}
     pub fn default_state(&self, key: &str) -> Option<u16> {
         Some(self.rows.blocks.get(usize::from(*self.blocks.get(key)?))?.2)
     }

@@ -33,7 +33,7 @@ fn initializes_separate_world_and_resource_paths_without_resetting_a_save() {
     std::fs::write(old.join("marker"), b"keep").unwrap();
     let paths = GamePaths::from_data_dir(&data).unwrap();
     paths.prepare().unwrap();
-    assert!(paths.root.ends_with("Atomic/standalone"));
+    assert!(paths.root.ends_with(Path::new(rebel_launcher::distribution::PROFILE).join("standalone")));
     assert!(paths.world.ends_with("worlds/default.json"));
     assert!(paths.resources.ends_with("resources"));
     assert!(paths.texture().unwrap().is_none());

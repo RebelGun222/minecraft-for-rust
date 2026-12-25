@@ -102,17 +102,45 @@
       "executable_count": 1,
       "java_equal_count": 0,
       "scope": "Ordinary crafting now supports registry-key stacks: obtained timber -> eight planks -> one oak button + seven planks, save v8, reopen twice, byte-exact previous world. Windows click is separately gated in CI. The button item is not yet a functional redstone object."
+    },
+    {
+      "feature": "two_source_hardness_tool",
+      "unit": "26.4 block keys",
+      "available_count": 1311,
+      "admitted_count": 1311,
+      "executable_count": null,
+      "java_equal_count": 0,
+      "scope": "Hardness and correct-tool flag agree in two pinned data sources. Friction, resistance and block-to-item are one-source facts, not 1311 mining actions."
+    },
+    {
+      "feature": "static_collision_shapes",
+      "unit": "26.4 state IDs",
+      "available_count": 37840,
+      "admitted_count": 37840,
+      "executable_count": null,
+      "java_equal_count": 0,
+      "scope": "All sampled static collision AABBs agree. 52 position-dependent states remain NeedsWorldContext. Only Creative shared cubes and three concrete slab forms use the new shape source during play."
+    },
+    {
+      "feature": "static_outline_shapes",
+      "unit": "26.4 state IDs",
+      "available_count": 37840,
+      "admitted_count": 37730,
+      "executable_count": null,
+      "java_equal_count": 0,
+      "scope": "110 outline differences flagged, first state 46 mangrove_propagule. No position-sensitive fallback is treated as exact. Interaction/occlusion/camera boxes are one-source, not rendered visuals or paired vanilla acceptance."
     }
   ],
   "verification": {
     "linux": {
-      "client": 234,
-      "launcher": 30,
-      "python": 113,
+      "client": 237,
+      "launcher": 31,
+      "python": 115,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
-      "launcher_cli": "passed"
+      "launcher_cli": "passed",
+      "launcher_preview": 31
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",
@@ -120,7 +148,10 @@
       "native_cli": "passed (baseline)",
       "native_gui": "passed (baseline)",
       "downloadable_artifact": "none in baseline run",
-      "hardware_gpu": "not_run"
+      "hardware_gpu": "not_run",
+      "previous_registry_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51810208560",
+      "previous_registry_result": "passed native UI and packaged CLI; do not use first artifact with a personal profile",
+      "preview_result": "see exact-SHA branch run; no published prerelease claimed"
     },
     "java": "not_run"
   }

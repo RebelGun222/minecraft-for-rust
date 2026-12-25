@@ -17,9 +17,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      # Preserve the title used by the existing 821 compatibility suite.
+      # Separate preview distribution. Numeric ID is monotonic for future preview prereleases.
       # This job has no publish step or release credentials.
-      ATOMIC_RELEASE_BUILD: '821'
+      ATOMIC_RELEASE_BUILD: ${{ github.run_number }}
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v6
@@ -34,7 +34,8 @@ jobs:
       - run: cargo test --locked --manifest-path third_party/rc-world/Cargo.toml
       - run: cargo test --locked --manifest-path atomic-client/Cargo.toml
       - run: cargo test --locked --manifest-path rebel-launcher/Cargo.toml
-      - run: cargo build --locked --release --manifest-path rebel-launcher/Cargo.toml
+      - run: cargo test --features integration-preview --locked --manifest-path rebel-launcher/Cargo.toml
+      - run: cargo build --features integration-preview --locked --release --manifest-path rebel-launcher/Cargo.toml
       - name: Headless release gameplay via the packaged launcher
         shell: pwsh
         run: |
@@ -56,24 +57,28 @@ jobs:
               $record.new_craft.remaining_planks -ne 7 -or !$record.new_craft.rollback) {
             throw 'The packaged 26.4 crafting path or protected save upgrade did not survive replay'
           }
+          if (($record.physical_shapes_26_4 -join ',') -ne '1311,37840,936,956' -or $record.bottom_slab_ray_distance -ne 2.5) {throw 'Unexpected physical geometry in the packaged launcher'}
           Get-Content $out -Raw
       - name: Native Windows launcher, menus, gameplay and persistence
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $env:ATOMIC_PREVIEW_TEST = '1'
           $env:ATOMIC_VERIFY_REGISTRY264 = '1'
-          $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic.exe).Path
+          Copy-Item rebel-launcher/target/release/Atomic.exe rebel-launcher/target/release/Atomic-26.4-Preview.exe
+          $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic-26.4-Preview.exe).Path
           $env:EXPECTED_HASH = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
           ./.github/live.ps1
           if ((Get-FileHash $env:ATOMIC_TEST_EXE).Hash -ne $env:EXPECTED_HASH) {
             throw 'Tested binary was changed'
           }
+          Write-Host "Tested SHA-256 $env:EXPECTED_HASH; bytes $((Get-Item $env:ATOMIC_TEST_EXE).Length)"
           "Tested SHA-256 $env:EXPECTED_HASH" >> $env:GITHUB_STEP_SUMMARY
       - name: Save tested Windows EXE as a branch-only artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: Atomic-integration-${{ github.sha }}-windows-x64
-          path: rebel-launcher/target/release/Atomic.exe
+          path: rebel-launcher/target/release/Atomic-26.4-Preview.exe
           if-no-files-found: error
           retention-days: 14

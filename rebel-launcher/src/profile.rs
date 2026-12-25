@@ -29,7 +29,7 @@ impl Profile{
         let p=std::env::var_os("APPDATA").map(PathBuf::from);
         #[cfg(not(windows))]
         let p=std::env::var_os("HOME").map(|p|PathBuf::from(p).join(".config"));
-        p.filter(|p|p.is_absolute()).map(|p|p.join("Atomic"))
+        p.filter(|p|p.is_absolute()).map(|p|p.join(rebel_launcher::distribution::PROFILE))
     }
     pub fn load()->Self{
         let root=Self::storage();

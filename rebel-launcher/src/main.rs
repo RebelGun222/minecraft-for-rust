@@ -4,6 +4,7 @@
 mod self_update;
 mod profile;
 use macroquad::prelude::*;
+use rebel_launcher::distribution as channel;
 use rebel_launcher::standalone::{game_command, game_mode, GamePaths, Mode};
 use std::{ffi::OsStr, process::Child};
 
@@ -101,7 +102,7 @@ fn icon_pixels<const N: usize>(size:usize)->[u8;N] {
 }
 fn config() -> Conf {
     Conf {
-        window_title: concat!("Atomic ",env!("CARGO_PKG_VERSION")," #",env!("ATOMIC_RELEASE_BUILD")).into(),
+        window_title: channel::TITLE.into(),
         window_width: WIDTH as i32,
         window_height: HEIGHT as i32,
         window_resizable: false,
@@ -233,7 +234,7 @@ async fn run() {
     let mut focused=false;
     let mut skin=profile.preview().as_ref().map(tex);
     let mut profile_status=String::from("Настройки локального профиля");
-    let mut status=String::from("Можно играть без скачивания");
+    let mut status=String::from(if channel::PREVIEW {"Тестовый профиль: основные миры не открываются и не перезаписываются."} else {"Можно играть без скачивания"});
     let mut game: Option<Child> = None;
     #[cfg(windows)]
     let mut updater=self_update::Menu::new();
@@ -270,7 +271,7 @@ async fn run() {
         core_mark(12.,7.,0.27,0.);
         tracked(&f.title,"ATOMIC",58.,33.,17,FG,5.);
         text(&f.ui,"/  CORE",185.,32.,13,MUTED);
-        text(&f.mono,concat!("ATOMIC  /  v", env!("CARGO_PKG_VERSION"),"  #",env!("ATOMIC_RELEASE_BUILD")),14.,710.,12,MUTED);
+        text(&f.mono,channel::TITLE,14.,710.,12,MUTED);
         text(&f.mono,"WINDOWS  x64",939.,710.,12,MUTED);
         let available = game.is_none();
         let launch_label = if available { "Играть" } else { "Игра открыта" };
@@ -290,8 +291,8 @@ async fn run() {
                 }
                 text(&f.ui,"Одиночная игра",X+178.,342.,14,MUTED);
                 let mid=X+W/2.;
-                for (i,(key,value)) in [("Профиль Atomic","Основной".to_owned()),("Вход","Главное меню игры".to_owned()),
-                    ("Миры и настройки","Внутри игры".into()),("Исполняемый файл","Встроен в Atomic.exe".into())].into_iter().enumerate() {
+                for (i,(key,value)) in [("Профиль Atomic",if channel::PREVIEW {"Тестовый 26.4"} else {"Основной"}.to_owned()),("Вход","Главное меню игры".to_owned()),
+                    ("Миры и настройки","Внутри игры".into()),("Исполняемый файл",channel::EXE.into())].into_iter().enumerate() {
                     let x=if i%2==0{X}else{mid+6.};let y=388.+(i/2)as f32*72.;
                     area(Rect::new(x,y,W/2.-6.,60.),PANEL);draw_line(x,y,x+W/2.-6.,y,1.,LINE);
                     text(&f.ui,key,x+12.,y+20.,13,MUTED);text(&f.ui,&value,x+12.,y+45.,17,FG);
@@ -307,14 +308,14 @@ async fn run() {
                     let message=if !available && m.ready() {"Обновление готово. Закрой игру для перезапуска."}else{&m.status};
                     text(&f.ui,message,X+204.,628.,15,MUTED);
                 } else {
-                    text(&f.ui,"Для обновлений сохрани файл под именем Atomic.exe.",X+204.,628.,15,MUTED);
+                    text(&f.ui,&format!("Для обновлений сохрани имя {}.",channel::EXE),X+204.,628.,15,MUTED);
                 }
             }
             Page::Builds=>{
                 section_title(&f,"Мои сборки");
                 area(Rect::new(X,175.,W,115.),PANEL);
                 core_mark(X+12.,185.,85./140.,0.);
-                text(&f.ui,"Основной профиль",X+110.,218.,18,FG);
+                text(&f.ui,if channel::PREVIEW {"Тестовый профиль 26.4"} else {"Основной профиль"},X+110.,218.,18,FG);
                 text(&f.ui,&status,X+110.,250.,15,MUTED);
                 if cmd(&f,launch_label,Rect::new(X,310.,200.,42.),true,available){start_game(&mut game,&mut status);}
             }
@@ -328,12 +329,12 @@ async fn run() {
                 }
                 text(&f.ui,&status,X+225.,294.,14,MUTED);
                 area(Rect::new(X,356.,W,140.),PANEL);
-                text(&f.title,"Обновления Atomic",X+16.,392.,19,FG);
+                text(&f.title,if channel::PREVIEW {"Обновления Atomic Preview"} else {"Обновления Atomic"},X+16.,392.,19,FG);
                 #[cfg(windows)]
                 if let Some(m)=&mut updater{
                     text(&f.ui,if !available && m.ready() {"Обновление готово. Закройте игру для перезапуска."}else{&m.status},X+16.,425.,15,MUTED);
                     text(&f.ui,"Ручная проверка находится на главной.",X+16.,459.,15,MUTED);
-                } else {text(&f.ui,"Для обновлений сохраните файл как Atomic.exe и запустите снова.",X+16.,425.,15,MUTED);}
+                } else {text(&f.ui,&format!("Для обновлений сохрани имя {}.",channel::EXE),X+16.,425.,15,MUTED);}
                 #[cfg(not(windows))]
                 text(&f.ui,"Самообновление доступно в Windows-версии.",X+16.,425.,15,MUTED);
             }

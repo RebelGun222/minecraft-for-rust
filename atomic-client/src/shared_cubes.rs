@@ -74,6 +74,8 @@ pub enum MinimumTool {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CubeEntry {
+    #[serde(skip)]
+    state264: OnceLock<u16>,
     block_key: String,
     java_key: String,
     item_key: String,
@@ -137,10 +139,14 @@ impl CubeEntry {
     }
     pub fn bounds(&self, channel: Channel) -> Option<Aabb> {
         match channel {
-            Channel::Visual | Channel::Collision | Channel::Selection | Channel::Occlusion => {
-                Some(Aabb::FULL)
+            Channel::Visual => Some(Aabb::FULL), // our render mesh, not a camera/visibility box
+            _ => {
+                let physical=match channel {Channel::Collision=>crate::shapes264::Channel::Collision,
+                    Channel::Selection=>crate::shapes264::Channel::Outline,Channel::Occlusion=>crate::shapes264::Channel::Occlusion,
+                    Channel::Interaction=>crate::shapes264::Channel::Interaction,_=>unreachable!()};
+                let id=*self.state264.get_or_init(||crate::registry264::registry().default_state(&self.java_key).expect("reviewed shared cube"));
+                crate::shapes264::shapes().single(id,physical)
             }
-            Channel::Interaction => None,
         }
     }
     pub fn stack_capacity(&self) -> u16 {

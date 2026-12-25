@@ -162,9 +162,15 @@ pub fn verify() -> Result<Value, Failure> {
     }
     let backup=std::fs::read(sandbox.path().join("survival.pre-registry-v8.json"))?;
     require(backup==before,"registry save rollback mismatch")?;
+    let physical = crate::shapes264::shapes();
+    let bottom=crate::shapes264::cobble_slab(crate::geometry::SlabKind::Bottom,crate::shapes264::Channel::Collision);
+    let half_hit=bottom.at([-16,3,16]).clip([-15.5,6.,16.5],[0.,-1.,0.],5.).ok_or("26.4 slab ray")?;
+    require(half_hit.distance==2.5,"26.4 slab contact height")?;
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
+        "physical_shapes_26_4":physical.counts(),
+        "bottom_slab_ray_distance":half_hit.distance,
         "recipes_26_4": crate::recipe_index264::index().counts(),
         "new_craft": {"key":"minecraft:oak_button","remaining_planks":7,"reopens":button_reloads,"rollback":backup==before},
         "registry_26_4": crate::registry264::registry().counts(),

@@ -61,6 +61,7 @@ pub mod crate_practice;
 mod creative_palette;
 pub mod diagnostics;
 pub mod registry264;
+pub mod shapes264;
 pub mod recipe_index264;
 mod furnace;
 mod gate;
@@ -464,7 +465,7 @@ impl World {
         }
         self.solid(cell).then(|| {
             self.slab(cell)
-                .map(SlabKind::shape)
+                .map(|s|shapes264::cobble_slab(s,shapes264::Channel::Outline))
                 .unwrap_or(Aabb::FULL)
                 .at(cell)
         })
@@ -535,6 +536,8 @@ impl World {
             for (dest, shape) in a.iter_mut().zip(s.pieces()) {
                 *dest = Some(shape.at(cell));
             }
+        } else if let Some(s)=self.slab(cell) {
+            a[0]=Some(shapes264::cobble_slab(s,shapes264::Channel::Collision).at(cell));
         } else {
             a[0] = self.shape(cell);
         }

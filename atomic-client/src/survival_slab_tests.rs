@@ -495,3 +495,28 @@ fn v8_accepts_registry_items_only_in_ordinary_survival_and_keeps_old_bytes_on_ea
         assert!(s.save(&w,&path).is_err());assert_eq!(std::fs::read(&path).unwrap(),invalid);assert_eq!(std::fs::read(&old).unwrap(),v1);
     }
 }
+
+#[test]
+fn explicit_copy_upgrade_and_restore_never_write_back_to_the_source_world() {
+    // All files here are synthetic; never locate or copy a real player's data.
+    let tmp=tempfile::tempdir().unwrap();
+    let stable=tmp.path().join("stable"); let preview=tmp.path().join("preview");
+    std::fs::create_dir(&stable).unwrap(); std::fs::create_dir(&preview).unwrap();
+    let src=stable.join("survival.json"); let dst=preview.join("survival.json");
+    let (w,mut s)=Survival::open(&src).unwrap(); s.add(Item::Stick,2); s.save(&w,&src).unwrap();
+    let pristine=std::fs::read(&src).unwrap();
+    std::fs::copy(&src,&dst).unwrap();
+    let (w,mut copy)=Survival::open(&dst).unwrap();
+    let extra=catalog().item_from_java("minecraft:oak_button").unwrap();
+    assert_eq!(copy.add(extra,1),0); copy.save(&w,&dst).unwrap();
+    let archive=preview.join("survival.pre-registry-v8.json");
+    assert_eq!(std::fs::read(&archive).unwrap(),pristine);
+    assert_eq!(Survival::open(&dst).unwrap().1.count(extra),1);
+    // Rehearse restore on a distinct third file, not even overwriting the migrated copy.
+    let restored=preview.join("restore-test.json"); std::fs::copy(&archive,&restored).unwrap();
+    let restored_state=Survival::open(&restored).unwrap().1;
+    assert_eq!(restored_state.count(Item::Stick),2);assert_eq!(restored_state.count(extra),0);
+    assert_eq!(std::fs::read(&src).unwrap(),pristine);
+    assert_eq!(std::fs::read(&restored).unwrap(),pristine);
+    assert_eq!(std::fs::read_dir(stable).unwrap().count(),1);
+}

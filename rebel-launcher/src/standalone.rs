@@ -76,7 +76,7 @@ impl GamePaths {
                 "Путь к папке данных должен быть абсолютным",
             ));
         }
-        let root = dir.join("Atomic").join("standalone");
+        let root = dir.join(crate::distribution::PROFILE).join("standalone");
         Ok(Self {
             resources: root.join("resources"),
             world: root.join("worlds").join("default.json"),

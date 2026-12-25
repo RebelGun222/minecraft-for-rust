@@ -8,6 +8,10 @@ publish = false
 
 [workspace]
 
+[features]
+default = []
+integration-preview = []
+
 [dependencies]
 atomic-client = { path = "../atomic-client" }
 serde_json = "=1.0.157"
