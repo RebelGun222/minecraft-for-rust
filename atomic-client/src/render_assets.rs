@@ -206,12 +206,13 @@ fn item_visual(java_key:&str)->Option<ItemVisual> {
 }
 fn mineral_backdrop(key:Key,source:Source)->Option<[u8;3]> {
     if source!=Source::LicensedDonor {return None;}
-    // Measured against the selected inventory cell #53576b. Preserve the
-    // exact cutout and separate its darkest/brightest opaque texels from UI.
+    // The hotbar selected recess is brighter than the inventory; use a
+    // measured neutral backing in both. Preserve exact donor cutout RGBA.
     match key {
         Key::Coal|Key::Charcoal=>Some([157,165,179]),
         Key::LapisLazuli=>Some([220,224,230]),
-        Key::CopperIngot|Key::Emerald|Key::AmethystShard|Key::Redstone|
+        Key::IronIngot|Key::GoldIngot|Key::CopperIngot|Key::Diamond|
+        Key::Emerald|Key::AmethystShard|Key::Redstone|
         Key::RawIron|Key::RawGold|Key::RawCopper=>Some([6,8,12]),
         _=>None,
     }
@@ -613,16 +614,16 @@ mod shared_tests {
         }
         for key in [Key::Coal,Key::RawIron].into_iter().chain(Key::ADDITIONAL_ITEM_FROM_PACK) {
             for source in [Source::Own,Source::LocalPack,Source::Placeholder] {assert!(mineral_backdrop(key,source).is_none());}
-            let background=lum(mineral_backdrop(key,Source::LicensedDonor).unwrap_or([83,87,107]));
+            let background=lum(mineral_backdrop(key,Source::LicensedDonor).expect("all donor mineral icons have stable backing"));
             let rgba=crate::mineral_icon264::texture_pixels(key.relative_path()).unwrap();
             let min=rgba.pixels().filter(|p|p[3]==255).map(|p|{
                 let fg=lum([p[0],p[1],p[2]]);
                 (fg.max(background)+0.05)/(fg.min(background)+0.05)
             }).fold(f32::INFINITY,f32::min);
-            eprintln!("Original mineral icon {} minimum foreground contrast on rendered backing/selected slot: {min:.2}:1",key.relative_path());
+            eprintln!("Original mineral icon {} minimum foreground contrast on stable inventory/hotbar backing: {min:.2}:1",key.relative_path());
             assert!(min>3.,"donor mineral icon contrast");
         }
-        for key in [Key::Diamond,Key::IronIngot,Key::GoldIngot] {assert!(mineral_backdrop(key,Source::LicensedDonor).is_none());}
+        assert!(mineral_backdrop(Key::Stick,Source::LicensedDonor).is_none());
     }
 
     #[test]

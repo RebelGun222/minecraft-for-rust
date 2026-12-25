@@ -95,6 +95,8 @@ struct Save {
     experience_total: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     slabs: Vec<(Cell, SlabKind)>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    stochastic_ore_rng:Option<crate::ore_rng264::OreRng>,
 }
 
 pub(crate) struct Survival {
@@ -111,6 +113,7 @@ pub(crate) struct Survival {
     stations_format: bool,
     shared_format: bool,
     shared_extended_format: bool,
+    stochastic_ore_rng: Option<crate::ore_rng264::OreRng>,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -136,6 +139,7 @@ impl Survival {
             stations_format: false,
             shared_format: false,
             shared_extended_format: false,
+            stochastic_ore_rng: None,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -204,9 +208,18 @@ impl Survival {
         Ok((world,state))
     }
 
-    pub(crate) fn new_ordinary()->Result<(World,Self),Failure>{
+    pub(crate) fn new_ordinary_v15()->Result<(World,Self),Failure>{
         let (mut world,state)=Self::new_ordinary_v14()?;
         crate::ore_geology264::populate(&mut world)?;
+        Ok((world,state))
+    }
+    // The following branch is activated only after the parent release gate
+    // switches the new profile's default and verifies its native entry path.
+    pub(crate) fn new_ordinary()->Result<(World,Self),Failure>{Self::new_ordinary_v16()}
+    pub(crate) fn new_ordinary_v16()->Result<(World,Self),Failure>{
+        let (mut world,mut state)=Self::new_ordinary_v14()?;
+        crate::ore_geology264::populate_stochastic(&mut world)?;
+        state.stochastic_ore_rng=Some(crate::ore_rng264::OreRng::fresh(crate::ordinary_geology264::SEED));
         Ok((world,state))
     }
     fn terrain_base() -> World {
@@ -670,7 +683,7 @@ impl Survival {
             return true;
         }
         if let Some(cube) = crate::ordinary_shared264::cube(key).or_else(|| {
-            world.ore_geology.then(||crate::ordinary_ores264::cube(key)).flatten()
+            world.ore_geology.then(||crate::ordinary_ores264::cube(key)).flatten().or_else(||world.stochastic_ore_geology.then(||crate::ordinary_stochastic_ore264::cube(key)).flatten())
         }) {
             if self.practice || s.count == 0 || s.count > catalog().item(s.item).stack_limit || s.wear != 0
                 || !world.place_shared_against(cell, against, cube)
@@ -792,13 +805,18 @@ impl Survival {
             .state(block.catalog_id(), world.state_id(cell))
             .expect("registered world material");
         let stack = self.slots.get(slot).copied().flatten();
-        let surface = crate::ordinary_surface264::enabled(world, block, self.practice);
-        let verified = if surface {
+        let ordinary_plain = !ordinary_iron264::ore(block)
+            && crate::ordinary_loot264::admitted(world, cell, self.practice);
+        let verified = if ordinary_plain {
             if !grounded || slot >= SLOT_COUNT {
                 self.progress = None;
-                return Mining::Failed("Unsupported dry surface harvest context".into());
+                return Mining::Failed("Unsupported dry ordinary harvest context".into());
             }
-            match crate::ordinary_surface264::plan(block, stack) {
+            // Same admitted route and canonical ID as the loot resolver.
+            // Legacy ordinary blocks, dry slabs, and v15 surface share the
+            // exact 26.4 tool/hardness/speed/wear plan; no catalog fallback.
+            let key = if work.slab.is_some() { SLAB_JAVA } else { def.java_key.as_str() };
+            match crate::ordinary_loot264::plain_harvest_plan(key, stack) {
                 Ok(plan) => Some(plan),
                 Err(message) => {
                     self.progress = None;
@@ -1053,6 +1071,14 @@ impl Survival {
                     self.slots[slot] = None;
                 }
             }
+            // Report the authoritative committed plan only in the existing
+            // native debug probe. Wall-clock frame scheduling is not a
+            // mining timing oracle, especially on software-rendered CI.
+            if ordinary_plain && std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1") {
+                let key = if work.slab.is_some() { SLAB_JAVA } else { def.java_key.as_str() };
+                let tool = stack.map_or("bare", |s| catalog().item(s.item).java_key.as_str());
+                eprintln!("Atomic GUI ordinary harvest: {key} ticks={required} wear={} tool={tool}", plan.wear);
+            }
             if ordinary_iron264::ore(block)
                 || block.fast_station()
                 || ordinary_iron264::named_pick(item)
@@ -1096,11 +1122,16 @@ impl Survival {
         }
         let key = stack.map(|x| catalog().item(x.item).java_key.as_str());
         let ore=crate::ordinary_ores264::cube(cube.java_key()).is_some();
+        let stochastic=crate::ordinary_stochastic_ore264::admitted(cube.java_key());
+        if stochastic && (!world.stochastic_ore_geology||!self.stochastic_ore_rng.is_some_and(|rng|rng.valid())){
+            self.progress=None;
+            return Mining::Failed("Stochastic ore requires valid ordinary v16 world/RNG".into());
+        }
         if ore && !world.ore_geology {
             self.progress=None;
             return Mining::Failed("Ordinary ore requires v15 world".into());
         }
-        let verified_plan=if ore {crate::ordinary_ores264::plan(cube.java_key(),stack)} else {ordinary_shared264::plan(cube,key,stack.map_or(0,|x|x.wear))};
+        let verified_plan=if stochastic {crate::ordinary_stochastic_ore264::plan(cube.java_key(),stack)} else if ore {crate::ordinary_ores264::plan(cube.java_key(),stack)} else {ordinary_shared264::plan(cube,key,stack.map_or(0,|x|x.wear))};
         let plan = match verified_plan {
             Ok(p) => p,
             Err(e) => {
@@ -1131,7 +1162,18 @@ impl Survival {
             return Mining::Progress(now, required);
         }
         let mut loot_receipt = None;
-        let resolved=if ore {crate::ordinary_ores264::drop(cube.java_key(),&plan,stack,&mut loot_receipt)}else{ordinary_shared264::drop(cube,&plan,stack,&mut loot_receipt)};
+        // A full drop queue must not advance a random draw or wear the
+        // tool. Work can resume when space is available. Every stochastic
+        // result remains staged until the exact block edit succeeds.
+        if stochastic && plan.can_harvest && self.drops.len()>=MAX_DROPS {
+            return Mining::Progress(now,required);
+        }
+        let mut next_rng=self.stochastic_ore_rng;
+        let resolved=if stochastic {
+            crate::ordinary_stochastic_ore264::staged_drop(cube.java_key(),&plan,stack,
+                self.stochastic_ore_rng.expect("validated stream"),&mut loot_receipt)
+                .map(|(drop,rng)|{next_rng=Some(rng);drop})
+        }else if ore {crate::ordinary_ores264::drop(cube.java_key(),&plan,stack,&mut loot_receipt)}else{ordinary_shared264::drop(cube,&plan,stack,&mut loot_receipt)};
         let drop = match resolved {
             Ok(x) => x,
             Err(e) => { self.progress=prior_progress; return Mining::Failed(e); }
@@ -1153,6 +1195,7 @@ impl Survival {
                 age: 0,
             });
         }
+        self.stochastic_ore_rng=next_rng;
         if plan.wear != 0 {
             let tool = self.slots[slot].as_mut().expect("verified held tool");
             tool.wear += plan.wear;
@@ -1246,7 +1289,7 @@ impl Survival {
                     .any(|s| s.item == Item::Furnace)
                 || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if world.ore_geology&&!self.practice{15}else if world.deep_geology && !self.practice {
+            version: if world.stochastic_ore_geology&&!self.practice{16}else if world.ore_geology&&!self.practice{15}else if world.deep_geology && !self.practice {
                 14
             } else if self.shared_extended_format && !self.practice {
                 13
@@ -1283,6 +1326,7 @@ impl Survival {
             slots: self.slots,
             storage: self.storage,
             drops: self.drops.clone(),
+            stochastic_ore_rng:self.stochastic_ore_rng,
             slabs: world
                 .slabs
                 .iter()
@@ -1313,7 +1357,7 @@ impl Survival {
             if (previous_format>=14||next.version>=14)&&previous_format!=next.version {
                 return Err("Geology worlds cannot replace or upgrade another world".into());
             }
-            if matches!(previous_format,14|15) {
+            if matches!(previous_format,14|15|16) {
                 next.version=previous_format;
                 next.world=world.document_shared_survival(true);
             } else if previous_format == 13 {
@@ -1375,7 +1419,7 @@ impl Survival {
                 // Keep the older exact inner-format rollback contract too;
                 // the outer pre-iron copy is only for a real outer upgrade.
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
-            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15)
+            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16)
                 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
@@ -1393,7 +1437,7 @@ impl Survival {
         if (next.version, next.world.version) != checked_version {
             Self::decode(next.clone(), self.practice, None)?;
         }
-        if next.version==15 {
+        if matches!(next.version,15|16) {
             let bytes=serde_json::to_vec(&next)?;
             if bytes.len() as u64>SAVE_LIMIT{return Err("Ordinary ore world exceeds save byte limit".into());}
             return crate::write_save_bytes(path,&bytes);
@@ -1432,22 +1476,25 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15)
+            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15) && !practice;
-        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15) && !practice;
-        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12 | 13 | 14 | 15) && !practice;
-        let iron_format = matches!(d.version, 10 | 11 | 12 | 13 | 14 | 15) && !practice;
-        let stations_format = matches!(d.version, 11 | 12 | 13 | 14 | 15) && !practice;
-        let shared_format = matches!(d.version,12|13|14|15) && !practice;
-        let shared_extended_format=matches!(d.version,13|14|15)&&!practice;
-        let ore_geology=d.version==15&&!practice;
-        let geology=matches!(d.version,14|15)&&!practice;
+        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
+        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
+        let iron_format = matches!(d.version, 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
+        let stations_format = matches!(d.version, 11 | 12 | 13 | 14 | 15 | 16) && !practice;
+        let shared_format = matches!(d.version,12|13|14|15|16) && !practice;
+        let shared_extended_format=matches!(d.version,13|14|15|16)&&!practice;
+        let stochastic_ore_geology=d.version==16&&!practice;
+        let ore_geology=matches!(d.version,15|16)&&!practice;
+        let geology=matches!(d.version,14|15|16)&&!practice;
         if !valid_version
+            || (stochastic_ore_geology!=d.stochastic_ore_rng.is_some())
+            || d.stochastic_ore_rng.is_some_and(|rng|!rng.valid())
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
             || (!gate_format && d.world.version == 4)
@@ -1480,7 +1527,7 @@ impl Survival {
                     || if d.item == Item::CobblestoneSlab {
                         !slab_format || d.count > 2
                     } else {
-                        d.count != 1
+                        d.count != 1 && !(stochastic_ore_geology&&crate::ordinary_stochastic_ore264::valid_count(d.item,d.count))
                     }
                     || !processing && !thermal_format && Self::processing_item(d.item)
                     || !gate_format && d.item == Item::OakFenceGate
@@ -1499,7 +1546,7 @@ impl Survival {
         let mut world = if practice {
             World::from_mine_document(d.world)?
         } else if shared_format {
-            World::from_shared_survival_document(d.world,shared_extended_format,geology,ore_geology)?
+            World::from_shared_survival_document(d.world,shared_extended_format,geology,ore_geology,stochastic_ore_geology)?
         } else if stations_format {
             World::from_station_document(d.world)?
         } else {
@@ -1565,6 +1612,7 @@ impl Survival {
                 stations_format,
                 shared_format,
                 shared_extended_format,
+                stochastic_ore_rng:d.stochastic_ore_rng,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,
@@ -1576,6 +1624,10 @@ impl Survival {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "stochastic_ore_host_tests.rs"]
+mod stochastic_ore_host_tests;
 
 #[cfg(test)]
 mod tests {

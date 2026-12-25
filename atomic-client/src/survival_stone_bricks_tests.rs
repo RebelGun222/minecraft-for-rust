@@ -180,7 +180,7 @@ fn fresh_smelting_stone_roundtrip_uses_existing_material_and_plain_loot() {
     assert_ne!(placed, before);
     let a: serde_json::Value = serde_json::from_slice(&before).unwrap();
     let b: serde_json::Value = serde_json::from_slice(&placed).unwrap();
-    assert_eq!(a["version"], 15);
+    assert_eq!(a["version"], 16);
     assert_eq!(b["version"], a["version"]);
     assert_eq!(b["world"]["version"], a["world"]["version"]);
     assert_eq!(b["world"]["shared_cubes"],a["world"]["shared_cubes"]);
@@ -289,8 +289,13 @@ fn fresh_smooth_stone_is_a_real_thermal_item_but_not_an_admitted_world_cube() {
     s.save(&w, &p).unwrap();
     let bytes = std::fs::read(&p).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 15);
-    assert_eq!(doc["world"]["shared_cubes"].as_array().unwrap().len(),3977);
+    assert_eq!(doc["version"], 16);
+    // v16 intentionally adds 71 natural copper cells to the exact v15 roster.
+    // The failed smooth-stone placement must not add ANY of its own keys.
+    let saved=doc["world"]["shared_cubes"].as_array().unwrap();
+    assert_eq!(saved.len(),3977+71);
+    assert_eq!(saved.iter().filter(|row|row[1]=="atomic:copper_ore").count(),71);
+    assert!(saved.iter().all(|row|row[1]!="atomic:smooth_stone"));
     assert!(!d.path().join("survival.pre-shared-v12.json").exists());
     for _ in 0..2 {
         let (w, s) = Survival::open(&p).unwrap();

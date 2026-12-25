@@ -2,7 +2,6 @@
 use crate::{
     Cell, Failure, Material, World,
     catalog::{Item, Station},
-    hit,
     movement::Player,
     normal_crafting::{Crafting, Mouse, Slot},
     survival::{Mining, Stack, Survival},
@@ -21,7 +20,7 @@ fn take_log(
     cell: Cell,
 ) -> Result<u16, Failure> {
     let dir = Vec3::from_array(cell.map(|v| v as f32 + 0.5)) - player.eye();
-    let target = hit(world, player.eye().to_array(), dir.to_array(), 5.).map(|t| t.0);
+    let target = crate::survival_app::ordinary_target(world, player.eye().to_array().map(f64::from), dir.to_array().map(f64::from)).map(|t| t.cell);
     require(target == Some(cell), "log occluded or out of reach")?;
     let before = state.count(Item::Log);
     let mut ticks = 0;
@@ -56,22 +55,28 @@ fn fresh_geology(root: &std::path::Path) -> Result<Value, Failure> {
     use sha2::{Digest, Sha256};
     let path = root.join("fresh-ordinary-geology.json");
     crate::survival_app::write_starter_world(&path)?;
+    let saved: Value=serde_json::from_slice(&std::fs::read(&path)?)?;
+    require(saved["version"]==16 && saved["world"]["version"]==13 &&
+        saved["world"]["survival_format"]=="atomic-survival-geology-v16-u5-u6-copper-lapis-seed42-ore-rng-v1" &&
+        saved["stochastic_ore_rng"]==json!({"lo":"5d9fa095462ac77a","hi":"23bd3d16f45d2f73"}),
+        "new game did not write the explicit versioned ordinary ore RNG/save format")?;
+
     let (mut w, mut s) = Survival::open(&path)?;
     require(w.deep_geology && s.slots.iter().chain(s.storage.iter()).all(Option::is_none)
             && s.drops.is_empty() && s.experience_total == 0,"fresh world must have no grants")?;
     // Each digest uses exact named source classes (x fastest then y, z).
     // No missing/unsupported cell is interpreted as air or as stone.
-    const CLASSES:[&str;15]=["minecraft:stone","minecraft:granite","minecraft:diorite","minecraft:andesite",
+    const CLASSES:[&str;19]=["minecraft:stone","minecraft:granite","minecraft:diorite","minecraft:andesite",
         "minecraft:tuff","minecraft:coal_ore","minecraft:iron_ore","minecraft:gold_ore","minecraft:diamond_ore","minecraft:emerald_ore",
         "minecraft:deepslate_coal_ore","minecraft:deepslate_iron_ore","minecraft:deepslate_gold_ore",
-        "minecraft:deepslate_diamond_ore","minecraft:deepslate_emerald_ore"];
+        "minecraft:deepslate_diamond_ore","minecraft:deepslate_emerald_ore","minecraft:copper_ore","minecraft:deepslate_copper_ore","minecraft:lapis_ore","minecraft:deepslate_lapis_ore"];
     let mut layers=Vec::new(); let mut underlying=Sha256::new(); let mut counts=[0u32;4];
     for (low,width,expected) in [
         (-32,32,"944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983"),
-        (-64,32,"7c5fd87ab07934ecfaa756f40097030635fbc6be2d17127e0bd3e720f11c4252"),
+        (-64,32,"9f4d311d2ab52f02106c36513a927a25720f6c1d469e696c13d6690cb4bbf4c9"),
         (-96,16,"5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f")
     ] {
-        let mut sha=Sha256::new(); let mut roster=[0u32;15];
+        let mut sha=Sha256::new(); let mut roster=[0u32;19];
         for z in -16..width-16 {for y in low..low+32 {for x in -16..width-16 {
             let at=[x,y,z]; let java=match w.block_at(at){
                 Some(BlockAt::Legacy(Material::Stone))=>"minecraft:stone",
@@ -86,7 +91,7 @@ fn fresh_geology(root: &std::path::Path) -> Result<Value, Failure> {
                 // All admitted ore operations of the temporary Atomic host act
                 // only on stone. Validate both the final byte grid and its
                 // original U5 substrate; a bad ore swap cannot be hidden here.
-                let substrate=match code{0..=3=>code,5..=14=>0,_=>return Err("unknown upper-layer host".into())};
+                let substrate=match code{0..=3=>code,5..=18=>0,_=>return Err("unknown upper-layer host".into())};
                 underlying.update([substrate as u8]);counts[substrate]+=1;
             }
         }}}
@@ -112,9 +117,41 @@ fn fresh_geology(root: &std::path::Path) -> Result<Value, Failure> {
         kept.push(s.count(Item::Log));
     }
     Ok(json!({"seed":42,"upper_cells":32768,"upper_sha256":fingerprint,"raw_upper_counts":counts,
-              "final_layers":layers,"classes":CLASSES,"fresh_total_cells":start_cells,"no_initial_inventory":true,"first_oak_log_ticks":ticks,
+              "final_layers":layers,"classes":CLASSES,"fresh_total_cells":start_cells,"no_initial_inventory":true,"world_schema":[16,13],"fresh_ore_rng":saved["stochastic_ore_rng"],"first_oak_log_ticks":ticks,
               "first_oak_logs_after_two_reopens":kept,"saved_bytes_after_first_log":after.len(),
               "java_seed_parity":"not claimed"}))
+}
+
+/// Small release-entry proof of persisted, transactional ore stacks. This uses a
+/// prepared pick and two directly addressed, independently checked natural cells:
+/// the zero-inventory walking/crafting/staircase path is a separate controller test.
+fn copper_transactions(root: &std::path::Path) -> Result<Value, Failure> {
+    let path=root.join("prepared-copper.transactions.json");
+    let (mut w, mut s)=Survival::open(&path)?;
+    let pick=crate::catalog::catalog().item_from_java("minecraft:iron_pickaxe").ok_or("no verified iron pick")?;
+    let raw=crate::catalog::catalog().item_from_java("minecraft:raw_copper").ok_or("no verified raw copper")?;
+    s.slots[0]=Some(Stack{item:pick,count:1,wear:0});
+    let rng=[["40a06841f27d645c","3b277e8097e229d8"],["6b132468059ca97e","1659f4d847b8716c"]];
+    let mut ticks=Vec::new();
+    for (n, cell) in [[-7,-43,-5],[-8,-43,-5]].into_iter().enumerate() {
+        let block=w.block_at(cell); require(matches!(block,Some(crate::BlockAt::Shared(c))if c.java_key()=="minecraft:copper_ore"),"expected actual natural copper")?;
+        let target=Some(cell);
+        let plan=crate::ordinary_stochastic_ore264::plan("minecraft:copper_ore",s.slots[0])?;
+        let t=u16::try_from(plan.ticks)?; require(t>1 && plan.can_harvest,"invalid source-qualified copper plan")?;
+        let progressed=s.mine_with_grounded(&mut w,target,true,0,t-1,true);
+        require(progressed==Mining::Progress(t-1,t) && w.solid(cell) && s.drops.is_empty(),"early copper break")?;
+        require(s.mine_with_grounded(&mut w,target,true,0,1,true)==Mining::Broken && !w.solid(cell),"copper break did not commit")?;
+        require(s.drops.len()==1 && s.drops[0].item==raw && s.drops[0].count==2 && s.slots[0].is_some_and(|p|p.wear==1+n as u16),"wrong ore amount or tool wear")?;
+        let pos=cell.map(|v|v as f32+0.5);
+        require(s.pickup(pos,9)==0 && s.pickup(pos,1)==2 && s.count(raw)==2*(1+n as u16),"wrong ore pickup")?;
+        s.save(&w,&path)?; let bytes=std::fs::read(&path)?;
+        let saved: Value=serde_json::from_slice(&bytes)?;
+        require(saved["stochastic_ore_rng"]==json!({"lo":rng[n][0],"hi":rng[n][1]}),"saved stream differs from independent two-draw expectation")?;
+        (w,s)=Survival::open(&path)?;
+        s.save(&w,&path)?; require(std::fs::read(&path)?==bytes,"ore reopen changed actual save")?;
+        ticks.push(t);
+    }
+    Ok(json!({"scope":"prepared pick; natural cells, direct target input; not Java or the separate fresh walking test","natural_cells":[[-7,-43,-5],[-8,-43,-5]],"amounts":[2,2],"ticks":ticks,"wear":2,"earned_raw_copper":4,"checked_reopens":2,"final_rng":rng[1]}))
 }
 
 /// The same binary can be exercised without opening a display or contacting an updater.
@@ -131,7 +168,7 @@ pub fn verify() -> Result<Value, Failure> {
     let mut mining = vec![take_log(&mut world, &mut state, &player, [0, 2, 4])?];
     let walk = |player: &mut Player, world: &World, dir: Vec3, n| {
         for _ in 0..n {
-            player.tick_with_half_step(world, dir, false, 0.05);
+            player.tick_ordinary(world, dir, false, 0.05);
         }
     };
     walk(&mut player, &world, Vec3::NEG_Z, 15);
@@ -141,11 +178,11 @@ pub fn verify() -> Result<Value, Failure> {
         "missed wall or floor",
     )?;
     let dir = vec3(1.5, 1., 4.5) - player.eye();
-    let (against, Some(placed)) =
-        hit(&world, player.eye().to_array(), dir.to_array(), 5.).ok_or("ground out of reach")?
-    else {
-        return Err("missing placement face".into());
-    };
+    let selected = crate::survival_app::ordinary_target(&world, player.eye().to_array().map(f64::from), dir.to_array().map(f64::from)).ok_or("ground out of ordinary reach")?;
+    let against = selected.cell;
+    let face = selected.hit.face.ok_or("missing placement face")?;
+    let mut placed=against;
+    placed[face.axis]+=if face.positive{1}else{-1};
     require(
         against == [1, 0, 4] && placed == [1, 1, 4],
         "incorrect placement face",
@@ -269,10 +306,12 @@ pub fn verify() -> Result<Value, Failure> {
     }
     let ordinary_cube_fingerprint = crate::ordinary_cube_replay264::fingerprint()?;
     let geology = fresh_geology(sandbox.path())?;
+    let copper=copper_transactions(sandbox.path())?;
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
         "fresh_ordinary_geology": geology,
+        "ordinary_copper_transactions_26_4": copper,
         "ordinary_furnace_26_4": "passed",
         "ordinary_iron_26_4": "passed",
         "ordinary_fast_stations_26_4": "prepared-stock synthetic replay passed; not fresh-world path",

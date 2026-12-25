@@ -1,0 +1,139 @@
+{
+  "binary_sha256": "15a5430c6d805d857c00af59a61c377acc02683c0f824a47caf4ccc2519fc8fc",
+  "candidate": "1cf13436aeaee730ed9ad2942c4b67d8cc9acbb3",
+  "client_log_sha256": "77e654abd8ed6c797ee657168885695908784b35324f37e1b6343ffa2464652e",
+  "geology": {
+    "classes": [
+      "minecraft:stone",
+      "minecraft:granite",
+      "minecraft:diorite",
+      "minecraft:andesite",
+      "minecraft:tuff",
+      "minecraft:coal_ore",
+      "minecraft:iron_ore",
+      "minecraft:gold_ore",
+      "minecraft:diamond_ore",
+      "minecraft:emerald_ore",
+      "minecraft:deepslate_coal_ore",
+      "minecraft:deepslate_iron_ore",
+      "minecraft:deepslate_gold_ore",
+      "minecraft:deepslate_diamond_ore",
+      "minecraft:deepslate_emerald_ore",
+      "minecraft:copper_ore",
+      "minecraft:deepslate_copper_ore",
+      "minecraft:lapis_ore",
+      "minecraft:deepslate_lapis_ore"
+    ],
+    "final_layers": [
+      {
+        "bottom": -32,
+        "cells": 32768,
+        "counts_by_class": [
+          30889,
+          828,
+          667,
+          380,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sha256": "944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983",
+        "width": 32
+      },
+      {
+        "bottom": -64,
+        "cells": 32768,
+        "counts_by_class": [
+          31179,
+          137,
+          516,
+          831,
+          0,
+          0,
+          30,
+          4,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          71,
+          0,
+          0,
+          0
+        ],
+        "sha256": "9f4d311d2ab52f02106c36513a927a25720f6c1d469e696c13d6690cb4bbf4c9",
+        "width": 32
+      },
+      {
+        "bottom": -96,
+        "cells": 8192,
+        "counts_by_class": [
+          7547,
+          0,
+          0,
+          417,
+          197,
+          0,
+          31,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sha256": "5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f",
+        "width": 16
+      }
+    ],
+    "first_oak_logs_after_two_reopens": [
+      1,
+      1
+    ],
+    "fresh_total_cells": 74762,
+    "java_seed_parity": "not claimed",
+    "no_initial_inventory": true,
+    "seed": 42,
+    "world_schema": [
+      16,
+      13
+    ]
+  },
+  "passed_tests": [
+    "all_sixteen_faces_match_original_donor_pixel_for_pixel",
+    "fresh_generated_coal_fuels_real_iron_smelting_with_two_reopens",
+    "fresh_middle_gold_with_earned_iron_pick_uses_actual_staircase_and_returns",
+    "fresh_middle_iron_with_earned_iron_pick_uses_same_staircase_and_returns",
+    "fresh_v16_earned_copper_route_two_natural_blocks_smelt_and_reopen",
+    "ordinary_all_ten_ores_tool_commit_drop_pickup_and_save",
+    "prepared_four_ore_controller_replays_true_counts_rng_capacity_reopen_and_wrong_tools"
+  ],
+  "platform": "Linux release integration-preview; source-controlled headless, not native Windows",
+  "route_witnesses": {
+    "coal_ore": "Actual fresh coal route: source [-5, -2, 11], 159 collision sweep frames, stone pick wear 4/131, one natural coal\u21923 iron ingots, two byte-identical save reloads",
+    "copper_ore": "fresh copper: mined [2, 2] raw from [-7, -43, -5] and [-8, -43, -5], 4 exact ingots with 3 earned planks; second access actual ray cover [[-8, -41, -4], [-8, -41, -5], [-8, -42, -5]]; pick wear 0->131/250, 131 real removed cells, 837 collision sweep frames, two exact reopens",
+    "gold_ore": "middle minecraft:gold_ore: natural target [11, -60, 5], descended -58, returned y1, 1068 sweep frames (1327 total), 178 real blocks mined, iron pick wear 178/250, two identical save reloads",
+    "iron_ore": "middle minecraft:iron_ore: natural target [10, -59, 10], descended -57, returned y1, 1050 sweep frames (1294 total), 175 real blocks mined, iron pick wear 175/250, two identical save reloads"
+  }
+}

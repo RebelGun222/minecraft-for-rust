@@ -289,7 +289,7 @@ fn windows_survival_corridor_camera_hits_real_bench_floor_and_double_slab_withou
     assert!(state.place_slab(&mut world, plain, 2, player.body()));
     assert_eq!(world.slab([0, 1, 2]), Some(SlabKind::Bottom));
     for _ in 0..14 {
-        player.tick_with_half_step(&world, macroquad::prelude::Vec3::NEG_Z, false, 1. / 60.);
+        player.tick_ordinary(&world, macroquad::prelude::Vec3::NEG_Z, false, 1. / 60.);
     }
     let half = aim(&world, &player);
     assert_eq!(half.cell, [0, 1, 2]);
@@ -301,7 +301,7 @@ fn windows_survival_corridor_camera_hits_real_bench_floor_and_double_slab_withou
     );
     assert_eq!(state.pickup(player.position().to_array(), 10), 0);
     for _ in 0..26 {
-        player.tick_with_half_step(&world, macroquad::prelude::Vec3::NEG_Z, false, 1. / 60.);
+        player.tick_ordinary(&world, macroquad::prelude::Vec3::NEG_Z, false, 1. / 60.);
     }
     assert_eq!(state.pickup(player.position().to_array(), 10), 2);
 }

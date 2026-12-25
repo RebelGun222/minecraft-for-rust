@@ -8,7 +8,7 @@ function Assert-LootProgramFixtureProfile264 {
         throw 'Loot program witness requires disposable integration CI and read-only receipt opt-in'
     }
 }
-function Test-NormalLootProgram264($Launcher,[ValidateSet('stone','planks')][string]$Material,[Collections.Generic.List[object]]$ObservedClients) {
+function Test-NormalLootProgram264($Launcher,[ValidateSet('stone','planks','wood')][string]$Material,[Collections.Generic.List[object]]$ObservedClients) {
     function Record-LootClient264($Client) {
         if ($null -eq $ObservedClients) {return}
         $Client.Refresh()
@@ -39,7 +39,8 @@ function Test-NormalLootProgram264($Launcher,[ValidateSet('stone','planks')][str
     try {
         $cases=@(
             @{ material='stone'; result='atomic:cobblestone'; tool='atomic:stone_pickaxe'; wear=37; hold=1250; receipt='Atomic loot264 program: minecraft:stone state=1 sha256=5debe1f9b49a5f95946cbbe21ac23200990ab68d7da010cbcf1d316cab8946f5 drop=minecraft:cobblestone count=1' },
-            @{ material='planks'; result='atomic:planks'; tool=$null; wear=0; hold=3550; receipt='Atomic loot264 program: minecraft:oak_planks state=15 sha256=5248f2280976d57d3ed753ac9478bb8c39548a309cddc86f8abcb741dd560dd4 drop=minecraft:oak_planks count=1' }
+            @{ material='planks'; result='atomic:planks'; tool=$null; wear=0; hold=3550; receipt='Atomic loot264 program: minecraft:oak_planks state=15 sha256=5248f2280976d57d3ed753ac9478bb8c39548a309cddc86f8abcb741dd560dd4 drop=minecraft:oak_planks count=1' },
+            @{ material='wood'; result='atomic:wood'; tool='minecraft:wooden_axe'; wear=37; hold=0; receipt='Atomic loot264 program: minecraft:oak_log state=140 sha256=f9d5edf2c000c3d93a865c8bb112487ed1d1319ed4417f9d127d14084b39a505 drop=minecraft:oak_log count=1' }
         )
         if ($Material) {$cases=@($cases | Where-Object {$_.material -eq $Material})}
         foreach ($case in $cases) {
@@ -57,7 +58,44 @@ function Test-NormalLootProgram264($Launcher,[ValidateSet('stone','planks')][str
             Assert-Count $initial $case.result 0
             if ($case.tool) {Choose-Item $w $initial $case.tool} else {Send-Key $w 57 0x0a} # empty slot 9
             $n=Get-MarkerCount $case.receipt
-            Hold-Mine $w $case.hold
+            if ($case.material -eq 'wood') {
+                # Actual distant oak target, exact axis=y receipt, named tool.
+                # 800ms must be shorter than its 30t dry plan; no drop or wear.
+                $all='Atomic GUI ordinary broken:'
+                $breakBefore=Get-MarkerCount $all
+                Hold-Mine $w 800
+                $short=Save-And-Read $w $save
+                if ((Get-MarkerCount $all) -ne $breakBefore -or (Get-MarkerCount $case.receipt) -ne $n -or
+                    $short.world.materials.Count -ne 1 -or $short.world.materials[0][1] -cne 'wood' -or
+                    ($short.world.materials[0][0] -join ',') -ne '0,0,1' -or $short.drops.Count -ne 0 -or
+                    (Get-ItemStack $short $case.tool).wear -ne $case.wear) {
+                    throw 'Short wooden-axe press changed oak, inventory or tool'
+                }
+                # Release on observed break, not an arbitrary wall-clock hold.
+                # The distant fixture deliberately leaves loot loose until W.
+                $event='Atomic GUI ordinary broken: atomic:wood at [0, 0, 1]'
+                $eventBefore=Get-MarkerCount $event
+                $planMarker='Atomic GUI ordinary harvest: minecraft:oak_log ticks=30 wear=1 tool=minecraft:wooden_axe'
+                $planBefore=Get-MarkerCount $planMarker
+                $clock=[Diagnostics.Stopwatch]::StartNew();$seen=$false
+                Post-Input $w 0x201 1 0
+                try {
+                    while ($clock.ElapsedMilliseconds -lt 10000) {
+                        if ((Get-MarkerCount $all) -gt $breakBefore) {
+                            $seen=(Get-MarkerCount $event) -eq ($eventBefore+1);break
+                        }
+                        Start-Sleep -Milliseconds 10
+                    }
+                } finally {Post-Input $w 0x202 0 0}
+                if (!$seen -or (Get-MarkerCount $all) -ne ($breakBefore+1)) {
+                    throw 'Axe did not break exactly the real oak cell'
+                }
+                Wait-UpdateLog "$root/start.log" $planMarker ($planBefore+1)
+                if ((Get-MarkerCount $planMarker) -ne ($planBefore+1)) {
+                    throw 'Expected exactly one authoritative 30t/+1 wooden axe plan'
+                }
+                Write-Host "Native wooden axe: short press kept oak and wear; authoritative 30t/+1 actual break in $($clock.ElapsedMilliseconds)ms (host timing, not Java comparison)."
+            } else {Hold-Mine $w $case.hold}
             Wait-UpdateLog "$root/start.log" $case.receipt ($n+1)
             Start-Sleep -Milliseconds 750
             $loose=Save-And-Read $w $save
@@ -67,7 +105,7 @@ function Test-NormalLootProgram264($Launcher,[ValidateSet('stone','planks')][str
                     $doc.world.materials.Count -ne 0 -or @($doc.storage | Where-Object {$_}).Count -ne 0) {throw "Wrong geometry or storage after $($case.material) break"}
                 if ($case.tool) {
                     Assert-Count $doc $case.tool 1
-                    if ((Get-ItemStack $doc $case.tool).wear -ne ($case.wear+1)) {throw 'Stone pick wear not exactly +1'}
+                    if ((Get-ItemStack $doc $case.tool).wear -ne ($case.wear+1)) {throw 'Selected ordinary tool wear not exactly +1'}
                 }
                 if ($Collected) {
                     Assert-Count $doc $case.result 1

@@ -230,7 +230,7 @@ mod tests {
         let player = crate::movement::Player::spawn(&w);
         let look = [0., (-0.55_f64).sin(), -0.55_f64.cos()];
         let aim = |w: &World| {
-            crate::slab_practice::select(w, player.eye().to_array().map(f64::from), look, 5.)
+            crate::survival_app::ordinary_target(w, player.eye().to_array().map(f64::from), look)
                 .unwrap()
         };
         for cell in [[0, 1, 3], [0, 1, 2], [0, 0, 2]] {

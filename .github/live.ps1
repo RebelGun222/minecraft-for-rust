@@ -453,14 +453,14 @@ function Test-NewMenu($Game,$Launcher) {
     Send-Key $mw 13 0x1c # accept name
     Send-MenuClick $mw 344 92 115 # actual Survival mode
     $namedRoot=Join-Path (Split-Path $world) 'created/world-0001'
-    $namedGeoReady=Get-MarkerCount 'Atomic GUI ordinary frame ready: geology v15'
+    $namedGeoReady=Get-MarkerCount 'Atomic GUI ordinary frame ready: geology v16'
     Send-MenuClick $mw 136 232 115 # Create
     Wait-UpdateLog "$root/start.log" 'Atomic client camera FOV: 50'
     Wait-UpdateLog "$root/start.log" 'Atomic client world: Survival'
     $meta=Get-Content -Raw (Join-Path $namedRoot 'meta.json')|ConvertFrom-Json
     if ($meta.name -ne 'Menu Sample' -or $meta.mode -ne 'survival') {throw ("Name/mode was not applied to the separate created world: found name '{0}', mode '{1}'" -f $meta.name,$meta.mode)}
     if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
-        Wait-UpdateLog "$root/start.log" 'Atomic GUI ordinary frame ready: geology v15' ($namedGeoReady+1)
+        Wait-UpdateLog "$root/start.log" 'Atomic GUI ordinary frame ready: geology v16' ($namedGeoReady+1)
     }
     $namedPath=Join-Path $namedRoot 'world.json'
     $stamp=(Save-And-Read $mw $namedPath)
@@ -489,11 +489,11 @@ function Test-NewMenu($Game,$Launcher) {
     Wait-UpdateLog "$root/start.log" 'Atomic client menu prefs: En 50 115' 2
     Open-MenuPage $rw 240 163 'Solo' 115
     $n=Get-MarkerCount 'Atomic client world: Survival'
-    $namedGeoReady=Get-MarkerCount 'Atomic GUI ordinary frame ready: geology v15'
+    $namedGeoReady=Get-MarkerCount 'Atomic GUI ordinary frame ready: geology v16'
     Send-MenuClick $rw 136 162 115 # first created world, not a template
     Wait-UpdateLog "$root/start.log" 'Atomic client world: Survival' ($n+1)
     if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
-        Wait-UpdateLog "$root/start.log" 'Atomic GUI ordinary frame ready: geology v15' ($namedGeoReady+1)
+        Wait-UpdateLog "$root/start.log" 'Atomic GUI ordinary frame ready: geology v16' ($namedGeoReady+1)
     }
     $null=Save-And-Read $rw $namedPath
     if ((Get-FileHash $namedPath).Hash -ne $namedHash) {throw 'Named world did not reopen unchanged'}
@@ -1519,6 +1519,9 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick,[switch]$VerifyLootPr
         if (@($state.world.materials | Where-Object { $_ -and $_[1] -eq 'crafting_table' }).Count -ne 0) {
             throw 'Placed workbench did not break'
         }
+        if ((Get-ItemStack $state 'atomic:wooden_pickaxe').wear -ne 1) {
+            throw 'Nonmatching pick must wear exactly once when breaking the workbench'
+        }
 
         Choose-Item $w $state 'atomic:cobblestone_slab'
         $marker='Atomic survival: slab placed'
@@ -1558,7 +1561,7 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick,[switch]$VerifyLootPr
         if ($VerifyLootProgram -and (($loot[0].cell -join ',') -ne '0,1,2' -or
             (($broken.world.blocks | ForEach-Object {$_ -join ','} | Sort-Object) -join ';') -ne '0,0,1;0,0,2;0,0,3;0,0,4;0,0,5' -or
             $broken.world.materials.Count -ne 0 -or $broken.drops.Count -ne 1)) {throw 'Exact double-slab geometry/drop did not match'}
-        if ((Get-ItemStack $broken 'atomic:wooden_pickaxe').wear -ne 1) {throw 'Exactly one tool use expected'}
+        if ((Get-ItemStack $broken 'atomic:wooden_pickaxe').wear -ne 2) {throw 'Exactly one wear for workbench and one for double slab expected'}
         Hold-Key $w 87 0x11 410
         $picked=Save-And-Read $w $survival
         Assert-Count $picked 'atomic:cobblestone_slab' 6
@@ -1592,7 +1595,7 @@ function Test-NormalSurvivalSlabs($Launcher,[switch]$Quick,[switch]$VerifyLootPr
             Assert-Count $saved 'atomic:cobblestone_slab' 6
             if ((Get-FileHash -LiteralPath $survival).Hash -ne $digest -or
                 $saved.drops.Count -ne 0 -or (Slab-State $saved '0,1,2') -ne '' -or
-                (Get-ItemStack $saved 'atomic:wooden_pickaxe').wear -ne 1 -or
+                (Get-ItemStack $saved 'atomic:wooden_pickaxe').wear -ne 2 -or
                 (Get-FileHash -LiteralPath $rollback).Hash -ne $oldDigest -or
                 (Get-MarkerCount $receipt) -ne ($rolls+1)) {throw 'Double slab second reopen lost geometry/loot/wear or repeated program'}
             Write-Host 'Native ordinary 26.4 double cobblestone slab: source receipt + actual one loose stack x2 + collected, two restarts.'
@@ -1966,10 +1969,10 @@ try {
         $survivalPath = Join-Path (Split-Path $world) 'survival.json'
         $frozenV10Hash=$null
         if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
-            # The separate actual fresh v15 scenario checked the old 800ms
+            # The separate actual fresh v16 scenario checked the old 800ms
             # short-hit behavior against the new generated world. Preserve
             # the entire existing v10→inner-v3 rollback route using a real
-            # prior Atomic writer's exact output, not reinterpret v15 as v10.
+            # prior Atomic writer's exact output, not reinterpret v16 as v10.
             if (Test-Path -LiteralPath $survivalPath) {throw 'Expected empty synthetic legacy survival location'}
             $frozen=Join-Path $PSScriptRoot 'fixtures/frozen-v10-starter-65046de0.json'
             $frozenV10Hash='B2E8943F7BD5726CB05E79EDA7AB577F249BC0FEBE8F9E7B4D717A3561E0B2A7'

@@ -140,7 +140,9 @@ fn push_step_heights<'a>(
     for s in boxes {
         for y in [s.min[1], s.max[1]] {
             let c = (y - step_base.min[1]) as f32;
-            if c >= 0.0 && c != allowed_y && f64::from(c) <= step {
+            // Match the existing f32 candidate representation at the boundary.
+            // Promoting a rounded 0.60f32 to f64 rejected exactly 0.60.
+            if c >= 0.0 && c != allowed_y && c <= step as f32 {
                 heights.push(c);
             }
         }
@@ -156,13 +158,20 @@ pub(crate) fn resolve(
     on_ground: bool,
     step: f64,
 ) -> [f64; 3] {
+    resolve_collected(start, d, on_ground, step, |zone, boxes| collect(world, zone, boxes))
+}
+
+fn resolve_collected(
+    start: &Aabb, d: [f64;3], on_ground: bool, step: f64,
+    mut collect_zone: impl FnMut(Aabb, &mut Vec<Aabb>),
+) -> [f64;3] {
     let mut boxes = Vec::new();
-    collect(world, start.expand_towards(d), &mut boxes);
+    collect_zone(start.expand_towards(d), &mut boxes);
     let allowed = sweep(&boxes, start, d);
     let Some((step_base, zone)) = step_up_zone(start, d, allowed, on_ground, step) else {
         return allowed;
     };
-    collect(world, zone, &mut boxes);
+    collect_zone(zone, &mut boxes);
     let mut heights: Vec<f32> = Vec::new();
     push_step_heights(boxes.iter(), &step_base, allowed, step, &mut heights);
     let horizontal_len_sq = |v: [f64; 3]| v[0] * v[0] + v[2] * v[2];
@@ -211,4 +220,29 @@ mod tests {
         let d = resolve(&world, &p, [1., -0.02, 0.], true, 0.5);
         assert!(d[0] < 0.3 && d[1] == 0.);
     }
+    #[test]
+    fn ordinary_step_limit_in_same_sweep_handles_exact_and_neighboring_heights() {
+        // Test-only collision shapes: do not introduce decorative blocks into a world.
+        for (height,allowed) in [(0.59,true),(0.60,true),(0.61,false)] {
+            let floor=Aabb::new([-2.,0.,-2.],[3.,1.,3.]).unwrap();
+            let ledge=Aabb::new([1.,1.,0.],[2.,1.+height,1.]).unwrap();
+            let body=body(0.5,1.,0.5);
+            let run=|step,extra:Option<Aabb>|resolve_collected(&body,[1.,-0.02,0.],true,step,|zone,boxes|{
+                boxes.clear();boxes.extend([Some(floor),Some(ledge),extra].into_iter().flatten().filter(|b|b.overlaps(zone)));
+            });
+            // Same old limit and shape: a 0.5-cap never clears 0.59+.
+            assert!(run(0.5,None)[0]<0.3);
+            let exact=run(crate::player_profile264::STEP_HEIGHT,None);
+            if allowed {
+                assert_eq!(exact[0],1.,"height {height}");
+                assert!((exact[1]-height).abs()<1e-7,"height {height}, {exact:?}");
+            } else {
+                assert!(exact[0]<0.3 && exact[1]==0.,"height {height}, {exact:?}");
+            }
+            // Lack of headroom still prevents any attempted rise.
+            let ceiling=Aabb::new([0.,2.8,0.],[2.,3.8,1.]).unwrap();
+            assert!(run(crate::player_profile264::STEP_HEIGHT,Some(ceiling))[0]<0.3);
+        }
+    }
+
 }

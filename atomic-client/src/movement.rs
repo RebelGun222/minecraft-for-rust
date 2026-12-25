@@ -113,7 +113,7 @@ impl Player {
         face
     }
 
-    fn resolve(&mut self, world: &World, d: Vec3, half_step: bool) -> Vec3 {
+    fn resolve(&mut self, world: &World, d: Vec3, step_height: f64) -> Vec3 {
         // Feet are rendered with f32 precision. Snap only the round-off of
         // exact sixteenth-grid contacts before the f64 continuous sweep.
         let exact = |n: f32| {
@@ -136,7 +136,7 @@ impl Player {
             &body,
             d.to_array().map(f64::from),
             self.speed_y == 0.,
-            if half_step { 0.5 } else { 0. },
+            step_height,
         );
         let moved = Vec3::from_array(allowed.map(|n| n as f32));
         self.feet += moved;
@@ -151,18 +151,24 @@ impl Player {
     fn slide(&mut self, world: &World, axis: usize, d: f32) -> bool {
         let mut delta = Vec3::ZERO;
         delta[axis] = d;
-        self.resolve(world, delta, false)[axis] != d
+        self.resolve(world, delta, 0.)[axis] != d
     }
 
     pub fn tick(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
-        self.tick_inner(world, dir, jump, dt, false)
+        self.tick_inner(world, dir, jump, dt, 0.)
     }
 
     pub fn tick_with_half_step(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
-        self.tick_inner(world, dir, jump, dt, true)
+        self.tick_inner(world, dir, jump, dt, 0.5)
     }
 
-    fn tick_inner(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32, half_step: bool) {
+    /// The unmodified ordinary player baseline from the exact 26.4 registry.
+    /// Keep the isolated stairs exercise's historical half-step independent.
+    pub(crate) fn tick_ordinary(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
+        self.tick_inner(world, dir, jump, dt, crate::player_profile264::STEP_HEIGHT)
+    }
+
+    fn tick_inner(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32, step_height: f64) {
         let dt = dt.clamp(0., 0.05);
         if self.flying {
             let eye = self.eye() + dir.normalize_or_zero() * 6. * dt;
@@ -184,7 +190,7 @@ impl Player {
         for _ in 0..steps {
             self.speed_y = (self.speed_y - 24. * h).max(-24.);
             let delta = vec3(velocity.x, self.speed_y, velocity.z) * h;
-            if self.resolve(world, delta, half_step).y != delta.y {
+            if self.resolve(world, delta, step_height).y != delta.y {
                 self.speed_y = 0.;
             }
             if self.feet.y < world.void_y() {

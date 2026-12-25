@@ -12,7 +12,7 @@ const GOLD: Item = Item::Named("minecraft:raw_gold");
 
 /// Reuse the fresh upper progression, with all items transferred by real
 /// inventory/thermal/crafting controllers, and preserve the original pick.
-fn earn_iron_pick(ctl: &mut OrdinaryControls, w: &mut World, s: &mut Survival) {
+fn earn_iron_pick(ctl: &mut OrdinaryControls, w: &mut World, s: &mut Survival) -> Cell {
     let furnace = earn_stone_pick_and_furnace(ctl, w, s);
     let coal = shallow_admitted_coal(w, &ctl.player);
     assert_eq!(coal, [-5, -2, 11]);
@@ -79,6 +79,7 @@ fn earn_iron_pick(ctl: &mut OrdinaryControls, w: &mut World, s: &mut Survival) {
     assert_eq!(catalog().item(IRON_PICK).durability, 250);
     assert_eq!(s.count(Item::IronIngot), 0);
     assert_eq!(s.count(Item::RawIron), 0);
+    furnace
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -250,14 +251,15 @@ fn locate(w: &World, p: &Player, key: &str) -> (Cell, Vec<Cell>, usize) {
     panic!("no supported contiguous physical path to actual middle-layer {key}");
 }
 fn mine_cover(ctl: &mut OrdinaryControls, w: &mut World, s: &mut Survival, c: Cell) {
-    let Cover::Plain(key, out) = cover(w, c).expect("planned cover remains admitted") else {
-        return;
-    };
-    let wear = s.slots[hot(s, IRON_PICK)].unwrap().wear;
-    let h = harvest264::dry_plan(key, Some("minecraft:iron_pickaxe"), wear).unwrap();
+    mine_cover_with(ctl,w,s,c,IRON_PICK);
+}
+fn mine_cover_with(ctl:&mut OrdinaryControls,w:&mut World,s:&mut Survival,c:Cell,pick:Item) {
+    let Cover::Plain(key,out)=cover(w,c).expect("planned cover remains admitted") else {return;};
+    let wear=s.slots[hot(s,pick)].unwrap().wear;
+    let h=harvest264::dry_plan(key,Some(catalog().item(pick).java_key.as_str()),wear).unwrap();
     assert!(h.can_harvest);
-    assert_eq!(h.wear, 1);
-    ctl.mine_here(w, s, c, Some(IRON_PICK), Some(out), h.ticks as u16, 1);
+    assert_eq!(h.wear,1);
+    ctl.mine_here(w,s,c,Some(pick),Some(out),h.ticks as u16,1);
 }
 fn prove_middle_route(key: &str, expected: Item, exact_target: Cell, expected_ticks: u16) {
     let d = tempfile::tempdir().unwrap();
@@ -365,3 +367,6 @@ fn fresh_middle_gold_with_earned_iron_pick_uses_actual_staircase_and_returns() {
 fn fresh_middle_iron_with_earned_iron_pick_uses_same_staircase_and_returns() {
     prove_middle_route("minecraft:iron_ore", Item::RawIron, [10, -59, 10], 15);
 }
+
+#[path = "fresh_copper_route_tests.rs"]
+mod fresh_copper_route_tests;

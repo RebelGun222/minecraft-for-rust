@@ -156,7 +156,8 @@ function Invoke-LootProgramFixtureGroup264($Launcher) {
     }
     $cases=@(
         @{Name='ordinary table loot stone';ExpectedClients=3;Action={param($clients) Test-NormalLootProgram264 $Launcher -Material stone -ObservedClients $clients}},
-        @{Name='ordinary table loot oak planks';ExpectedClients=3;Action={param($clients) Test-NormalLootProgram264 $Launcher -Material planks -ObservedClients $clients}}
+        @{Name='ordinary table loot oak planks';ExpectedClients=3;Action={param($clients) Test-NormalLootProgram264 $Launcher -Material planks -ObservedClients $clients}},
+        @{Name='ordinary table loot oak log and named axe';ExpectedClients=3;Action={param($clients) Test-NormalLootProgram264 $Launcher -Material wood -ObservedClients $clients}}
     )
     Invoke-VerifiedFixtureGroup264 $cases $observe
 }

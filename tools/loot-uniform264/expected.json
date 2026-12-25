@@ -1,0 +1,1269 @@
+{
+  "rows": {
+    "minecraft:blocks/campfire": {
+      "cases": 64,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 64,
+      "sha256": "28785930d08f9e14a11928f1b07f7aa219bd26848b94d781185c4dee8614a281",
+      "states": 32
+    },
+    "minecraft:blocks/chorus_plant": {
+      "cases": 256,
+      "draws": 256,
+      "max_trace": 1,
+      "products": 128,
+      "sha256": "4d6f33dfc23834e023f6c8ebdfe2c622215864b3d375c9b6f933f50e332b6137",
+      "states": 64
+    },
+    "minecraft:blocks/composter": {
+      "cases": 18,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 20,
+      "sha256": "ab5c951bcd2c788428a8206e48916918fcaba5c584bd82a69f1dd25207ce52c4",
+      "states": 9
+    },
+    "minecraft:blocks/copper_ore": {
+      "cases": 8,
+      "draws": 8,
+      "max_trace": 1,
+      "products": 8,
+      "sha256": "02a7154db78c7bd15564e33a497a49aa578816fec7cb384ee560612ffc546038",
+      "states": 1
+    },
+    "minecraft:blocks/creaking_heart": {
+      "cases": 108,
+      "draws": 216,
+      "max_trace": 2,
+      "products": 108,
+      "sha256": "b276ba473ce4d9add8ebc616d9af8df4831ed0c7a6f1080b3033f8cec193171b",
+      "states": 18
+    },
+    "minecraft:blocks/deepslate_copper_ore": {
+      "cases": 8,
+      "draws": 8,
+      "max_trace": 1,
+      "products": 8,
+      "sha256": "39a86c7c7a3969340674a9a78caf36df1745cf24679c0ec742e59c9f65d2bbfe",
+      "states": 1
+    },
+    "minecraft:blocks/deepslate_lapis_ore": {
+      "cases": 12,
+      "draws": 12,
+      "max_trace": 1,
+      "products": 12,
+      "sha256": "63f758d6dd8637e705e01667de5d2f796914a5d279154b4aa2402ae6ddf53cad",
+      "states": 1
+    },
+    "minecraft:blocks/deepslate_redstone_ore": {
+      "cases": 8,
+      "draws": 16,
+      "max_trace": 2,
+      "products": 8,
+      "sha256": "247c9f2084391d46f12b62b9c60a84d6614021decd09fc4ed827e01de9f50c9d",
+      "states": 2
+    },
+    "minecraft:blocks/glowstone": {
+      "cases": 6,
+      "draws": 12,
+      "max_trace": 2,
+      "products": 6,
+      "sha256": "54d085f8bd1b58aeb0587c1b2a8f01cfb2f13f8cd17d03a0bab38bb50a9cca8d",
+      "states": 1
+    },
+    "minecraft:blocks/lapis_ore": {
+      "cases": 12,
+      "draws": 12,
+      "max_trace": 1,
+      "products": 12,
+      "sha256": "db625834fa9f7c878f2a7c2c532c8edaf86ddfa7d235d0429d3230f45db1a875",
+      "states": 1
+    },
+    "minecraft:blocks/leaf_litter": {
+      "cases": 32,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 32,
+      "sha256": "6f406d30879e31226d41fb45568d42996b2de473c680de8cc93b5f97a9a95940",
+      "states": 16
+    },
+    "minecraft:blocks/mangrove_propagule": {
+      "cases": 80,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 16,
+      "sha256": "f6eb569c7388adfba4546b8fb133db8a1fbb2774b928454be4d2d685fb9e1195",
+      "states": 40
+    },
+    "minecraft:blocks/melon": {
+      "cases": 10,
+      "draws": 20,
+      "max_trace": 2,
+      "products": 10,
+      "sha256": "04952fc8a43a4b3c88220eb94f68e17b008327d92a67c4b65611947f97a4eb18",
+      "states": 1
+    },
+    "minecraft:blocks/nether_gold_ore": {
+      "cases": 10,
+      "draws": 10,
+      "max_trace": 1,
+      "products": 10,
+      "sha256": "359de173dbe69fad8e50e03a48e970fc36e815584d4281f5379d18fc1413cdfe",
+      "states": 1
+    },
+    "minecraft:blocks/pale_moss_carpet": {
+      "cases": 324,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 162,
+      "sha256": "5d5022b566169c0d19704590366820e70ad79d03185a11c81a0f344554db5f1a",
+      "states": 162
+    },
+    "minecraft:blocks/pink_petals": {
+      "cases": 32,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 32,
+      "sha256": "dd0d1497f1814b3b88b8a0654151540633d4c59522f535ed074afdcbcb5c05b1",
+      "states": 16
+    },
+    "minecraft:blocks/pitcher_plant": {
+      "cases": 4,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "b1dccd15b872dfdda7bed9a2cf2766180caed8f4254f60d021e9b70dded7ed0d",
+      "states": 2
+    },
+    "minecraft:blocks/potted_acacia_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "e8e620b4ca8261f29debfe4c5c1f5008c64f4fe8c0a177b96cdfbba9d4e4f46e",
+      "states": 1
+    },
+    "minecraft:blocks/potted_allium": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "ddbd302d7144e3a83643917f5d8c88a3a44313f3399f217a68c507c2868f8075",
+      "states": 1
+    },
+    "minecraft:blocks/potted_azalea_bush": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "e94ca588a65dc8164135c4e3c14def190b37842e8437dfd6f7e01640cc2c4c03",
+      "states": 1
+    },
+    "minecraft:blocks/potted_azure_bluet": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "1979f5358f06e8388d05cc9926d20177cd26babd976608a70391c4f06a8ede78",
+      "states": 1
+    },
+    "minecraft:blocks/potted_bamboo": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "b6ed8a92c922849cc3c952d41f78f90c17cad2196bd12b55130ca3b894a9e647",
+      "states": 1
+    },
+    "minecraft:blocks/potted_birch_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "f0687438f726180bfe6ebf00d62f57b20b0dcb773536fa9cd1f0b0ed889031cc",
+      "states": 1
+    },
+    "minecraft:blocks/potted_blue_orchid": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "b1c6d48dcf8c6cf57067485d6feb40ecdc6b5fc2a0ecba05a6ed35ac06655c0b",
+      "states": 1
+    },
+    "minecraft:blocks/potted_brown_mushroom": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "b8c05a97394477164c1962d7119f4d442e5fbb9e0e22d1c0e8e4537b7fec92f9",
+      "states": 1
+    },
+    "minecraft:blocks/potted_cactus": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "be492990abcdc7bcc78266f9f277106980a3270b90eb3e53cbd57b961e51fe58",
+      "states": 1
+    },
+    "minecraft:blocks/potted_cherry_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "2c0b7fdf22622d8e369c4e4c67ce458cbfefaefc2e3a3a806564ce6a1d1d8375",
+      "states": 1
+    },
+    "minecraft:blocks/potted_closed_eyeblossom": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "c5becdff496c285f799a4f51415d0413e838747df991ad205a281304dfc34e6f",
+      "states": 1
+    },
+    "minecraft:blocks/potted_cornflower": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "0c49c70737271737b449ab202b4372bcddf3851602bcc5102ba678e81827ea94",
+      "states": 1
+    },
+    "minecraft:blocks/potted_crimson_fungus": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "b24e2ebc76f053a4fd1ccf707f5d500a02d8636b1b90b99a158989f2e6a30553",
+      "states": 1
+    },
+    "minecraft:blocks/potted_crimson_roots": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "8dddc30846df0f934e3d5f55bac94b04aacf4eeb6424d93f61b1775783f7df70",
+      "states": 1
+    },
+    "minecraft:blocks/potted_dandelion": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "eeeef1c54bd85ff2c49ac55269e863448f11d78ce625e95c77b328392e52634e",
+      "states": 1
+    },
+    "minecraft:blocks/potted_dark_oak_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "3fbb65eab24591a9509a6d062dbfc0aaa5c75f7cb5e14192d669344c6883c129",
+      "states": 1
+    },
+    "minecraft:blocks/potted_dead_bush": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "6b30595aa755689a1cff0baf6af197a8d28847c35fc3fe4598afdef87ee58a74",
+      "states": 1
+    },
+    "minecraft:blocks/potted_fern": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "2b034eb72c60755a8190c82b2cd87303450cd168fde33c1a2450e286e19e5ec8",
+      "states": 1
+    },
+    "minecraft:blocks/potted_flowering_azalea_bush": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "79dd5415f938512da69248203ad212f8482476273b04d26e8fb790b18e35fd22",
+      "states": 1
+    },
+    "minecraft:blocks/potted_golden_dandelion": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "b98ba927133238c655661a5be6c48cbc288b2c15b21bea33b7855d4d6f77805e",
+      "states": 1
+    },
+    "minecraft:blocks/potted_jungle_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "80313e37c8110247f78e34e47fc02fc5794d02ca0ab1c2b75a1ed718bd15ee49",
+      "states": 1
+    },
+    "minecraft:blocks/potted_lily_of_the_valley": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "87a9ada80b98a9eba5586fe1a8fb805eb0cce51b1094942a7028a8eff7ac437f",
+      "states": 1
+    },
+    "minecraft:blocks/potted_mangrove_propagule": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "256229f5028585a65a38dd6d5a70cbfc4ed6a883d3e086368a92083ffb266cdf",
+      "states": 1
+    },
+    "minecraft:blocks/potted_oak_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "6249f3bb407dde2ebed4857a0dba233d2778bcf1b5fa07113b0fa223bdaa77ec",
+      "states": 1
+    },
+    "minecraft:blocks/potted_open_eyeblossom": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "b074dda780dda011ec855aa4064eca3e57165a311d699bb7e915c44296785e9d",
+      "states": 1
+    },
+    "minecraft:blocks/potted_orange_tulip": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "793e058b639cc9ee35cbc9838a3a229c832811bfd23ac1f60912d1e129c16364",
+      "states": 1
+    },
+    "minecraft:blocks/potted_oxeye_daisy": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "0c6d48e6e3994a7e5c70776bc37079aaa77d698e178a30d46825fa8584a7f85c",
+      "states": 1
+    },
+    "minecraft:blocks/potted_pale_oak_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "80f766209c6ead2b94794f27bef049bb48021c774093b97cc49d0e0d4801faeb",
+      "states": 1
+    },
+    "minecraft:blocks/potted_pink_tulip": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "9343293fc892e1ab0bfb3f8d3cc325f564146622951b0400487004c7f017caad",
+      "states": 1
+    },
+    "minecraft:blocks/potted_poplar_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "bbf4d3c7cf8f32415410b242676b8c5dca430087acf8d976b99cd1bfd0732a37",
+      "states": 1
+    },
+    "minecraft:blocks/potted_poppy": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "ac8bffc820cb9f6ab01ba724ab5902600a4536a1acd9168dba98606ebef987d7",
+      "states": 1
+    },
+    "minecraft:blocks/potted_red_mushroom": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "67795f9882e91663b26fdbb408684321f55118a75c4f3f9eb6c740dd4d06cb23",
+      "states": 1
+    },
+    "minecraft:blocks/potted_red_tulip": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "c5231e6353c02ca9af40e9fc7f225a5c980337dcc5b1c6ec00009971d29d07b7",
+      "states": 1
+    },
+    "minecraft:blocks/potted_spruce_sapling": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "7dbfadaa79e58d70c0f2a164823837eaeac746966b7b5fc8b55298596659b9f9",
+      "states": 1
+    },
+    "minecraft:blocks/potted_torchflower": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "0d5bb02c99e80f39628d112a96e8e2900b3c608d2fcca72201a08f633e8441f8",
+      "states": 1
+    },
+    "minecraft:blocks/potted_warped_fungus": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "e50f278e8873b7da6ac79aa8b27d475e6447c8ff473f37eafb384c2ad44f79f7",
+      "states": 1
+    },
+    "minecraft:blocks/potted_warped_roots": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "fc08142c6159099478d15b1d66b16e230f4945310b5d987a7aa02da2be3e7fd1",
+      "states": 1
+    },
+    "minecraft:blocks/potted_white_tulip": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "a70cfcffe8228ef91df4a550c97d68596e51d257e6150090a74f59e72e61deb2",
+      "states": 1
+    },
+    "minecraft:blocks/potted_wither_rose": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "57dd89a523f9a2e663632d40a2385b41da84502de374aa717a415b2b3e70df79",
+      "states": 1
+    },
+    "minecraft:blocks/redstone_ore": {
+      "cases": 8,
+      "draws": 16,
+      "max_trace": 2,
+      "products": 8,
+      "sha256": "1e011f3d7a9e41d88ff491df788c061141605a67eb993b72b8e78541f3d79a25",
+      "states": 2
+    },
+    "minecraft:blocks/sea_lantern": {
+      "cases": 4,
+      "draws": 8,
+      "max_trace": 2,
+      "products": 4,
+      "sha256": "ad42187bfc1e7165d61577ee5b72c94b1af9391c595cc381b98ebbc8a92fde1a",
+      "states": 1
+    },
+    "minecraft:blocks/soul_campfire": {
+      "cases": 64,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 64,
+      "sha256": "0603f6228ddf95c3c9f3d9a2306739054dc32e886db2d09d3b6fdec75b64cbb9",
+      "states": 32
+    },
+    "minecraft:blocks/sweet_berry_bush": {
+      "cases": 12,
+      "draws": 16,
+      "max_trace": 2,
+      "products": 8,
+      "sha256": "9c0a1f9aaf3a8d28e1c9d88c48020a436efb985f00cf5725e0329f2021a93751",
+      "states": 4
+    },
+    "minecraft:blocks/torchflower_crop": {
+      "cases": 4,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 4,
+      "sha256": "222cc4197f3662f70385aa4ce18279642e52533e2eeb7a7540fa1431776a09c1",
+      "states": 2
+    },
+    "minecraft:blocks/wildflowers": {
+      "cases": 32,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 32,
+      "sha256": "55b2990e324f213925c16cd51374af741327b0cb2b4b530e866fdbcee2481ac7",
+      "states": 16
+    },
+    "minecraft:chests/jungle_temple_dispenser": {
+      "cases": 19,
+      "draws": 50,
+      "max_trace": 3,
+      "products": 31,
+      "sha256": "c581e12cafa741f1de7891238443bcb7ff69f371f60759374aeb99916f7228e3",
+      "states": 1
+    },
+    "minecraft:chests/nether_bridge": {
+      "cases": 508,
+      "draws": 4104,
+      "max_trace": 10,
+      "products": 2002,
+      "sha256": "1577bb3b3299e877bd55ad34c88ef9b852c76d671e719ef33809be5b588e9ea4",
+      "states": 1
+    },
+    "minecraft:chests/shipwreck_treasure": {
+      "cases": 2361,
+      "draws": 43050,
+      "max_trace": 21,
+      "products": 23930,
+      "sha256": "29513746c060d79b325ce61624e47e85d6f5cef0a088abde636f1c24b81ce4a3",
+      "states": 1
+    },
+    "minecraft:chests/spawn_bonus_chest": {
+      "cases": 452,
+      "draws": 7232,
+      "max_trace": 16,
+      "products": 4068,
+      "sha256": "c73caa247fe8ba4eaf0e692f2de78ebaadf9856063acad92a91ca2fc68d76058",
+      "states": 1
+    },
+    "minecraft:chests/trial_chambers/entrance": {
+      "cases": 194,
+      "draws": 1086,
+      "max_trace": 7,
+      "products": 510,
+      "sha256": "dfc178915bfd679dcb595286e7864a9e5063d5f2f542864cd688bab9979788cb",
+      "states": 1
+    },
+    "minecraft:chests/trial_chambers/reward_ominous_unique": {
+      "cases": 20,
+      "draws": 20,
+      "max_trace": 1,
+      "products": 20,
+      "sha256": "ef6c0e0dd78f2bc5bdba61cd6cdb34ff6fbb5927020152c5f0e9a4d179194c8e",
+      "states": 1
+    },
+    "minecraft:chests/trial_chambers/reward_unique": {
+      "cases": 24,
+      "draws": 24,
+      "max_trace": 1,
+      "products": 24,
+      "sha256": "cb9b823b5f04a4bfd7dae678e8b367a22d55428d01687d95fcf48a29e8fb2f56",
+      "states": 1
+    },
+    "minecraft:chests/village/village_armorer": {
+      "cases": 54,
+      "draws": 320,
+      "max_trace": 11,
+      "products": 214,
+      "sha256": "8a397d50a7a04795cfbfe011374d57b1fc1a75ba6b09735991aa1735c648b277",
+      "states": 1
+    },
+    "minecraft:chests/village/village_butcher": {
+      "cases": 182,
+      "draws": 1726,
+      "max_trace": 11,
+      "products": 782,
+      "sha256": "b6ca8ae4c335e82f62ac79e1954c3ae9340e631681a78f86a9db56d6c1c8eeb4",
+      "states": 1
+    },
+    "minecraft:chests/village/village_cartographer": {
+      "cases": 315,
+      "draws": 3286,
+      "max_trace": 12,
+      "products": 1400,
+      "sha256": "f1ce09578ddc8fc5a5a9bbb54fe6a72adac0f16b81cb2fdf0f83444d64e3db13",
+      "states": 1
+    },
+    "minecraft:chests/village/village_desert_house": {
+      "cases": 417,
+      "draws": 6097,
+      "max_trace": 18,
+      "products": 2883,
+      "sha256": "6f1aacfd6e09523ba7f793db9d592784b889ce1a84e52207041c076e9994fc39",
+      "states": 1
+    },
+    "minecraft:chests/village/village_fisher": {
+      "cases": 80,
+      "draws": 740,
+      "max_trace": 11,
+      "products": 350,
+      "sha256": "c130c0ca9685ccf380328e0da71e33235e111e465e6214b7bc610d4ddc95ad22",
+      "states": 1
+    },
+    "minecraft:chests/village/village_fletcher": {
+      "cases": 152,
+      "draws": 1436,
+      "max_trace": 11,
+      "products": 652,
+      "sha256": "cbf40d3d3587266b9d336e63a2644a692e6f7323a2c232af83e31313d8d73352",
+      "states": 1
+    },
+    "minecraft:chests/village/village_mason": {
+      "cases": 84,
+      "draws": 474,
+      "max_trace": 11,
+      "products": 344,
+      "sha256": "50902ed6661e2015d35e54fb0f89db63a0dba78f0d7f1cc5a68af5886e562b29",
+      "states": 1
+    },
+    "minecraft:chests/village/village_plains_house": {
+      "cases": 492,
+      "draws": 7401,
+      "max_trace": 18,
+      "products": 3375,
+      "sha256": "aff580fa4ebdbef7edcf32e3bc9aafb688099861add93fba23cab48db0c4ba8f",
+      "states": 1
+    },
+    "minecraft:chests/village/village_savanna_house": {
+      "cases": 517,
+      "draws": 5123,
+      "max_trace": 18,
+      "products": 3539,
+      "sha256": "9b391b9832692ee9cee2493ca8b2f60aa09ff74217cfbf35ee0d902d9b371d84",
+      "states": 1
+    },
+    "minecraft:chests/village/village_shepherd": {
+      "cases": 174,
+      "draws": 1630,
+      "max_trace": 11,
+      "products": 734,
+      "sha256": "1e12384d04c64226317cbb8a2883bc1ea768b84044015a0711ac9c3668b9a1eb",
+      "states": 1
+    },
+    "minecraft:chests/village/village_snowy_house": {
+      "cases": 612,
+      "draws": 8951,
+      "max_trace": 18,
+      "products": 4239,
+      "sha256": "352be8f9a764313af00d3dd6c97db17a93c37a3456a45a7a442088a93bf91df8",
+      "states": 1
+    },
+    "minecraft:chests/village/village_taiga_house": {
+      "cases": 643,
+      "draws": 9718,
+      "max_trace": 18,
+      "products": 4427,
+      "sha256": "259e1aefb913e03ce5f7f85788c3aa6cbdc344548a1b565714557280d7703492",
+      "states": 1
+    },
+    "minecraft:chests/village/village_tannery": {
+      "cases": 121,
+      "draws": 1206,
+      "max_trace": 12,
+      "products": 532,
+      "sha256": "bac35b445d8eb409a822cc9020d10df686ced28d6fe76f3cc1d7d526db3adebf",
+      "states": 1
+    },
+    "minecraft:chests/village/village_temple": {
+      "cases": 243,
+      "draws": 3441,
+      "max_trace": 17,
+      "products": 1599,
+      "sha256": "5316f7c996d8f0598e8cc5bd5f9feb9bc22d0823a5303598c010ac1749316923",
+      "states": 1
+    },
+    "minecraft:chests/village/village_toolsmith": {
+      "cases": 590,
+      "draws": 5303,
+      "max_trace": 17,
+      "products": 3880,
+      "sha256": "8a6df80e766231d1ff644490aa31108aeedfce4a25d9f0178d90985e23346ca6",
+      "states": 1
+    },
+    "minecraft:chests/village/village_weaponsmith": {
+      "cases": 1188,
+      "draws": 11548,
+      "max_trace": 18,
+      "products": 8175,
+      "sha256": "7126821f988cc332ae601a125e48afaaebca6d1e2c9a424241297c8c5c7d0522",
+      "states": 1
+    },
+    "minecraft:entities/allay": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/armadillo": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/armor_stand": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/axolotl": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/bat": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/bee": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/camel": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/cat": {
+      "cases": 6,
+      "draws": 6,
+      "max_trace": 1,
+      "products": 4,
+      "sha256": "e7f543912480e575c5ab9c2ae5eea5c2b635032eb7381fd201bc627967bbec7b",
+      "states": 1
+    },
+    "minecraft:entities/creaking": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/ender_dragon": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/endermite": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/fox": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/frog": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/giant": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/goat": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/happy_ghast": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/illusioner": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/iron_golem": {
+      "cases": 10,
+      "draws": 20,
+      "max_trace": 2,
+      "products": 16,
+      "sha256": "f96da1235a6d6ceacc4082125a25efc30693f545800fe82b9a65abc5a9b310bd",
+      "states": 1
+    },
+    "minecraft:entities/mannequin": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/ocelot": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/panda": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "67f1d79c60ff08d7729b59f6f99cf3a99c9c64ae59e1094e74d99cd2ec46115b",
+      "states": 1
+    },
+    "minecraft:entities/piglin": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/piglin_brute": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/player": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/ravager": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "5e79ef0a2c75b8d29df2e9a52a80b20e6eee9f4bd651f0f6b26beb9b76b8720e",
+      "states": 1
+    },
+    "minecraft:entities/sheep/black": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "5c326f011f927e4a83e4714b8ada6f26f6970bf8a26b879b292d7acd6ac77ddb",
+      "states": 1
+    },
+    "minecraft:entities/sheep/blue": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "df2aca1a55015a2595f2a3452d94be9ba628348b15a3a9e654cfb85cd4a3baa8",
+      "states": 1
+    },
+    "minecraft:entities/sheep/brown": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "107c40e47264d5011252e61ee84619e5dc1e1672aace3f7d1aaa45c881d29e47",
+      "states": 1
+    },
+    "minecraft:entities/sheep/cyan": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "8846f89a263b10a7a9778590ae8361404d5a3dcd93e0223b6477539a2690e5dc",
+      "states": 1
+    },
+    "minecraft:entities/sheep/gray": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "e312978b45338986d14bf0b325e77a4e703c0ae0b3a78125d93b4873f5583fb9",
+      "states": 1
+    },
+    "minecraft:entities/sheep/green": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "bb280f108a32ede252490571aa8e111b9eba08990a6d4fb65a8da112dcef0f0a",
+      "states": 1
+    },
+    "minecraft:entities/sheep/light_blue": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "457f0aaebffd1b92c305fa73abf6793f7a8699877911f3320533dde784fd5419",
+      "states": 1
+    },
+    "minecraft:entities/sheep/light_gray": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "4c196d12efcb02524372f25a00ccc20620c52d333535a25d3e103c4b64f1f263",
+      "states": 1
+    },
+    "minecraft:entities/sheep/lime": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "a6631822a461e78d190169009070f85b6b6007714ba1870825bf6615fda87913",
+      "states": 1
+    },
+    "minecraft:entities/sheep/magenta": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "d1914134d1df6f2b803bde778d54118498189044a6e9fc0bd5e67bb383573ce7",
+      "states": 1
+    },
+    "minecraft:entities/sheep/orange": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "1223f97627f1a8a0a9387ac5967a6f0780568c0c05fff2079e58e8cd9df6c6f8",
+      "states": 1
+    },
+    "minecraft:entities/sheep/pink": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "ac89bd355ad3dc488731399645d72dc69f9a2a0a927286157a46d291c9d018f4",
+      "states": 1
+    },
+    "minecraft:entities/sheep/purple": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "ab43ec5c53538870901c370c1787718e65ade946e45a655156eaffafb6377b79",
+      "states": 1
+    },
+    "minecraft:entities/sheep/red": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "98a23d8d394f8150575e1643789a0dce2747ea80068d4c1b8484cb013ee92051",
+      "states": 1
+    },
+    "minecraft:entities/sheep/white": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "f95bc2489fcda5d9b11bf356b29ebafbd4488cbd73b804c748e29e1276869d4e",
+      "states": 1
+    },
+    "minecraft:entities/sheep/yellow": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "9071bc2650f11475a12b2a2d8fd95a404cce1f57294bae436ab6e74f61c604f0",
+      "states": 1
+    },
+    "minecraft:entities/silverfish": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/sniffer": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/snow_golem": {
+      "cases": 32,
+      "draws": 32,
+      "max_trace": 1,
+      "products": 30,
+      "sha256": "a91b0629f9936930a5c7ee2ff4c358f9cc48d9923d9263e1460780ee251cd1dd",
+      "states": 1
+    },
+    "minecraft:entities/sulfur_cube": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/tadpole": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/vex": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/villager": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/wandering_trader": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/warden": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "57d1bd9beffd988f2113905004e22da139728e1c677ce35b615091979238a784",
+      "states": 1
+    },
+    "minecraft:entities/wither": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:entities/wolf": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 0,
+      "sha256": "dd218e3f413de63afae8a70f943c64b2481db6422a3706f727dd28fc8077d8e1",
+      "states": 1
+    },
+    "minecraft:gameplay/armadillo_shed": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "f5628a9f59ad708f818079f658df12dad0ca3d0c5a88d6b7b2ff772ff3a6f8a3",
+      "states": 1
+    },
+    "minecraft:gameplay/cat_morning_gift": {
+      "cases": 124,
+      "draws": 124,
+      "max_trace": 1,
+      "products": 124,
+      "sha256": "f469c4fa1e2b4d984289effd6780f3716780e3ea90188d2116f890f17ed5566e",
+      "states": 1
+    },
+    "minecraft:gameplay/fishing/fish": {
+      "cases": 200,
+      "draws": 200,
+      "max_trace": 1,
+      "products": 200,
+      "sha256": "35195b19d3a212947de4ffccae8dc1454b2b4bef7f3f63d5a452dcb7f64011d8",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/armorer_gift": {
+      "cases": 8,
+      "draws": 8,
+      "max_trace": 1,
+      "products": 8,
+      "sha256": "69f3d4ab3feabc35bf593fe46df6939d5c0e001c24c148088a766292a26724b1",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/baby_gift": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "237a67f3ad75052699eb55fcb79a1ff1dd417d579de9937dc613aac5ed068041",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/butcher_gift": {
+      "cases": 10,
+      "draws": 10,
+      "max_trace": 1,
+      "products": 10,
+      "sha256": "bcf41d70e6ec8902efdbeff214fbf72a7fe5cd41ab86368771d6b3b173a01833",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/cartographer_gift": {
+      "cases": 4,
+      "draws": 4,
+      "max_trace": 1,
+      "products": 4,
+      "sha256": "f6e5dd67c809fd9f32054b30884a4e62da907117c89e62a2d72bb0bcc6e0b686",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/cleric_gift": {
+      "cases": 4,
+      "draws": 4,
+      "max_trace": 1,
+      "products": 4,
+      "sha256": "e221990cbf39f27b248398b320c93ca4c18888fe1f230730a05d12ecfe5788d8",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/farmer_gift": {
+      "cases": 6,
+      "draws": 6,
+      "max_trace": 1,
+      "products": 6,
+      "sha256": "922791b402e34a612f5bfb4a1303152fc77a7392ebf2743a31dd28974f640f1f",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/fisherman_gift": {
+      "cases": 4,
+      "draws": 4,
+      "max_trace": 1,
+      "products": 4,
+      "sha256": "f3ccc36912ede31fe00fcc63cf91b5b7225c633ce2d32c2b59636a26c7b12a05",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/leatherworker_gift": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "179068aa1b46ea8bc29ed9736a460b514d1525c61ccc521872f71e06eeb0fbaa",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/librarian_gift": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "ed2b440e583d350beec58dab6fa216f7dd5423698673ff5655b2f405fba0a4f1",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/mason_gift": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "a0bf48e362afc87187fa6c518b6466d755bccb19344d29694472277005e01fbe",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/shepherd_gift": {
+      "cases": 32,
+      "draws": 32,
+      "max_trace": 1,
+      "products": 32,
+      "sha256": "ea3067cb523a3505e764ef12c06ab64ef65e52328246a1e681e6338020c19d1f",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/toolsmith_gift": {
+      "cases": 8,
+      "draws": 8,
+      "max_trace": 1,
+      "products": 8,
+      "sha256": "07ef5cc44f37488ef6c40f3e43d97cc48688e5a84549651fbdce104e1f4286b3",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/unemployed_gift": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "25409ed8c8be6e0675f7998874b0b99101cb0d571f8d2e2b7ffbc3c234e41b20",
+      "states": 1
+    },
+    "minecraft:gameplay/hero_of_the_village/weaponsmith_gift": {
+      "cases": 6,
+      "draws": 6,
+      "max_trace": 1,
+      "products": 6,
+      "sha256": "2c3a326572c856ae44c60a38809f56865dbb00ac698ee92019edc914f9022ea9",
+      "states": 1
+    },
+    "minecraft:gameplay/panda_sneeze": {
+      "cases": 1400,
+      "draws": 1400,
+      "max_trace": 1,
+      "products": 2,
+      "sha256": "0a4c5514e5e845cbfdc184012ee7f41b90c6f1bd8e7897a9443971591e27eb84",
+      "states": 1
+    },
+    "minecraft:gameplay/sniffer_digging": {
+      "cases": 4,
+      "draws": 4,
+      "max_trace": 1,
+      "products": 4,
+      "sha256": "78829eb1f52f3d4b9c8ebc95058ed34932fcbedc16d30b18e04fd834e42bdbd6",
+      "states": 1
+    },
+    "minecraft:gameplay/turtle_grow": {
+      "cases": 2,
+      "draws": 0,
+      "max_trace": 0,
+      "products": 2,
+      "sha256": "605195c7b32c9d5dcb7f1965aa1bd7eb64a2cef614a996ba8133928cfbedb6a5",
+      "states": 1
+    }
+  },
+  "scope": "plain non-explosion, zero luck/fortune, known harvest; pre-delivery raw split stacks; no Java RNG parity",
+  "totals": {
+    "block_states": 464,
+    "cases": 12606,
+    "draws": 126444,
+    "products": 69138,
+    "states": 559,
+    "tables": 157
+  }
+}

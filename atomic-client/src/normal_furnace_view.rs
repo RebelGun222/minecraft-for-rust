@@ -507,7 +507,7 @@ mod replay {
         let cell = [1, 1, 5];
         check!(s.place_against(&mut w, cell, [1, 0, 5], hot(&s, Item::Furnace)?));
         check_eq!(w.material(cell), Some(Material::Furnace));
-        let target = crate::slab_practice::select(&w, [1.5, 2.62, 7.5], [0., -0.4, -1.], 5.)
+        let target = crate::survival_app::ordinary_target(&w, [1.5, 2.62, 7.5], [0., -0.4, -1.])
             .ok_or("Replay ray missed")?;
         check_eq!(target.cell, cell);
         check!(s.thermal.contains_key(&target.cell));
@@ -599,7 +599,7 @@ mod replay {
         check!(prior.thermal.is_empty());
         Ok(())
     }
-    /// Real v15 new ordinary world. No inventory setup, injected materials, or
+    /// Real v16 new ordinary world. No inventory setup, injected materials, or
     /// arbitrary output grant: all products travel through mine/pickup/grid/furnace.
     pub(crate) fn ordinary_iron_replay(root: &std::path::Path) -> Result<(), crate::Failure> {
         let d = tempfile::tempdir_in(root)?;
@@ -607,8 +607,10 @@ mod replay {
         let (mut w, mut s) = Survival::open(&path)?;
         s.save(&w, &path)?;
         let birth: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        check_eq!(birth["version"], 15);
-        check_eq!(birth["world"]["version"],12);
+        check_eq!(birth["version"], 16);
+        check_eq!(birth["world"]["version"],13);
+        check_eq!(birth["stochastic_ore_rng"]["lo"], "5d9fa095462ac77a");
+        check_eq!(birth["stochastic_ore_rng"]["hi"], "23bd3d16f45d2f73");
         check!(s.slots.iter().all(Option::is_none));
         for cell in [[0, 2, 4], [0, 1, 3], [0, 1, 2], [4, 1, 1], [5, 1, 1]] {
             check_eq!(
@@ -715,7 +717,7 @@ mod replay {
         check_eq!(s.slots[stone_pick].ok_or("Stone pick missing")?.wear, 3);
         let cell = [1, 1, 5];
         check!(s.place_against(&mut w, cell, [1, 0, 5], hot(&s, Item::Furnace)?));
-        let target = crate::slab_practice::select(&w, [1.5, 2.62, 7.5], [0., -0.4, -1.], 5.)
+        let target = crate::survival_app::ordinary_target(&w, [1.5, 2.62, 7.5], [0., -0.4, -1.])
             .ok_or("Furnace ray missed")?;
         check_eq!(target.cell, cell);
         let mut editor = Editor::new(cell);
@@ -845,7 +847,7 @@ mod replay {
             crate::thermal264::Station::Smoker
         );
         check!(w.material(a) != w.material(b));
-        let target = crate::slab_practice::select(&w, [1.5, 2.62, 5.5], [0., -0.55, -1.], 5.)
+        let target = crate::survival_app::ordinary_target(&w, [1.5, 2.62, 5.5], [0., -0.55, -1.])
             .ok_or("prepared station ray missed")?;
         check_eq!(target.cell, b);
         let mut blast_editor = Editor::new(a);
@@ -1034,7 +1036,7 @@ mod tests {
     #[test]
     fn iron_native_empty_furnace_break_retargets_anchor_if_lmb_is_held() {
         use crate::{Material, movement::Player, survival::Mining};
-        use crate::slab_practice::select;
+        use crate::survival_app::ordinary_target;
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("survival.json");
         // Byte-identical fixture from .github/atomic-iron264.ps1.
@@ -1043,7 +1045,7 @@ mod tests {
         let (mut w, mut s) = Survival::open(&path).unwrap();
         let player = Player::spawn(&w);
         let dir = [0., (-0.55_f64).sin(), -0.55_f64.cos()];
-        let aim = |w: &crate::World, p: &Player| select(w,p.eye().to_array().map(f64::from),dir,5.);
+        let aim = |w: &crate::World, p: &Player| ordinary_target(w,p.eye().to_array().map(f64::from),dir);
         for cell in [[0,1,3],[0,1,2],[0,0,2]] {
             assert_eq!(aim(&w,&player).unwrap().cell, cell);
             assert_eq!(s.mine_with_grounded(&mut w,Some(cell),true,0,23,true),Mining::Broken);
@@ -1113,15 +1115,20 @@ mod tests {
         let fixture=br#"{"version":1,"world":{"version":2,"blocks":[[0,0,1],[0,0,2],[0,0,3],[0,0,4],[0,0,5],[0,1,3]],"materials":[[[0,1,3],"crafting_table"]]},"slots":[{"item":"atomic:cobblestone","count":8,"wear":0},{"item":"atomic:wooden_pickaxe","count":1,"wear":0},{"item":"atomic:wood","count":1,"wear":0},{"item":"atomic:planks","count":1,"wear":0},null,null,null,null,null],"drops":[]}"#;
         std::fs::write(&p,fixture).unwrap();let (mut w,mut s)=Survival::open(&p).unwrap();
         let player=Player::spawn(&w);let dir=[0.,(-0.55_f64).sin(),-0.55_f64.cos()];
-        let aim=|w:&crate::World|crate::slab_practice::select(w,player.eye().to_array().map(f64::from),dir,5.).unwrap();
+        let aim=|w:&crate::World|crate::survival_app::ordinary_target(w,player.eye().to_array().map(f64::from),dir).unwrap();
         assert_eq!(aim(&w).cell,[0,1,3]);
+        let plan=crate::harvest264::dry_plan("minecraft:crafting_table",Some("minecraft:wooden_pickaxe"),0).unwrap();
+        assert_eq!((plan.ticks,plan.wear,plan.can_harvest),(75,1,true));
         assert_eq!(s.mine_with_grounded(&mut w,Some([0,1,3]),true,1,74,true),Mining::Progress(74,75));
+        assert_eq!(s.slots[1].unwrap().wear,0);
+        assert!(s.drops.is_empty());
         assert_eq!(s.mine_with_grounded(&mut w,Some([0,1,3]),true,1,1,true),Mining::Broken);
         assert_eq!(s.mine_with_grounded(&mut w,None,false,1,1,true),Mining::Idle);
         assert_eq!(s.pickup(player.position().to_array(),10),1);
         assert_eq!(s.count(Item::Workbench),1);
-        // Existing legacy wooden-pick versus non-pick block contract: no wear.
-        assert_eq!(s.slots[1].unwrap().wear,0);
+        // Correct plain tool plan charges one wear even for a nonmatching pick.
+        // Preserve the prior no-collateral floor and actual pickup assertions.
+        assert_eq!(s.slots[1].unwrap().wear,1);
         assert_eq!(aim(&w).cell,[0,0,2]);
         for z in 1..=5 {assert!(w.solid([0,0,z]));}
         assert_eq!(w.material([0,1,3]),None);
@@ -1153,7 +1160,7 @@ mod tests {
             let player = Player::spawn(&w);
             let dir = [0., (-0.55_f64).sin(), -0.55_f64.cos()];
             let ray = |w: &crate::World| {
-                crate::slab_practice::select(w, player.eye().to_array().map(f64::from), dir, 5.)
+                crate::survival_app::ordinary_target(w, player.eye().to_array().map(f64::from), dir)
                     .unwrap()
             };
             let q = ray(&w);
@@ -1171,7 +1178,7 @@ mod tests {
             let (w, s) = Survival::open(&p).unwrap();
             let player = Player::spawn(&w);
             let q =
-                crate::slab_practice::select(&w, player.eye().to_array().map(f64::from), dir, 5.)
+                crate::survival_app::ordinary_target(&w, player.eye().to_array().map(f64::from), dir)
                     .unwrap();
             assert_eq!(q.cell, placed);
             assert_eq!(s.thermal[&q.cell].station(), station);

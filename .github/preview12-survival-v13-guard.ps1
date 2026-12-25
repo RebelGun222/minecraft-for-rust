@@ -30,6 +30,21 @@ function New-Preview12NegativeControl([string]$healthyRaw) {
     if (($negative | ConvertFrom-Json).version -ne 13) {throw 'Negative version mutation failed'}
     return $negative
 }
+# The v16 writer adds a root RNG field. Frozen #12's strict serde Save
+# rejects it *before* version decode; a version-only v13 control does not
+# have the same source-defined error. This independent control changes only
+# the real healthy v12 copy by adding that one unknown field.
+function New-Preview12RngFieldNegativeControl([string]$HealthyRaw) {
+    $before=$HealthyRaw | ConvertFrom-Json
+    if($before.version -ne 12 -or $before.world.version -ne 9 -or $before.world.survival_format -cne 'atomic-survival-shared-v12' -or
+        $before.PSObject.Properties.Name -ccontains 'stochastic_ore_rng'){throw 'Expected accepted v12 source before independent unknown-field control'}
+    $r=[regex]::new('(\}\s*)$')
+    if($r.Matches($HealthyRaw).Count -ne 1){throw 'Ambiguous canonical v12 end brace'}
+    $negative=$r.Replace($HealthyRaw,',"stochastic_ore_rng":{"lo":"5d9fa095462ac77a","hi":"23bd3d16f45d2f73"}${1}',1)
+    $d=$negative|ConvertFrom-Json
+    if($d.version -ne 12 -or $d.world.version -ne 9 -or $d.stochastic_ore_rng.lo -cne '5d9fa095462ac77a' -or $d.stochastic_ore_rng.hi -cne '23bd3d16f45d2f73'){throw 'Unknown-field control mutation failed'}
+    return $negative
+}
 # Only an actively owned, empty, exactly named lock is represented by its
 # metadata during a live Windows handle. No save/other .lock is exempt from
 # opening and hashing. On process exit the same witness is read from disk;
@@ -216,7 +231,7 @@ try {
 } finally {$stream.Dispose()}
 '@
     $ocrEncoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ocrScript))
-    function V13Guard-ReadScreen([IntPtr]$w,[string]$label,[switch]$Healthy) {
+    function V13Guard-ReadScreen([IntPtr]$w,[string]$label,[switch]$Healthy,[switch]$UnknownRng) {
         $cr=[AtomicPreviewInput+Rect]::new()
         if (!$w -or ![AtomicPreviewInput]::GetClientRect($w,[ref]$cr) -or $cr.Right -lt 420 -or $cr.Bottom -lt 160) {throw 'No adequate native client rectangle for refusal'}
         $bitmap=[Drawing.Bitmap]::new($cr.Right,$cr.Bottom)
@@ -244,7 +259,11 @@ try {
             $bitmap.Save($full,[Drawing.Imaging.ImageFormat]::Png)
             # Fingerprint source-authored rendered text bands, not an arbitrary
             # dark screen. Detail crop covers the source-authored error; negative and real files must render the same denial.
-            $regions=@(@(18,13,([Math]::Min(780,$cr.Right-20)),41),@(18,62,([Math]::Min(780,$cr.Right-20)),29),@(18,98,125,32))
+            # Unknown-field detail ends with byte-dependent column number far
+            # beyond this bounded prefix; compare the source-authored error
+            # prefix, never demand equal column numbers from two file sizes.
+            $detailWidth=if($UnknownRng){[Math]::Min(420,$cr.Right-20)}else{[Math]::Min(780,$cr.Right-20)}
+            $regions=@(@(18,13,([Math]::Min(780,$cr.Right-20)),41),@(18,62,$detailWidth,29),@(18,98,125,32))
             $fingerprints=@();$ink=@()
             foreach($rect in $regions) {
                 $bytes=[Collections.Generic.List[byte]]::new();$n=0
@@ -278,7 +297,8 @@ try {
                 if (!$ocr.WaitForExit(12000)) {Stop-Process -Id $ocr.Id -Force;$null=$ocr.WaitForExit(3000);throw 'Local OCR timed out'}
                 $text=Get-Content -LiteralPath $stdout -Raw
                 $compact=([string]$text).ToLowerInvariant() -replace '[^a-z0-9]',''
-                $readable=$ocr.ExitCode -eq 0 -and $compact.Contains('atomicclientcouldnotopentheworld') -and $compact.Contains('unsupportedsurvivalsaveversionorinventory') -and $compact.Contains('escexit')
+                $detail=if($UnknownRng){'unknownfieldstochasticorerng'}else{'unsupportedsurvivalsaveversionorinventory'}
+                $readable=$ocr.ExitCode -eq 0 -and $compact.Contains('atomicclientcouldnotopentheworld') -and $compact.Contains($detail) -and $compact.Contains('escexit')
                 if ($readable) {Write-Host "Actual #12 refusal OCR ($label): $text; screenshot SHA $(Digest $full)"}
                 else {Write-Host "OCR unavailable/unreadable in $label; strict negative-control pixel signature required."}
             } catch {Write-Host "Local OCR unavailable in ${label}: $($_.Exception.Message); strict control signature required."} finally {$env:ATOMIC_GUARD12_OCR_FILE=$old}
@@ -363,49 +383,67 @@ try {
         Write-Host 'Historical Preview #12 F5 round-tripped the real healthy v12, then visibly refused actual v13 writer output; F5, Esc and normal close preserved v13/pre-v13 copies and all neighboring file bytes and timestamps.'
         if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
             # Reuse the already attested exact historical PE, actual client,
-            # healthy and unsupported-version pixel control (same old error).
+            # healthy control and a new source-defined unknown-RNG pixel control.
             # No additional update activation, network or historical binary.
-            if (!$env:ATOMIC_V15_GUARD_DIR) {throw 'Actual fresh v15 native writer export absent; old #12 downgrade not verified'}
-            $v15Dir=[IO.Path]::GetFullPath($env:ATOMIC_V15_GUARD_DIR)
-            if ((Split-Path $v15Dir -Parent) -ne $runner.TrimEnd('\') -or (Split-Path $v15Dir -Leaf) -notmatch '^preview12-geology-v15-guard-input-[0-9a-f]{32}$') {throw 'Unexpected v15 synthetic export path'}
-            $v15=Join-Path $v15Dir 'survival.json'
-            V13Guard-NoReparse $v15Dir;V13Guard-NoReparse $v15
-            function V15Guard-ExportWitness {
-                $members=@(Get-ChildItem -LiteralPath $v15Dir -Force)
-                if ($members.Count -ne 1 -or $members[0].PSIsContainer -or $members[0].FullName -cne $v15 -or $members[0].Length -gt 2MB) {throw 'Unexpected v15 export roster or bounded acceptance size'}
-                return (V13Guard-FileWitness $v15)
+            if (!$env:ATOMIC_V16_GUARD_DIR) {throw 'Actual fresh v16 native writer export absent; old #12 downgrade not verified'}
+            $v16Dir=[IO.Path]::GetFullPath($env:ATOMIC_V16_GUARD_DIR)
+            if ((Split-Path $v16Dir -Parent) -ne $runner.TrimEnd('\') -or (Split-Path $v16Dir -Leaf) -notmatch '^preview12-geology-v16-guard-input-[0-9a-f]{32}$') {throw 'Unexpected v16 synthetic export path'}
+            $v16=Join-Path $v16Dir 'survival.json'
+            V13Guard-NoReparse $v16Dir;V13Guard-NoReparse $v16
+            function V16Guard-ExportWitness {
+                $members=@(Get-ChildItem -LiteralPath $v16Dir -Force)
+                if ($members.Count -ne 1 -or $members[0].PSIsContainer -or $members[0].FullName -cne $v16 -or $members[0].Length -gt 2MB) {throw 'Unexpected v16 export roster or bounded acceptance size'}
+                return (V13Guard-FileWitness $v16)
             }
-            $v15Source=V15Guard-ExportWitness
+            $v16Source=V16Guard-ExportWitness
             . "$PSScriptRoot/atomic-fresh-geology264.ps1"
-            $r=Get-FreshGeologyRoster264 (Get-Content -LiteralPath $v15 -Raw | ConvertFrom-Json) -Excavated
-            if ($r.ContainsKey('0,0,5') -or $r.ContainsKey('0,-1,5') -or !$r.TryAdd('0,0,5','atomic:grass') -or !$r.TryAdd('0,-1,5','atomic:stone')) {throw 'Expected actual post-excavation v15 writer output'}
+            $r=Get-FreshGeologyRoster264 (Get-Content -LiteralPath $v16 -Raw | ConvertFrom-Json) -Excavated
+            if ($r.ContainsKey('0,0,5') -or $r.ContainsKey('0,-1,5') -or !$r.TryAdd('0,0,5','atomic:grass') -or !$r.TryAdd('0,-1,5','atomic:stone')) {throw 'Expected actual post-excavation v16 writer output'}
             Assert-InitialGeologyRoster264 $r
             V13Guard-Verify
             $neighbors=V13Guard-Snapshot -WithoutSave
-            # Only replace our own disposable previously verified v13 copy.
-            # Its independently exported source and v12 rollback stay guarded.
-            Remove-Item -LiteralPath $save
-            [IO.File]::Copy($v15,$save,$false)
-            if ((Digest $save) -cne (Digest $v15) -or (V13Guard-Snapshot -WithoutSave) -cne $neighbors) {throw 'v15 copy changed a neighbor'}
+            # Independent #12 strict-deserializer control: not v16 itself.
+            $rngControl=New-Preview12RngFieldNegativeControl $healthyRaw
+            [IO.File]::WriteAllText($save,$rngControl,[Text.UTF8Encoding]::new($false))
+            if((V13Guard-Snapshot -WithoutSave) -cne $neighbors){throw 'Unknown-RNG historical control changed a neighbor'}
             $installed=V13Guard-Snapshot
-            function V15Guard-Verify {
+            function V16Guard-Verify {
                 V13Guard-Verify
-                if ((V15Guard-ExportWitness) -cne $v15Source) {throw 'Historical #12 changed actual v15 writer export'}
+                if ((V16Guard-ExportWitness) -cne $v16Source) {throw 'Historical #12 changed actual v16 writer export'}
             }
-            V15Guard-Verify
+            V16Guard-Verify
             $returnedBefore=V13Guard-Count $returned;$titleBefore=V13Guard-Count $title;$readyBefore=V13Guard-Count $ready
             V13Guard-Open;Start-Sleep -Milliseconds 500
-            $geo=V13Guard-ReadScreen $client.MainWindowHandle 'actual-v15-opened';V15Guard-Verify
-            if ($geo.Signature -ceq $healthyScreen.Signature -or (!$geo.Ocr -and $geo.Signature -cne $controlScreen.Signature)) {throw 'Actual v15 refusal not independently witnessed'}
+            $rngScreen=V13Guard-ReadScreen $client.MainWindowHandle 'unknown-rng-control' -UnknownRng;V16Guard-Verify
+            if($rngScreen.Signature -ceq $healthyScreen.Signature -or $rngScreen.Signature -ceq $controlScreen.Signature){throw 'Unknown-RNG control did not independently render a distinguishable denial'}
             V13Guard-Key $client.MainWindowHandle 116 0x3f
-            $geoAfter=V13Guard-ReadScreen $client.MainWindowHandle 'actual-v15-after-f5';V15Guard-Verify
-            if ($geoAfter.Signature -cne $geo.Signature -or (V13Guard-Count $returned) -ne $returnedBefore) {throw 'Actual v15 refusal changed after F5'}
+            $rngAfter=V13Guard-ReadScreen $client.MainWindowHandle 'unknown-rng-control-after-f5' -UnknownRng;V16Guard-Verify
+            if($rngAfter.Signature -cne $rngScreen.Signature -or (V13Guard-Count $returned) -ne $returnedBefore){throw 'F5 changed historical unknown-field control'}
             V13Guard-Key $client.MainWindowHandle 27 0x01
             Wait-Log $Log $returned ($returnedBefore+1);Wait-Log $Log $title ($titleBefore+2)
-            V15Guard-Verify
+            V16Guard-Verify
             Close-Native $client;$client=$null;Wait-Log $Log $ready ($readyBefore+1)
-            V15Guard-Verify
-            Write-Host 'Historical Preview #12 visibly refused the actual native fresh v15/world12 excavation save; F5/Esc/exit preserved its source/copy and all neighboring files, including actual v12 backup and v13 source exports.'
+            V16Guard-Verify
+            # Only replace our own disposable previously verified control copy.
+            # Its independently exported source and v12 rollback stay guarded.
+            Remove-Item -LiteralPath $save
+            [IO.File]::Copy($v16,$save,$false)
+            if ((Digest $save) -cne (Digest $v16) -or (V13Guard-Snapshot -WithoutSave) -cne $neighbors) {throw 'v16 copy changed a neighbor'}
+            $installed=V13Guard-Snapshot
+            V16Guard-Verify
+            $returnedBefore=V13Guard-Count $returned;$titleBefore=V13Guard-Count $title;$readyBefore=V13Guard-Count $ready
+            V13Guard-Open;Start-Sleep -Milliseconds 500
+            $geo=V13Guard-ReadScreen $client.MainWindowHandle 'actual-v16-opened' -UnknownRng;V16Guard-Verify
+            if ($geo.Signature -ceq $healthyScreen.Signature -or (!$geo.Ocr -and $geo.Signature -cne $rngScreen.Signature)) {throw 'Actual v16 refusal not independently witnessed'}
+            V13Guard-Key $client.MainWindowHandle 116 0x3f
+            $geoAfter=V13Guard-ReadScreen $client.MainWindowHandle 'actual-v16-after-f5' -UnknownRng;V16Guard-Verify
+            if ($geoAfter.Signature -cne $geo.Signature -or (V13Guard-Count $returned) -ne $returnedBefore) {throw 'Actual v16 refusal changed after F5'}
+            V13Guard-Key $client.MainWindowHandle 27 0x01
+            Wait-Log $Log $returned ($returnedBefore+1);Wait-Log $Log $title ($titleBefore+2)
+            V16Guard-Verify
+            Close-Native $client;$client=$null;Wait-Log $Log $ready ($readyBefore+1)
+            V16Guard-Verify
+            Write-Host 'Historical Preview #12 visibly refused the actual native fresh v16/world13 excavation save; F5/Esc/exit preserved its source/copy and all neighboring files, including actual v12 backup and v13 source exports.'
         }
     } finally {
         if ($client -and !$client.HasExited) {Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue;$null=$client.WaitForExit(10000)}

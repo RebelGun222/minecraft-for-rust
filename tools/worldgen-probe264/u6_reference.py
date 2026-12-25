@@ -10,6 +10,7 @@ NAMES=("coal","iron","copper","gold","redstone","lapis","diamond","emerald","hig
 SELECT=(0,1,3,6,7)
 # Mapping chosen by canonical registered name, never infer an unknown block.
 CODES={1:0,72:1,74:2,76:3,70:4,9:5,10:6,20:7,21:8,50:9,51:10,52:11,54:12,58:13,56:14}
+ORES=(9,10,20,21,50,51,52,54,58,56)
 HOST=r'''
 #![allow(dead_code)]
 #[path="src/block.rs"] mod block;
@@ -91,7 +92,7 @@ def execute(source, cargo, raw=False):
                 overwritten=[old for old,new in zip(u5,original) if old!=new and old!=(1,0)]
                 coords={}
                 if seed==42:
-                    for ore in (9,10,20,21,50,51,52,54,58,56):
+                    for ore in ORES:
                         pts=[(idx%width-16, (idx//width)%32+y-96,idx//(width*32)-16) for idx,(i,st) in enumerate(accepted) if i==ore]
                         if pts: coords[str(ore)]=[list(p) for p in sorted(pts,key=lambda p:(-p[1],p[0]**2+(p[2]-5)**2,p))[:20]]
                 rows[f"{y}/{width}"]={"overwritten_nonstone":counts(overwritten),"sample_ore_coordinates":coords,"u5_counts":counts(u5),"admitted_counts":counts(accepted),"admitted_sha256":digest,"all_u6_counts":counts(complete),"omitted_individual_passes":omitted}

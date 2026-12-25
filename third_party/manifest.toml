@@ -80,13 +80,13 @@ license = "MIT"
 feature = "continuous AABB sweep and step-up"
 adapter = "atomic-client/src/movement.rs"
 verification = "cargo test --locked --manifest-path atomic-client/Cargo.toml and Atomic --atomic-verify"
-changes = "Adapted resolve_copying to Atomic world collision boxes and Aabb. Include sweep, step-up helpers, offset and expand_towards. No donor entity, resource, network or protocol code."
+changes = "Adapted resolve_copying to Atomic world collision boxes and Aabb. Include sweep, step-up helpers, offset and expand_towards. No donor entity, resource, network or protocol code. Local 26.4 adaptation: collect collision boxes via supplied world callback; compare the upstream f32 candidate height with the f32 cap so an exact 0.6 step is not rejected by promotion. Boundary/ceiling tests are included in the audited file. Original upstream digests unchanged."
 upstream = [
     { path = "crates/rc-physics/src/collide.rs", sha256 = "335819a7572e7a093aff9a30c4c94bba447c1d60f94f1f95319961a6b4f49e5d" },
     { path = "crates/rc-physics/src/lib.rs", sha256 = "3662059830ba10a3e5d015ea63cd72337ef9ea8771d0c06c99ee39ed4f8f89ef" },
 ]
 files = [
-    { path = "atomic-client/src/geometry/resolve.rs", sha256 = "7af41a8871abb1337b440b19eaf0a4eb5867f045268dea40a7f96872631076ae" },
+    { path = "atomic-client/src/geometry/resolve.rs", sha256 = "e08147213eb690a66b3a38fa782a32ff80347142374b0f166e2aadbe47b86eaa" },
 ]
 
 [[candidate]]

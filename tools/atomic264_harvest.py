@@ -108,7 +108,17 @@ def build(jar,hardness,go_items,reference):
             else: result[k]=[h,correct]
         for k,row in sorted(items.items()):
             c=row['components']
-            if 'minecraft:tool' not in c:continue
+            if 'minecraft:tool' not in c:
+                # The remaining known defaults are safe at bare-hand speed
+                # only while they have no default mining-relevant attribute.
+                # Preserve the generated schema; fail on a new attribute.
+                require(all(x['type'] in (
+                    'minecraft:armor','minecraft:armor_toughness',
+                    'minecraft:waypoint_transmit_range','minecraft:attack_speed',
+                    'minecraft:attack_damage','minecraft:knockback_resistance'
+                ) for x in c.get('minecraft:attribute_modifiers',[])),
+                    'unknown non-tool attribute '+k)
+                continue
             if k not in gt:
                 excluded_tools.append(k)
                 continue
@@ -133,7 +143,7 @@ def build(jar,hardness,go_items,reference):
                 and type(rules[1]['speed']) in (int,float) and 1<rules[1]['speed']<=12,'unknown ordinary rule '+k)
             tools[k]={'family':f,'tier':t,'mineable':mineable,'incorrect':incorrect,
                       'speed':rules[1]['speed'],'max_damage':wear,'wear':normalized['damage_per_block']}
-        require(set(tools)==set(gt) and len(excluded_tools)==10,'tool coverage changed')
+        require(set(tools)==set(gt) and len(excluded_tools)==10 and len(items)-len(tools)-len(excluded_tools)==1648,'tool coverage changed')
         # Follow precisely the declared tag closure, not unrelated source files.
         closure=set()
         def visit(tag):

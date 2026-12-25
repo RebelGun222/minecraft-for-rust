@@ -11,6 +11,26 @@ use crate::{
     survival::Stack,
 };
 
+/// Single admission predicate shared by the block's mining plan and its
+/// loot transaction. No new legacy per-block speed table or alternate route.
+pub(crate) fn admitted(world: &World, cell: Cell, practice: bool) -> bool {
+    if practice {
+        return false;
+    }
+    world.material(cell).is_some_and(|material| {
+        world.slab(cell).is_some()
+            || crate::ordinary_surface264::enabled(world, material, practice)
+            || matches!(
+                material,
+                Material::Wood
+                    | Material::Stone
+                    | Material::Cobblestone
+                    | Material::Planks
+                    | Material::CraftingTable
+                    | Material::IronOre
+            )
+    })
+}
 pub(crate) fn ordinary_block(
     world: &World,
     cell: Cell,
@@ -19,25 +39,11 @@ pub(crate) fn ordinary_block(
     eligibility: HarvestEligibility,
     receipt: &mut Option<String>,
 ) -> Option<Result<Option<(Item, u8)>, String>> {
-    if practice {
+    if !admitted(world, cell, practice) {
         return None;
     }
     let material = world.material(cell)?;
     let slab = world.slab(cell);
-    if slab.is_none()
-        && !crate::ordinary_surface264::enabled(world, material, practice)
-        && !matches!(
-            material,
-            Material::Wood
-                | Material::Stone
-                | Material::Cobblestone
-                | Material::Planks
-                | Material::CraftingTable
-                | Material::IronOre
-        )
-    {
-        return None;
-    }
     Some(resolve(
         world,
         cell,
@@ -63,6 +69,30 @@ pub(crate) fn plain_tool(held: Option<Stack>) -> PlainTool<'static> {
                 PlainTool::Unknown
             } else {
                 PlainTool::PlainItem(&item.java_key)
+            }
+        }
+    }
+}
+/// One exact dry plan for already admitted ordinary block identities. The
+/// plain-tool census determines whether a held item is a validated tier tool,
+/// a known non-tool, or an unsupported default tool. Do not silently flatten
+/// an excluded tool into bare-hand behavior or charge fictitious durability.
+pub(crate) fn plain_harvest_plan(
+    block_key: &str,
+    held: Option<Stack>,
+) -> Result<crate::harvest264::HarvestPlan, String> {
+    use crate::harvest264;
+    match plain_tool(held) {
+        PlainTool::Unknown => Err("Invalid ordinary plain tool stack".into()),
+        PlainTool::BareHand => harvest264::dry_plan(block_key, None, 0),
+        PlainTool::PlainItem(item_key) => {
+            if harvest264::tool(item_key).is_some() {
+                let stack = held.ok_or("Missing plain tool stack")?;
+                harvest264::dry_plan(block_key, Some(item_key), stack.wear)
+            } else if harvest264::plain_non_tool(item_key) {
+                harvest264::dry_plan(block_key, None, 0)
+            } else {
+                Err("Unsupported ordinary held item/tool".into())
             }
         }
     }
@@ -427,3 +457,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "ordinary_plain_harvest_tests.rs"]
+mod ordinary_plain_harvest_tests;

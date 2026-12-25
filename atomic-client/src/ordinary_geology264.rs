@@ -29,6 +29,10 @@ pub(super) enum Rock {
     DeepGold,
     DeepDiamond,
     DeepEmerald,
+    Copper,
+    DeepCopper,
+    Lapis,
+    DeepLapis,
 }
 
 fn mix64(mut h: u64) -> u64 {

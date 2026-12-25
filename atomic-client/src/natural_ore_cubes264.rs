@@ -5,11 +5,11 @@ use super::{BTreeMap, CubeEntry, Family, MinimumTool, OnceLock};
 use crate::{geometry::Aabb, harvest264, registry264, shapes264};
 use shapes264::{Channel, Evidence};
 
-fn build() -> Result<BTreeMap<String, CubeEntry>, String> {
+fn build(families: &[&str]) -> Result<BTreeMap<String, CubeEntry>, String> {
     let registry = registry264::registry();
     let shapes = shapes264::shapes();
     let mut out = BTreeMap::new();
-    for family in ["coal", "iron", "gold", "diamond", "emerald"] {
+    for &family in families {
         let tag = format!("minecraft:{family}_ores");
         for prefix in ["", "deepslate_"] {
             if prefix.is_empty() && matches!(family, "coal" | "iron") {
@@ -99,7 +99,15 @@ fn build() -> Result<BTreeMap<String, CubeEntry>, String> {
 
 pub(crate) fn natural_ore_cubes() -> &'static BTreeMap<String, CubeEntry> {
     static ORES: OnceLock<BTreeMap<String, CubeEntry>> = OnceLock::new();
-    ORES.get_or_init(|| build().expect("pinned ordinary-only ore geometry"))
+    ORES.get_or_init(|| {
+        build(&["coal", "iron", "gold", "diamond", "emerald"])
+            .expect("pinned ordinary-only ore geometry")
+    })
+}
+
+pub(crate) fn stochastic_ore_cubes() -> &'static BTreeMap<String, CubeEntry> {
+    static ORES: OnceLock<BTreeMap<String, CubeEntry>> = OnceLock::new();
+    ORES.get_or_init(|| build(&["copper", "lapis"]).expect("pinned stochastic dry ore geometry"))
 }
 
 #[cfg(test)]

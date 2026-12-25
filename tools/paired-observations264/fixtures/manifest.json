@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "target": {
+    "edition": "Java",
+    "version": "26.4"
+  },
+  "cases": [
+    {
+      "id": "D20.synthetic",
+      "context": {
+        "mode": "survival",
+        "clock": "game-logical-tick",
+        "ticks": [
+          0,
+          20
+        ],
+        "inputs": {
+          "cell": [
+            0,
+            1,
+            0
+          ],
+          "block": "example:test",
+          "tool": "empty"
+        }
+      },
+      "outputs": {
+        "inventory": {
+          "kind": "exact"
+        },
+        "state": {
+          "kind": "exact"
+        },
+        "position_x": {
+          "kind": "absolute-number",
+          "tolerance": 1e-06,
+          "unit": "blocks"
+        }
+      }
+    }
+  ]
+}

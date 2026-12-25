@@ -40,6 +40,11 @@ fn dry_grounded(player: &Player, world: &crate::World) -> bool {
         })
 }
 
+/// Single ordinary selection shared by the rendered frame and headless replays.
+pub(crate) fn ordinary_target(world: &crate::World, eye: [f64; 3], look: [f64; 3]) -> Option<crate::slab_practice::Selected> {
+    crate::slab_practice::select(world, eye, look, crate::player_profile264::BLOCK_REACH)
+}
+
 fn capture(value: bool) {
     set_cursor_grab(value);
     show_mouse(!value);
@@ -998,6 +1003,11 @@ pub async fn play_with_art_and_font(
     let (mut world, mut state) = match opening {
         Ok(game) => game,
         Err(e) => {
+            if !practice && std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1") {
+                // Receipt for deliberately corrupted disposable test copies. Do
+                // not print raw error details, user paths or file contents.
+                eprintln!("Atomic GUI ordinary open rejected: validation failed");
+            }
             app::error_screen(&e.to_string()).await;
             return;
         }
@@ -1116,19 +1126,14 @@ pub async fn play_with_art_and_font(
             if practice {
                 player.tick(&world, dir, is_key_pressed(KeyCode::Space), dt);
             } else {
-                player.tick_with_half_step(&world, dir, is_key_pressed(KeyCode::Space), dt);
+                player.tick_ordinary(&world, dir, is_key_pressed(KeyCode::Space), dt);
             }
         }
         let eye = player.eye();
         let slab_target = if practice {
             None
         } else {
-            crate::slab_practice::select(
-                &world,
-                eye.to_array().map(f64::from),
-                look.to_array().map(f64::from),
-                5.,
-            )
+            ordinary_target(&world, eye.to_array().map(f64::from), look.to_array().map(f64::from))
         };
         let target = if practice {
             hit(&world, eye.to_array(), look.to_array(), 5.)
@@ -1591,7 +1596,7 @@ pub async fn play_with_art_and_font(
             // This measures the game load and first submitted frame on the
             // actual runner, not display scanout, player GPU speed or FPS.
             report_geo_frame=false;
-            eprintln!("Atomic GUI ordinary frame ready: geology v{}",if world.ore_geology {15} else {14});
+            eprintln!("Atomic GUI ordinary frame ready: geology v{}",if world.stochastic_ore_geology {16} else if world.ore_geology {15} else {14});
             eprintln!("Atomic GUI geology host: load-through-first-frame={}ms meshes={}",opening_started.elapsed().as_millis(),geometry.len());
         }
     }
@@ -1606,14 +1611,14 @@ mod tests {
         let (mut w,mut s)=Survival::new_ordinary().unwrap();
         let mut p=Player::spawn(&w);
         let default_look=vec3(0.,(-0.55_f32).sin(),-(-0.55_f32).cos());
-        assert_eq!(crate::slab_practice::select(&w,p.eye().to_array().map(f64::from),default_look.to_array().map(f64::from),5.).map(|r|r.cell),Some([0,2,4]));
+        assert_eq!(ordinary_target(&w,p.eye().to_array().map(f64::from),default_look.to_array().map(f64::from)).map(|r|r.cell),Some([0,2,4]));
         let look=vec3(0.,(-1.54_f32).sin(),-(-1.54_f32).cos());
-        let ray=|p:&Player,w:&crate::World|crate::slab_practice::select(w,p.eye().to_array().map(f64::from),look.to_array().map(f64::from),5.).map(|r|r.cell);
+        let ray=|p:&Player,w:&crate::World|ordinary_target(w,p.eye().to_array().map(f64::from),look.to_array().map(f64::from)).map(|r|r.cell);
         let cover=[0,0,5]; let stone=[0,-1,5];
         assert_eq!(ray(&p,&w),Some(cover));
         let grounded=dry_grounded(&p,&w); assert!(grounded);
         assert!(matches!(s.mine_with_grounded(&mut w,Some(cover),true,0,100,grounded),Mining::Broken));
-        for _ in 0..40 { p.tick_with_half_step(&w,Vec3::ZERO,false,0.05); }
+        for _ in 0..40 { p.tick_ordinary(&w,Vec3::ZERO,false,0.05); }
         let grounded=dry_grounded(&p,&w);assert!(grounded);
         assert_eq!(ray(&p,&w),Some(stone));
         assert_eq!(w.material(stone),Some(crate::Material::Stone));
@@ -1635,10 +1640,10 @@ mod tests {
         let world = crate::World::starter();
         let mut player = Player::spawn(&world);
         assert!(dry_grounded(&player, &world));
-        player.tick_with_half_step(&world, Vec3::ZERO, true, 0.05);
+        player.tick_ordinary(&world, Vec3::ZERO, true, 0.05);
         assert!(!dry_grounded(&player, &world));
         for _ in 0..50 {
-            player.tick_with_half_step(&world, Vec3::ZERO, false, 0.05);
+            player.tick_ordinary(&world, Vec3::ZERO, false, 0.05);
         }
         assert!(dry_grounded(&player, &world));
     }
@@ -1790,3 +1795,90 @@ mod fresh_geo_controls_tests;
 #[cfg(test)]
 #[path = "ordinary_ore_fuel_tests.rs"]
 mod ordinary_ore_fuel_tests;
+
+#[cfg(test)]
+mod interaction_boundary_tests {
+    use super::*;
+    use crate::{World, geometry::SlabKind};
+
+    #[test]
+    fn ordinary_reach_faces_at_positive_and_negative_coordinates() {
+        // Independent expected distance from an exact horizontal or vertical axis.
+        for (c, sign) in [([6, 3, 5], 1.), ([-7, 3,-6], -1.)] {
+            for slab in [false,true] {
+                let mut w=World::starter();
+                if slab { assert!(w.put_slab(c,SlabKind::Bottom)); }
+                else { assert!(w.place(c,Material::Stone)); }
+                let face=f64::from(c[0])+if sign>0. {0.}else{1.};
+                for distance in [4.49,4.5,4.51,4.75,5.] {
+                    let eye=[face-sign*distance,f64::from(c[1])+0.25,f64::from(c[2])+0.5];
+                    let sight=[sign,0.,0.];
+                    let actual=ordinary_target(&w,eye,sight);
+                    assert_eq!(actual.map(|h|h.cell),(distance<=4.5).then_some(c),"horizontal {c:?} slab={slab} distance {distance}");
+                    // A legacy arbitrary-length ray still sees this target.
+                    assert_eq!(crate::slab_practice::select(&w,eye,sight,5.).map(|h|h.cell),Some(c));
+                }
+                let face_y=f64::from(c[1])+if slab {0.5}else{1.};
+                for distance in [4.49,4.5,4.51,4.75,5.] {
+                    let eye=[f64::from(c[0])+0.5,face_y+distance,f64::from(c[2])+0.5];
+                    let sight=[0.,-1.,0.];
+                    assert_eq!(ordinary_target(&w,eye,sight).map(|h|h.cell),(distance<=4.5).then_some(c),"top {c:?} slab={slab} distance {distance}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn grounded_ordinary_frame_ray_rejects_far_edit_and_persists_near_edit() {
+        let d=tempfile::tempdir().unwrap();
+        let path=d.path().join("ordinary-ray.json");
+        let mut w=World::starter();
+        let c=[0,2,0];
+        assert!(w.place(c,Material::Wood));
+        let mut s=Survival::new();
+        s.slots[0]=Some(Stack{item:Item::Planks,count:1,wear:0});
+        s.save(&w,&path).unwrap();
+        let before=std::fs::read(&path).unwrap();
+        let mut p=Player::spawn(&w);
+        assert_eq!(p.position(),vec3(0.5,1.,5.5));
+        let aim=|w:&World,p:&Player|ordinary_target(w,p.eye().to_array().map(f64::from),[0.,0.,-1.]);
+        assert_eq!(aim(&w,&p).unwrap().cell,c);
+        for _ in 0..2 {p.tick_ordinary(&w,Vec3::Z,false,0.05);}
+        assert!(dry_grounded(&p,&w));
+        assert!((4.5..5.).contains(&(p.eye().z-1.)));
+        assert!(crate::slab_practice::select(&w,p.eye().to_array().map(f64::from),[0.,0.,-1.],5.).is_some());
+        let target=aim(&w,&p);
+        assert!(target.is_none());
+        let hud=target.and_then(|t|w.block_at(t.cell)).map(crate::ordinary_hud264::target_key);
+        assert_eq!(hud,None);
+        // Exactly the frame's pre-edit selection; no idle tick can remove, place,
+        // consume an item or create a drop when the target is out of range.
+        assert_eq!(s.mine_with_grounded(&mut w,target.map(|t|t.cell),true,1,200,true),Mining::Idle);
+        assert!(w.solid(c)&&!w.solid([0,2,1]));
+        assert_eq!(s.count(Item::Planks),1);
+        assert!(s.drops.is_empty());
+        s.save(&w,&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(),before);
+        for _ in 0..4 {p.tick_ordinary(&w,-Vec3::Z,false,0.05);}
+        let target=aim(&w,&p).unwrap();
+        assert_eq!(target.cell,c);
+        assert_eq!(crate::ordinary_hud264::target_key(w.block_at(c).unwrap()),"atomic:wood");
+        let face=target.hit.face.unwrap();
+        let mut neighbor=target.cell;
+        neighbor[face.axis]+=if face.positive{1}else{-1};
+        assert_eq!(neighbor,[0,2,1]);
+        assert!(p.can_place(neighbor)&&s.place_against(&mut w,neighbor,c,0));
+        assert_eq!(s.count(Item::Planks),0);
+        let target=aim(&w,&p).unwrap();
+        assert_eq!(target.cell,neighbor);
+        assert_eq!(s.mine_with_grounded(&mut w,Some(target.cell),true,1,200,true),Mining::Broken);
+        assert!(!w.solid(neighbor)&&w.solid(c));
+        s.save(&w,&path).unwrap();
+        let bytes=std::fs::read(&path).unwrap();
+        let (w,s)=Survival::open(&path).unwrap();
+        assert!(!w.solid(neighbor)&&w.solid(c));
+        assert_eq!(s.drops.len(),1);
+        s.save(&w,&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(),bytes);
+    }
+
+}

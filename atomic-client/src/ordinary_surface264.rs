@@ -2,65 +2,34 @@
 //! Reuse pinned 26.4 harvest and deterministic loot engines; legacy worlds
 //! retain their previous no-drop surface behavior. No spread, snow, moisture,
 //! enchantments or alternate grass states are represented here.
-use crate::{
-    Material, World,
-    catalog::{Item, catalog},
-    harvest264::{self, HarvestPlan},
-    loot_program264::PlainTool,
-    ordinary_loot264::plain_tool,
-    survival::Stack,
-};
+use crate::{Material, World};
 
 pub(crate) fn enabled(world: &World, block: Material, practice: bool) -> bool {
     !practice && world.ore_geology && matches!(block, Material::Grass | Material::Dirt)
 }
 
-/// Exact dry tool facts are already shared with the other normal mining
-/// adapters. Only known plain non-tool stacks use the bare-hand speed; a
-/// different/unknown tool must not be silently treated as bare hand.
-pub(crate) fn plan(block: Material, held: Option<Stack>) -> Result<HarvestPlan, String> {
+// Keep the narrow surface comparator visible to existing diagnostic tests;
+// production now reaches the same common plan via the ordinary route admission.
+#[cfg(test)]
+pub(crate) fn plan(
+    block: Material,
+    held: Option<crate::survival::Stack>,
+) -> Result<crate::harvest264::HarvestPlan, String> {
     let key = match block {
         Material::Grass => "minecraft:grass_block",
         Material::Dirt => "minecraft:dirt",
         _ => return Err("Not an admitted ordinary surface block".into()),
     };
-    match plain_tool(held) {
-        PlainTool::Unknown => Err("Invalid ordinary surface tool stack".into()),
-        PlainTool::BareHand => harvest264::dry_plan(key, None, 0),
-        PlainTool::PlainItem(item_key) => {
-            let stack = held.ok_or("Missing plain surface held item")?;
-            if harvest264::tool(item_key).is_some() {
-                harvest264::dry_plan(key, Some(item_key), stack.wear)
-            } else if matches!(
-                stack.item,
-                Item::Log
-                    | Item::Planks
-                    | Item::Stick
-                    | Item::Workbench
-                    | Item::Cobblestone
-                    | Item::CobblestoneSlab
-                    | Item::RawIron
-                    | Item::Coal
-                    | Item::Furnace
-                    | Item::IronIngot
-                    | Item::Named("minecraft:dirt" | "minecraft:stone")
-            ) && catalog().item(stack.item).durability == 0
-            {
-                harvest264::dry_plan(key, None, 0)
-            } else {
-                Err("Unsupported ordinary surface held item/tool".into())
-            }
-        }
-    }
+    crate::ordinary_loot264::plain_harvest_plan(key, held)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         Cell,
+        catalog::{Item, catalog},
         registry264::registry,
-        survival::{Mining, Survival},
+        survival::{Mining, Stack, Survival},
     };
 
     #[test]

@@ -49,7 +49,7 @@ function Test-NormalFurnace264($Launcher,[switch]$Quick) {
         $state=Save-And-Read $w $save
         Assert-Count $state 'atomic:crafting_table' 1
         if (@($state.world.materials | Where-Object { $_ -and $_[1] -eq 'crafting_table' }).Count -ne 0 -or
-            (Get-ItemStack $state 'atomic:wooden_pickaxe').wear -ne 0 -or
+            (Get-ItemStack $state 'atomic:wooden_pickaxe').wear -ne 1 -or
             (($state.world.blocks | ForEach-Object {$_ -join ','} | Sort-Object) -join ';') -ne '0,0,1;0,0,2;0,0,3;0,0,4;0,0,5') {throw 'Workbench did not break exactly once without harming the next ray block'}
         Choose-Item $w $state 'atomic:furnace'
         Slab-Click $w -Right

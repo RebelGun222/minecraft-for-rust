@@ -1,0 +1,920 @@
+{
+  "counts": {
+    "minecraft:barter:denied": 1,
+    "minecraft:barter:source": 1,
+    "minecraft:block:denied": 125,
+    "minecraft:block:source": 1226,
+    "minecraft:block:v1": 1039,
+    "minecraft:block:v2": 62,
+    "minecraft:chest:denied": 35,
+    "minecraft:chest:source": 58,
+    "minecraft:chest:v2": 23,
+    "minecraft:entity:denied": 58,
+    "minecraft:entity:source": 110,
+    "minecraft:entity:v2": 52,
+    "minecraft:fishing:denied": 3,
+    "minecraft:fishing:source": 4,
+    "minecraft:fishing:v2": 1,
+    "minecraft:gift:denied": 2,
+    "minecraft:gift:source": 21,
+    "minecraft:gift:v2": 19
+  },
+  "denied": [
+    [
+      "minecraft:blocks/acacia_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/amethyst_cluster",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/attached_melon_stem",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/attached_pumpkin_stem",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/azalea_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/barrel",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/beacon",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/bee_nest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/beehive",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/beetroots",
+      "unverified bonus formula"
+    ],
+    [
+      "minecraft:blocks/birch_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/black_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/black_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/blast_furnace",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/blue_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/blue_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/brewing_stand",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/brown_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/brown_mushroom_block",
+      "unsupported integer provider"
+    ],
+    [
+      "minecraft:blocks/brown_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/bush",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/carrots",
+      "unverified bonus formula"
+    ],
+    [
+      "minecraft:blocks/cherry_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/chorus_flower",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/cobweb",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/creeper_head",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/cyan_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/cyan_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/dark_oak_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/dead_bush",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/decorated_pot",
+      "unsupported entry minecraft:dynamic"
+    ],
+    [
+      "minecraft:blocks/dispenser",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/dragon_head",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/dropper",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/enchanting_table",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/exposed_copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/exposed_copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/fern",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/flowering_azalea_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/furnace",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/gilded_blackstone",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/glow_lichen",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/gravel",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/gray_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/gray_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/green_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/green_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/hanging_roots",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/hopper",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/jungle_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/large_fern",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/light_blue_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/light_blue_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/light_gray_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/light_gray_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/lime_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/lime_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/magenta_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/magenta_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/mangrove_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/melon_stem",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/nether_sprouts",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/nether_wart",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/oak_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/orange_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/orange_poplar_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/orange_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/oxidized_copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/oxidized_copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/pale_hanging_moss",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/pale_oak_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/piglin_head",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/pink_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/pink_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/pitcher_crop",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/player_head",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/potatoes",
+      "unverified bonus formula"
+    ],
+    [
+      "minecraft:blocks/pumpkin_stem",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/purple_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/purple_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/red_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/red_mushroom_block",
+      "unsupported integer provider"
+    ],
+    [
+      "minecraft:blocks/red_poplar_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/red_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/resin_clump",
+      "additive count"
+    ],
+    [
+      "minecraft:blocks/sculk_vein",
+      "additive count"
+    ],
+    [
+      "minecraft:blocks/seagrass",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/short_dry_grass",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/short_grass",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/skeleton_skull",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/small_dripleaf",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/smoker",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/snow",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/spruce_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/tall_dry_grass",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/tall_grass",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/tall_seagrass",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/trapped_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/twisting_vines",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/twisting_vines_plant",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/vine",
+      "unknown predicate ref"
+    ],
+    [
+      "minecraft:blocks/waxed_copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/waxed_copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/waxed_exposed_copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/waxed_exposed_copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/waxed_oxidized_copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/waxed_oxidized_copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/waxed_weathered_copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/waxed_weathered_copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/weathered_copper_chest",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/weathered_copper_golem_statue",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/weeping_vines",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/weeping_vines_plant",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/wheat",
+      "unverified bonus formula"
+    ],
+    [
+      "minecraft:blocks/white_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/white_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/wither_skeleton_skull",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/yellow_banner",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/yellow_poplar_leaves",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:blocks/yellow_shulker_box",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:blocks/zombie_head",
+      "unsupported modifier minecraft:copy_components"
+    ],
+    [
+      "minecraft:chests/abandoned_camp_common_chest",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:chests/abandoned_camp_secret_chest",
+      "unsupported modifier minecraft:set_potion"
+    ],
+    [
+      "minecraft:chests/abandoned_mineshaft",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/ancient_city",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/ancient_city_ice_box",
+      "unsupported modifier minecraft:set_stew_effect"
+    ],
+    [
+      "minecraft:chests/bastion_bridge",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/bastion_hoglin_stable",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/bastion_other",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/bastion_treasure",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/buried_treasure",
+      "non-block pool modifiers"
+    ],
+    [
+      "minecraft:chests/desert_pyramid",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/end_city_treasure",
+      "unsupported modifier minecraft:enchant_with_levels"
+    ],
+    [
+      "minecraft:chests/igloo_chest",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:chests/jungle_temple",
+      "unsupported modifier minecraft:enchant_with_levels"
+    ],
+    [
+      "minecraft:chests/pillager_outpost",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/ruined_portal",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/shipwreck_map",
+      "unsupported modifier minecraft:exploration_map"
+    ],
+    [
+      "minecraft:chests/shipwreck_supply",
+      "unsupported modifier minecraft:set_stew_effect"
+    ],
+    [
+      "minecraft:chests/simple_dungeon",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/stronghold_corridor",
+      "unsupported modifier minecraft:enchant_with_levels"
+    ],
+    [
+      "minecraft:chests/stronghold_crossing",
+      "unsupported modifier minecraft:enchant_with_levels"
+    ],
+    [
+      "minecraft:chests/stronghold_library",
+      "unsupported modifier minecraft:enchant_with_levels"
+    ],
+    [
+      "minecraft:chests/trial_chambers/corridor",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/trial_chambers/intersection",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/trial_chambers/intersection_barrel",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/trial_chambers/reward",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:chests/trial_chambers/reward_common",
+      "unsupported modifier minecraft:set_potion"
+    ],
+    [
+      "minecraft:chests/trial_chambers/reward_ominous",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:chests/trial_chambers/reward_ominous_common",
+      "unsupported modifier minecraft:set_potion"
+    ],
+    [
+      "minecraft:chests/trial_chambers/reward_ominous_rare",
+      "unsupported modifier minecraft:enchant_with_levels"
+    ],
+    [
+      "minecraft:chests/trial_chambers/reward_rare",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:chests/trial_chambers/supply",
+      "unsupported modifier minecraft:set_potion"
+    ],
+    [
+      "minecraft:chests/underwater_ruin_big",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/underwater_ruin_small",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:chests/woodland_mansion",
+      "unsupported modifier minecraft:enchant_randomly"
+    ],
+    [
+      "minecraft:entities/blaze",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/bogged",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/breeze",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/camel_husk",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/cave_spider",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/chicken",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/cod",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/copper_golem",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/cow",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/creeper",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/dolphin",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/donkey",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/drowned",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/elder_guardian",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/enderman",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/evoker",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/frostbite",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/ghast",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/glow_squid",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/guardian",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/hoglin",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/horse",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/husk",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/llama",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/magma_cube",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/mooshroom",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/mule",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/nautilus",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/parched",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/parrot",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/phantom",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/pig",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/pillager",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/polar_bear",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/pufferfish",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/rabbit",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/salmon",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/sheep",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/shulker",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/skeleton",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/skeleton_horse",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/slime",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/spider",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/squid",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/stray",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/strider",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/trader_llama",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/tropical_fish",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/turtle",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/vindicator",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/witch",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/wither_skeleton",
+      "unsupported integer provider"
+    ],
+    [
+      "minecraft:entities/zoglin",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/zombie",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/zombie_horse",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/zombie_nautilus",
+      "non-block context-dependent condition"
+    ],
+    [
+      "minecraft:entities/zombie_villager",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:entities/zombified_piglin",
+      "unsupported modifier minecraft:enchanted_count_increase"
+    ],
+    [
+      "minecraft:gameplay/chicken_lay",
+      "unsupported entry minecraft:alternatives"
+    ],
+    [
+      "minecraft:gameplay/fishing",
+      "unknown/missing fields"
+    ],
+    [
+      "minecraft:gameplay/fishing/junk",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:gameplay/fishing/treasure",
+      "unsupported modifier minecraft:set_damage"
+    ],
+    [
+      "minecraft:gameplay/hero_of_the_village/fletcher_gift",
+      "unsupported modifier minecraft:set_potion"
+    ],
+    [
+      "minecraft:gameplay/piglin_bartering",
+      "unsupported modifier minecraft:enchant_randomly"
+    ]
+  ]
+}

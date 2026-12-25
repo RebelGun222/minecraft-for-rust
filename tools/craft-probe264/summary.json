@@ -32,7 +32,7 @@
   },
   "unresolved": "No known discrepancy in the bounded fixture. Vanilla Java 26.4 replay not performed; specialized and component-bearing crafting remain outside the plain matcher.",
   "matcher_blob_sha256": {
-    "atomic-client/src/rules/mod.rs": "a9af2ccd3d9cbd3f5ef77c996d7a645db0d294fd1005ba24bccbea2288d1022c",
+    "atomic-client/src/rules/mod.rs": "7d87f17804d8d6540e43fb87ce379447bb2de057bfc002933a8ed417e4533ce0",
     "atomic-client/src/rules/grid.rs": "e3cafe998f45bdcfc298b37157f262ad091f57997648b8736edcda780e5956e4",
     "atomic-client/src/registry264.rs": "3fe4ed40b610bb0f6eba7e9737e83cc344b10029291faa953ff047ca0bd9099d",
     "atomic-client/src/recipe_index264.rs": "d8cf3592c2f390f01597ab7d9ccbbd523a5e732a2cd6f5b99de56d1a99c4e056",

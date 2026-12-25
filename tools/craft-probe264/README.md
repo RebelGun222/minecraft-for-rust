@@ -107,3 +107,11 @@ This is not a proof over all possible grids, recipe acquisition in game,
 specialized recipes, custom components, Java selection priority, or network
 click parity. Ordinary Survival mouse remainder tests and their fix are
 separate game tests in the package, not part of this dry matcher oracle.
+
+### Current matcher receipt
+The sole matcher-blob receipt changed with the added documentation and test-only
+legacy loot comparison in `rules/mod.rs` (916b99ef). No fixture, expected result,
+source SHA or byte-equality test changed. A complete audit rechecks all seven
+matcher blobs and exports four controlled namespaces from that exact tree, including
+compile-time numeric fixtures used by other unit modules. Historical mode still
+uses the separately preserved original matcher receipt and expected results.

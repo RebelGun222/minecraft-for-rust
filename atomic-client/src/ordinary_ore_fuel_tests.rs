@@ -43,7 +43,7 @@ fn slot(s: &Survival, item: Item) -> usize {
 fn actual_ordinary_ore_drops_fuel_normal_editor_and_persist() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("survival.json");
-    let (mut w, mut s) = Survival::new_ordinary().unwrap();
+    let (mut w, mut s) = Survival::new_ordinary_v15().unwrap();
     // Prepared physical reachable witness only, no altered production seed.
     let ore = [1, 1, 5];
     let iron = [-1, 1, 5];

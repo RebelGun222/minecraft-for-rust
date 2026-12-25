@@ -1,0 +1,15 @@
+{
+  "status": "green",
+  "build": 17,
+  "repository": "RebelGun222/minecraft-for-rust",
+  "repository_id": 1502503760,
+  "commit": "84632924c6750d13157ffa6acd511766f436a7da",
+  "tree": "6b83f946430953084831edbbf932ec6fc471d255",
+  "run": 51832202104,
+  "workflow": ".github/workflows/atomic-integration.yml",
+  "artifact": 17868325825,
+  "pe_size": 7995904,
+  "pe_sha256": "1e210c686f0dc6563afddcccf49ef2f17a8c328b061c37c577be3d2a69c5a8cf",
+  "zip_size": 2502235,
+  "zip_sha256": "2bb4fb727f2b44cde45d48168ec88919dfdf8ef09b62160da8d725f71d4b653a"
+}

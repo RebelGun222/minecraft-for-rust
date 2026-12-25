@@ -19,7 +19,7 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     # One native run also includes cold menu restarts, two thermal stations, real mouse leftovers and rollback.
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       # Separate preview distribution. Numeric ID is monotonic for future preview prereleases.
       # This job has no publish step or release credentials.
@@ -34,10 +34,14 @@ jobs:
           python-version: '3.13'
       - run: rustup toolchain install 1.101.0 --profile minimal
       - run: rustup override set 1.101.0
+      - name: Verify every tracked byte against a genuine Git Windows-style checkout
+        run: python -B tools/verify_checkout_bytes.py
       - run: python -B -m unittest discover -s tools -v
       - run: python -B -m unittest discover -s tools/cube-admission264 -v
       - run: python -B -m unittest discover -s tools/craft-probe264 -v
       - run: python -B -m unittest discover -s tools/worldgen-probe264 -v
+      - run: python -B -m unittest discover -s tools/paired-observations264 -v
+      - run: python -B tools/ore-admission264/verify_v16.py
       - run: python -B tools/atomic264_station_admission.py
       - name: Post-publication preview checker (synthetic metadata only; no release access)
         shell: pwsh
@@ -45,6 +49,9 @@ jobs:
       - name: Historical #12 refusal controls (synthetic only)
         shell: pwsh
         run: ./.github/test-preview12-survival-v13-guard.ps1
+      - name: Historical #17 refusal contracts (synthetic only)
+        shell: pwsh
+        run: ./.github/test-preview17-survival-v16-guard.ps1
       - name: Independent fixture cleanup verifier (synthetic scenarios; not a native GUI pass)
         shell: pwsh
         run: ./.github/test-independent-fixture264.ps1
@@ -97,9 +104,15 @@ jobs:
               ($geo.first_oak_logs_after_two_reopens -join ',') -cne '1,1') {
             throw 'Packaged fresh-world generation or real new-player mining and save replay differs'
           }
-          if ($geo.fresh_total_cells -ne 74762 -or ($geo.final_layers.cells -join ',') -cne '32768,32768,8192' -or
-              ($geo.final_layers.sha256 -join ',') -cne '944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983,7c5fd87ab07934ecfaa756f40097030635fbc6be2d17127e0bd3e720f11c4252,5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f') {
+          if (($geo.world_schema -join ',') -cne '16,13' -or $geo.fresh_ore_rng.lo -cne '5d9fa095462ac77a' -or $geo.fresh_ore_rng.hi -cne '23bd3d16f45d2f73' -or $geo.final_layers[1].counts_by_class[15] -ne 71 -or $geo.fresh_total_cells -ne 74762 -or ($geo.final_layers.cells -join ',') -cne '32768,32768,8192' -or
+              ($geo.final_layers.sha256 -join ',') -cne '944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983,9f4d311d2ab52f02106c36513a927a25720f6c1d469e696c13d6690cb4bbf4c9,5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f') {
             throw 'The packaged fresh world does not contain the three complete independently witnessed source volumes'
+          }
+          $copper = $record.ordinary_copper_transactions_26_4
+          if (($copper.amounts -join ',') -cne '2,2' -or ($copper.ticks -join ',') -cne '15,15' -or $copper.wear -ne 2 -or
+              $copper.earned_raw_copper -ne 4 -or $copper.checked_reopens -ne 2 -or ($copper.final_rng -join ',') -cne '6b132468059ca97e,1659f4d847b8716c' -or
+              ($copper.natural_cells[0] -join ',') -cne '-7,-43,-5' -or ($copper.natural_cells[1] -join ',') -cne '-8,-43,-5') {
+            throw 'Prepared pick transaction in the release launcher lost ore timing, multi-item output, durability, persisted RNG or exact reopens'
           }
           $tp = $record.loot_named_component_absent_26_4
           if (($tp.validated_owners -join ',') -cne 'minecraft:furnace,minecraft:blast_furnace,minecraft:smoker' -or $tp.tool_contexts_per_owner -ne 2) {
@@ -133,10 +146,22 @@ jobs:
           $historical12=Join-Path $env:RUNNER_TEMP 'history-12/Atomic-26.4-Preview.exe'
           python -B tools/atomic_preview_baseline.py --build 12 --output $historical12
           if ($LASTEXITCODE) {throw 'Exact known-good #12 binary required; no rebuilt substitute'}
+      - name: Cache the exact archived #17 for v16 rollback validation
+        id: prior17
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          ATOMIC_CI_READ_TOKEN: ${{ github.token }}
+        run: |
+          $historical17=Join-Path $env:RUNNER_TEMP 'history-17/Atomic-26.4-Preview.exe'
+          python -B tools/preview17_baseline.py --output $historical17
+          if ($LASTEXITCODE) {throw 'Exact known-good #17 unavailable; rollback BLOCKED'}
       - name: Native Windows launcher, menus, gameplay and persistence
         if: runner.os == 'Windows'
         shell: pwsh
         env:
+          ATOMIC_PRIOR17_RETRIEVAL: ${{ steps.prior17.outcome }}
           ATOMIC_PRIOR12_RETRIEVAL: ${{ steps.prior12.outcome }}
         run: |
           $env:ATOMIC_PREVIEW_TEST = '1'
@@ -177,6 +202,12 @@ jobs:
             pwsh -NoLogo -NoProfile -File ./.github/atomic-preview-update.ps1 -Historical12Guard -Candidate $env:ATOMIC_TEST_EXE -ExpectedHash $env:EXPECTED_HASH -HistoricalExe $historical12
             if ($LASTEXITCODE) {throw 'Independent authentic #12 Survival v13 guard failed'}
           } catch { $failures.Add("Historical #12 Survival refusal: $($_.Exception.Message)"); Write-Warning $failures[-1] }
+          try {
+            if ($env:ATOMIC_PRIOR17_RETRIEVAL -cne 'success') {throw 'Exact archived #17 unavailable; rollback gate BLOCKED'}
+            if (!$env:ATOMIC_V16_GUARD_DIR) {throw 'Actual candidate v16 export absent'}
+            pwsh -NoLogo -NoProfile -File ./.github/preview17-survival-v16-guard.ps1 -HistoricalExe (Join-Path $env:RUNNER_TEMP 'history-17/Atomic-26.4-Preview.exe') -Candidate $env:ATOMIC_TEST_EXE -ExpectedHash $env:EXPECTED_HASH -ExportDir $env:ATOMIC_V16_GUARD_DIR
+            if ($LASTEXITCODE) {throw 'Actual historical #17 v16 refusal not verified'}
+          } catch { $failures.Add("Historical #17 Survival refusal: $($_.Exception.Message)"); Write-Warning $failures[-1] }
           if ((Get-FileHash $env:ATOMIC_TEST_EXE).Hash -ne $env:EXPECTED_HASH) { $failures.Add('Tested binary was changed') }
           if ($failures.Count) { throw ($failures -join ' | ') }
           Write-Host "Tested SHA-256 $env:EXPECTED_HASH; bytes $((Get-Item $env:ATOMIC_TEST_EXE).Length)"

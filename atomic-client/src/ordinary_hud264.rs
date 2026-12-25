@@ -13,7 +13,7 @@ pub(crate) fn label(cube: &'static CubeEntry, russian: bool) -> String {
         let local=cube.java_key().strip_prefix("minecraft:").unwrap_or(cube.java_key());
         let kind=local.trim_start_matches("deepslate_").trim_end_matches("_ore");
         let name=if russian {
-            let mineral=match kind {"coal"=>"Угольная", "iron"=>"Железная", "gold"=>"Золотая", "diamond"=>"Алмазная", "emerald"=>"Изумрудная", _=>kind};
+            let mineral=match kind {"coal"=>"Угольная", "iron"=>"Железная", "gold"=>"Золотая", "diamond"=>"Алмазная", "emerald"=>"Изумрудная", "copper"=>"Медная", "lapis"=>"Лазуритовая", _=>kind};
             format!("{mineral} руда{}",if local.starts_with("deepslate_") {" в глубинном сланце"} else {""})
         } else {local.replace('_'," ")};
         let tier=match (russian,cube.minimum_tool()) {

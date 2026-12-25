@@ -293,7 +293,7 @@ mod tests {
         for (key, _, output, min) in ROWS {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("survival.json");
-            let (mut w, mut s) = Survival::new_ordinary().unwrap();
+            let (mut w, mut s) = Survival::new_ordinary_v15().unwrap();
             assert!(w.ore_geology);
             let anchor = [3, 0, 5];
             let target = [3, 1, 5];

@@ -1,49 +1,36 @@
-# Upstream integrity checks use the SHA-256 of the pinned bytes on all platforms.
-third_party/rc-world/src/*.rs text eol=lf
-third_party/rc-world/LICENSE-MIT text eol=lf
-atomic-client/src/geometry/resolve.rs text eol=lf
+# The repository is a wire format as well as a build: never change unknown
+# bytes simply because of checkout OS. Pin all source/data formats by class.
+* -text
+.gitattributes text eol=lf
+.gitignore text eol=lf
+LICENSE* text eol=lf
+COPYING* text eol=lf
+NOTICE* text eol=lf
+*.rs text eol=lf
+*.go text eol=lf
+*.py text eol=lf
+*.ps1 text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.tsv text eol=lf
+*.csv text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.txt text eol=lf
+*.md text eol=lf
+*.svg text eol=lf
 
-# The factual tables are checked byte-for-byte on the Windows runner as well.
-atomic-client/assets/registry-26.4.json text eol=lf
-atomic-client/assets/recipe-index-26.4.json text eol=lf
-atomic-client/assets/recipe-rules-26.4.json text eol=lf
-atomic-client/assets/block-shapes-26.4.json text eol=lf
-atomic-client/src/thermal264.rs text eol=lf
-atomic-client/src/offsets264.rs text eol=lf
-atomic-client/assets/shape-offsets-26.4.json text eol=lf
-atomic-client/assets/fuels-26.4.json text eol=lf
-third_party/go-mclib-position/LICENSE-MIT text eol=lf
-third_party/voxel-furnace/LICENSE-MIT text eol=lf
-atomic-client/assets/loot-index-26.4.json text eol=lf
-atomic-client/assets/loot-modes-26.4.txt text eol=lf
-atomic-client/assets/harvest-26.4.json text eol=lf
-
-# Sources of the reproducible 26.4 Creative audit.
-atomic-client/assets/creative-masonry-26.4.json text eol=lf
-tools/cube-admission264/cube-admission-34.json text eol=lf
-
-# Oracle baselines, imported bytes and generated data must survive Windows checkout unchanged.
-tools/craft-probe264/summary-before-padding.json text eol=lf
-tools/craft-probe264/summary.json text eol=lf
-atomic-client/assets/loot-programs-26.4.json text eol=lf
-atomic-client/src/loot_program264.rs text eol=lf
-third_party/voxel-loot/LICENSE-MIT text eol=lf
-tools/loot-reference264/expected.json text eol=lf
-docs/loot-program-denied-26.4.tsv text eol=lf
-tools/loot-gap264/loot-gap53.tsv text eol=lf
-tools/loot-gap264/summary.json text eol=lf
-atomic-client/assets/loot-component-programs-26.4.json text eol=lf
-docs/loot-component-matrix-26.4.tsv text eol=lf
-atomic-client/assets/ordinary-shared-26.4.json text eol=lf
-docs/ordinary-shared-admission-26.4.tsv text eol=lf
-atomic-client/assets/shared-cubes-26.3.json text eol=lf
-tools/loot-nonblock264/report.json text eol=lf
-.github/fixtures/frozen-v10-starter-65046de0.json text eol=lf
-tools/ore-visual264/reference.tsv text eol=lf
-tools/worldgen-probe264/admission-matrix.json text eol=lf
-tools/ore-admission264/ore-family.tsv text eol=lf
-
-# These manifests/oracles are verified against original byte hashes on Windows.
-atomic-client/assets/catalog-v1.json text eol=lf
-tools/ore-visual264/reference-items.tsv text eol=lf
-tools/worldgen-probe264/u6_expected.json text eol=lf
+# Raw binary inputs and artifacts are never text-normalized (even an empty
+# binary fixture or one containing no NUL bytes).
+*.png -text
+*.ttf -text
+*.ico -text
+*.bin -text
+*.zip -text
+*.gz -text
+*.mca -text
+*.nbt -text
+*.exe -text
+*.dll -text

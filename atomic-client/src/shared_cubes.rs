@@ -600,4 +600,4 @@ impl CubeRegistry {
 
 #[path = "natural_ore_cubes264.rs"]
 mod natural_ore_cubes264;
-pub(crate) use natural_ore_cubes264::natural_ore_cubes;
+pub(crate) use natural_ore_cubes264::{natural_ore_cubes,stochastic_ore_cubes};

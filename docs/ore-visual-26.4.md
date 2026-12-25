@@ -56,13 +56,13 @@ historic 12 core / 3 supplemental-block pack counters. Explicit supported own
 `textures/item/<name>.png`, then validated selected local pack, then the
 donor sprite: same source precedence. No external package is fetched. A
 malformed optional icon falls back to donor, without affecting core coverage.
-The original RGBA bytes are unchanged. The low-contrast licensed cutouts
-receive a small neutral UI backing (not a change to the pixels), selected
-by measured foreground contrast; explicit own/local art is not given this
-treatment. The existing selected inventory cell or that backing gives all
-13 sprites a minimum opaque-pixel luminance contrast above 3:1. Bright
-iron/gold ingots and diamond need no backing. Original alpha is 0 or 255,
-36–68 occupied pixels per 16×16 tile, and 13 distinct SHA-256s.
+The original RGBA bytes are unchanged. The licensed cutouts receive a small
+neutral UI backing (not a change to the pixels), selected by measured
+foreground contrast; explicit own/local art is not given this treatment.
+The selected hotbar recess is brighter than the inventory panel, so the
+same backing in both guarantees all 13 sprites a minimum opaque-pixel
+luminance contrast above 3:1. Original alpha is 0 or 255, 36–68 occupied
+pixels per 16×16 tile, and 13 distinct SHA-256s.
 
 The same inventory/hotbar texture resolver uses the already admitted two
 legacy ore block faces and eight shared ore block faces. Other ore tiles

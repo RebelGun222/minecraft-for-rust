@@ -1,6 +1,6 @@
 //! Headless ordinary controls only, not a native GUI/input timing test.
 //! Every movement goes through the actual Player collision solver and every
-//! mining/place action resolves the actual 5-block ray from that player.
+//! mining/place action resolves the actual ordinary production ray from that player.
 //! Coordinates are acceptance fixtures only; no production bot or teleport.
 use super::dry_grounded;
 use crate::{
@@ -8,13 +8,12 @@ use crate::{
     catalog::{Item, Station, catalog},
     movement::Player,
     normal_crafting::{Crafting, Mouse, Slot},
-    slab_practice::{self, Selected},
+    slab_practice::Selected,
     survival::{Mining, Survival},
 };
 use macroquad::prelude::{Vec3, vec3};
 use std::collections::{BTreeMap, VecDeque};
 
-const REACH: f64 = 5.;
 const PICKUP_WITNESS_RADIUS: f32 = 3.25;
 const LOGS: [Cell; 5] = [[0, 2, 4], [0, 1, 3], [0, 1, 2], [4, 1, 1], [5, 1, 1]];
 
@@ -58,12 +57,7 @@ fn surface_clear(w: &World, c: Cell) -> bool {
 }
 fn ray_from(w: &World, eye: Vec3, target: Cell) -> Option<Selected> {
     let dir = center(target) - eye;
-    slab_practice::select(
-        w,
-        eye.to_array().map(f64::from),
-        dir.to_array().map(f64::from),
-        REACH,
-    )
+    super::ordinary_target(w,eye.to_array().map(f64::from),dir.to_array().map(f64::from))
 }
 
 /// The BFS is a test-only route planner over actually open, supported surface
@@ -108,7 +102,7 @@ impl OrdinaryControls {
                 let before = self.player.position();
                 // Exactly ordinary walk speed via the same collision sweep;
                 // dt merely bounds each headless input frame.
-                self.player.tick_with_half_step(
+                self.player.tick_ordinary(
                     w,
                     flat.normalize(),
                     false,
@@ -211,6 +205,29 @@ impl OrdinaryControls {
         ticks: u16,
         wear: u16,
     ) {
+        self.mine_counted_here(w,s,cell,held,expected.map(|i|(i,1..=1)),ticks,wear);
+    }
+    /// Count-bearing ore witness reuses all exact ray/timing/grounding,
+    /// release, wear and pickup invariants of the preexisting singleton route.
+    fn mine_counted_here(
+        &mut self,
+        w:&mut World,
+        s:&mut Survival,
+        cell:Cell,
+        held:Option<Item>,
+        expected:Option<(Item,std::ops::RangeInclusive<u8>)>,
+        ticks:u16,
+        wear:u16,
+    )->u8 {
+        self.mine_counted_aimed(w,s,cell,cell,held,expected,ticks,wear)
+    }
+    /// A player may hit an obstructing block at its edge while aiming toward
+    /// ore. Assert the exact controller ray on every tick; no artificial
+    /// centre-ray requirement and no direct state edit.
+    fn mine_counted_aimed(
+        &mut self,w:&mut World,s:&mut Survival,cell:Cell,aim:Cell,
+        held:Option<Item>,expected:Option<(Item,std::ops::RangeInclusive<u8>)>,ticks:u16,wear:u16,
+    )->u8 {
         if expected.is_some() {
             assert!(
                 (center(cell) - self.player.position()).length() <= PICKUP_WITNESS_RADIUS,
@@ -223,10 +240,10 @@ impl OrdinaryControls {
         );
         let slot = held.map_or_else(|| bare(s), |i| hot(s, i));
         let initial_wear = held.map(|_| s.slots[slot].unwrap().wear);
-        let before = expected.map(|i| s.count(i));
+        let before = expected.as_ref().map(|(i,_)| s.count(*i));
         let mut final_result = Mining::Idle;
         for n in 1..=ticks {
-            let hit = ray_from(w, self.player.eye(), cell).expect("actual mining ray");
+            let hit = ray_from(w, self.player.eye(), aim).expect("actual mining ray");
             assert_eq!(hit.cell, cell, "intervening geometry blocked mining");
             assert!(
                 dry_grounded(&self.player, w),
@@ -263,25 +280,25 @@ impl OrdinaryControls {
         if held == Some(Item::WoodenPickaxe) {
             self.pick_uses += wear;
         }
-        match expected {
-            Some(i) => {
+        let actual=match expected {
+            Some((i,range)) => {
                 assert_eq!(s.drops.len(), 1);
-                assert_eq!(
-                    (s.drops[0].cell, s.drops[0].item, s.drops[0].count),
-                    (cell, i, 1)
-                );
-                assert_eq!(s.count(i), before.unwrap());
-                assert_eq!(
-                    s.pickup(self.player.position().to_array(), 10),
-                    1,
-                    "actual position cannot pick up {cell:?}"
-                );
-                assert_eq!(s.count(i), before.unwrap() + 1);
+                assert_eq!((s.drops[0].cell,s.drops[0].item),(cell,i));
+                let count=s.drops[0].count;
+                assert!(range.contains(&count),"actual drop count {count} outside {range:?}");
+                assert_eq!(s.count(i),before.unwrap());
+                // The existing one-item route still enforces the exact 1..=1
+                // result. New counts must also survive the same pickup gate.
+                assert_eq!(s.pickup(self.player.position().to_array(),10),u16::from(count),
+                    "actual position cannot pick up {cell:?}");
+                assert_eq!(s.count(i),before.unwrap()+u16::from(count));
+                count
             }
-            None => assert!(s.drops.is_empty()),
-        }
+            None => {assert!(s.drops.is_empty());0},
+        };
         assert!(s.drops.is_empty());
         self.mined_cells.push(cell);
+        actual
     }
     fn place_on_top(&mut self, w: &mut World, s: &mut Survival, anchor: Cell, item: Item) -> Cell {
         let hit = self.approach(
@@ -347,7 +364,7 @@ impl OrdinaryControls {
                 Vec3::ZERO
             };
             self.player
-                .tick_with_half_step(w, dir, jump && n == 0, step);
+                .tick_ordinary(w, dir, jump && n == 0, step);
             self.movement_frames += 1;
             assert!(self.player.position().is_finite());
             assert!(
@@ -598,8 +615,10 @@ fn fresh_generated_rocks_polish_place_mine_pickup_two_reopens() {
     // raw mcmeta 71611968: 2x2 identical raw rock -> 4 polished, plain.
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("survival.json");
-    // The same ordinary writer used to create a disposable fresh user world.
-    super::write_starter_world(&path).unwrap();
+    // Preserve the exact historical v15 writer and physical route when the
+    // default new-world constructor moves to a later format.
+    let (frozen,legacy)=Survival::new_ordinary_v15().unwrap();
+    legacy.save(&frozen,&path).unwrap();
     let initial = std::fs::read(&path).unwrap();
     let header: serde_json::Value = serde_json::from_slice(&initial).unwrap();
     assert_eq!(header["version"], 15);

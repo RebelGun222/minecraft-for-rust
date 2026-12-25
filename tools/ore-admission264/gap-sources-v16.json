@@ -1,0 +1,199 @@
+{
+  "ambient": {
+    "atomic": "no general ambient tick/light/weather/mob event host established by #18 ore replay",
+    "voxel": "random tick index, independent weather timers, ore source self-declares non-Java seed parity"
+  },
+  "components": {
+    "atomic": "restricted named-component-absent proof; no arbitrary populated owner host",
+    "voxel": "typed owner sources + include/exclude component copying, custom storage representation"
+  },
+  "licensed_candidates": {
+    "Pumpkin": "GPL-3.0; reference only, no source port here",
+    "VanillaReimplementation": "Apache-2.0; reference only",
+    "VoxelCraft": "MIT (selected); source comparison only"
+  },
+  "redstone": {
+    "atomic": "both state ranges compile V2 but no event/light/state host",
+    "pumpkin": "attack/use/step/random tick; careful step and placement pass/consume reference",
+    "voxel": "attack/contact hooks, state edit, extinguish on random tick, emission test; donor fixture is 26.3"
+  },
+  "sources": {
+    "block": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "f82f069e66539d60a420e1a64c56944280fa2f6f",
+      "path": "src/world/block.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "f8582832e054fd8b568fa0f5f6545c5e1bcbc032d0e37246b33c6b72d1d7ab57"
+    },
+    "cave": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "80bfcf4a8bb486c6d4c9407ab9cae7d10f4f501a",
+      "path": "src/world/cave_blocks.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "bcd9e532a6b4d7d8def4b323c3db9fe7a9b4732f9871ec524e74e07ba13ae813"
+    },
+    "components": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "3ab73000cd78716012baf3a796a34fcd1c0c9fc8",
+      "path": "src/loot_data/function.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "7241b64b9b039787e932e02b5e3ff1b1f673c21d96dbfb089ae6ff6e0d2752e7"
+    },
+    "contacts": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "8a63c948222867fbc91547175034330e9332b43c",
+      "path": "src/world/redstone_contacts.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "4f334c2827356f9fe12e66e56a666367fc6c8e9b604b3ed5835cf6d59cdaf87d"
+    },
+    "entity": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "19379d8587706ebd9af40abb24d3321097f2304f",
+      "path": "src/entity/mod.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "e88539403c4ca1dcc8af74bd372b507ccac90d6ed300006e6d83e964b3f59d1b"
+    },
+    "experience": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "b4a3023aca0cc16b2c0879162c0aab75f13dfb0f",
+      "path": "src/simulation/experience.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "f877acf67aa21e84b8622bb68714dc14eeab0fdbd02952cbb014e222d6f06b44"
+    },
+    "geology": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "399a92fbb364d153fb37354514731ed41488216a",
+      "path": "src/world/ore.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "d9e1e2fba5bbbfed284bb48502bcede24e159ded4f6c95ea0ce445a4dc38290c"
+    },
+    "mining": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "cf75c9527f8e1017efff9effa6a1e455711d8616",
+      "path": "src/mining.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "b70c9898b3fe78b8105c6065ea9f3b838f81717eea35989851d4428d4c65fa8a"
+    },
+    "pumpkin_license": {
+      "commit": "87cc42ad5031651bcb2775b4c181e25f38b39b27",
+      "git_blob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+      "path": "LICENSE",
+      "repo": "Pumpkin-MC/Pumpkin",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    "pumpkin_redstone": {
+      "commit": "87cc42ad5031651bcb2775b4c181e25f38b39b27",
+      "git_blob": "ccb36611e5281e710f22fa0fd4f8ea89cd380d6c",
+      "path": "crates/pumpkin-core/src/block/blocks/redstone/redstone_ore.rs",
+      "repo": "Pumpkin-MC/Pumpkin",
+      "sha256": "840ae18444905ea080a7f5c72c8c24c2ac73f49024653c5b6f874d228686d0c2"
+    },
+    "random_ticks": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "ba81e69bdfbd646bde964c2a405e1b8675cad9af",
+      "path": "src/world/random_ticks.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "0b03de91bee83d3d67948b1a01a608db80b9ec9b0db47f3120f42381487a2500"
+    },
+    "redstone": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "c8267aeab0c326c3eb6278864e19538bb8abf9d8",
+      "path": "src/world/redstone.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "0774433b7aba581bc71a36fd7419901537b601d5a45971a139f12841f960cbbd"
+    },
+    "session": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "edb9fee011ade8f4a87cd1fdef13d0e569d7872b",
+      "path": "src/session/mining.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "aa999de5319406056415b8be6345740e9aea27d4f8f620ea041a30afb2c4458e"
+    },
+    "voxel_license": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "ce9890c57c867cdb8df88559208d003960e19222",
+      "path": "LICENSE-MIT",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "d98619a42d0b01af82152ba57898b39056f16563c06e2347748510cd072c0061"
+    },
+    "vri_license": {
+      "commit": "737f3d22a79698407ac38f43c1d5d6b9c45d9a02",
+      "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "path": "LICENSE",
+      "repo": "Minestom/VanillaReimplementation",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "vri_xp": {
+      "commit": "737f3d22a79698407ac38f43c1d5d6b9c45d9a02",
+      "git_blob": "5ba74bd09172bae3c490e1e526f64dc84499fe4b",
+      "path": "loot-table/src/main/java/net/minestom/vanilla/loot/BlockExperience.java",
+      "repo": "Minestom/VanillaReimplementation",
+      "sha256": "dc45b875376396f7eb214aba96bd5c2eb7b3f5d0553f90158794bf9c09fb0535"
+    },
+    "weather": {
+      "commit": "af4618ba05e64ba59d168053767733027af32488",
+      "git_blob": "04eff924e02340388fe89642be08f84e28216241",
+      "path": "src/simulation/weather.rs",
+      "repo": "BrendanH18/VoxelCraft",
+      "sha256": "f52f0def2ff4ce1a4c54aa7800d86840174f5a123569377082af2bfc0a95d1a7"
+    }
+  },
+  "status": "source comparison only; no donor execution or game mechanic admission",
+  "xp_common_ranges": {
+    "COAL_ORE": [
+      0,
+      2
+    ],
+    "DEEPSLATE_COAL_ORE": [
+      0,
+      2
+    ],
+    "DEEPSLATE_DIAMOND_ORE": [
+      3,
+      7
+    ],
+    "DEEPSLATE_EMERALD_ORE": [
+      3,
+      7
+    ],
+    "DEEPSLATE_LAPIS_ORE": [
+      2,
+      5
+    ],
+    "DEEPSLATE_REDSTONE_ORE": [
+      1,
+      5
+    ],
+    "DIAMOND_ORE": [
+      3,
+      7
+    ],
+    "EMERALD_ORE": [
+      3,
+      7
+    ],
+    "LAPIS_ORE": [
+      2,
+      5
+    ],
+    "NETHER_QUARTZ_ORE": [
+      2,
+      5
+    ],
+    "REDSTONE_ORE": [
+      1,
+      5
+    ]
+  },
+  "xp_observations": {
+    "java_26_4": "no live paired observation; not established",
+    "voxel_draw": "float scaling",
+    "vri_draw": "inclusive integer"
+  },
+  "xp_reference_without_explicit_voxel_range": {
+    "NETHER_GOLD_ORE": [
+      0,
+      1
+    ]
+  }
+}

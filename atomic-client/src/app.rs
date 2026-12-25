@@ -615,7 +615,7 @@ fn temporary_geology_mesh_uses_exposed_faces_not_buried_cubes() {
 
 #[test]
 fn v15_ore_geology_mesh_uses_exposed_faces_and_preserves_internal_occlusion(){
-    let (mut w,_)=crate::survival::Survival::new_ordinary().unwrap();
+    let (mut w,_)=crate::survival::Survival::new_ordinary_v15().unwrap();
     let normals=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
     let count=|w:&World|{
         let t=std::time::Instant::now();

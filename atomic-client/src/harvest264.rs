@@ -75,6 +75,17 @@ fn data() -> &'static Data {
 pub fn tool(key: &str) -> Option<&'static ToolSpec> {
     data().tools.get(key)
 }
+/// The imported 26.4 tool-component census is exhaustive: 28 admitted and
+/// 10 rejected tool defaults. All remaining known registry items have no
+/// default Tool component or mining attribute, as checked by the importer.
+/// This means a plain, unmodified held non-tool can use bare-hand progress.
+pub(crate) fn plain_non_tool(key: &str) -> bool {
+    let d = data();
+    key != "minecraft:air"
+        && registry().item(key).is_some()
+        && !d.tools.contains_key(key)
+        && !d.excluded_tools.iter().any(|k| k == key)
+}
 /// Counts: checked block types, admitted positive nonfluid block types,
 /// admitted ordinary tier tools, excluded tool-component item types.
 pub fn counts() -> [usize; 4] {

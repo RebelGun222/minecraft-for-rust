@@ -8,6 +8,8 @@ use crate::{
 };
 use fastnoise_lite::{FastNoiseLite, FractalType, NoiseType};
 pub(crate) const MARKER: &str = "atomic-survival-geology-v15-u5-u6-seed42";
+pub(crate) const STOCHASTIC_MARKER: &str =
+    "atomic-survival-geology-v16-u5-u6-copper-lapis-seed42-ore-rng-v1";
 pub(crate) const BOTTOM: i32 = -96;
 pub(crate) const MIDDLE_BOTTOM: i32 = -64;
 pub(crate) const WORLD_CHARGE_LIMIT: usize = 5 * 1024 * 1024 / 2; // reserve 1.5MiB of 4MiB for all non-world state.
@@ -92,6 +94,32 @@ const PASSES: [Pass; 4] = [
         extra: 2,
     },
 ];
+// New passes use the identical source settings and original relative order.
+// Preserve all old v15 classifications in its own constructor.
+const COPPER: Pass = Pass {
+    salt: 0xC0FF,
+    cs: 12,
+    reach: 5,
+    normal: Rock::Copper,
+    deep: Rock::DeepCopper,
+    lo: 0,
+    peak: 48,
+    hi: 96,
+    pm: 95,
+    extra: 3,
+};
+const LAPIS: Pass = Pass {
+    salt: 0x1A21,
+    cs: 14,
+    reach: 4,
+    normal: Rock::Lapis,
+    deep: Rock::DeepLapis,
+    lo: 3,
+    peak: 14,
+    hi: 44,
+    pm: 62,
+    extra: 2,
+};
 // Emerald source pass is mountain-gated and its lower activation bound y96
 // (wy<=96 rejects; radius is always one), hence no cell at source y<=95
 // can be written even if a mountain candidate exists. No climate inferred.
@@ -168,7 +196,7 @@ fn selected_pass(rocks: &mut [Rock], seed: u64, origin: Cell, p: Pass, boundary:
         }
     }
 }
-fn chunk(seed: u64, origin: Cell) -> Vec<Rock> {
+fn chunk_variant(seed: u64, origin: Cell, stochastic: bool) -> Vec<Rock> {
     let boundary = Threshold::new(seed);
     let mut rock = u5::variant_mask(seed, origin, |ex, ey, ez, h| {
         if ey < boundary.top(ex, ez) + 4 {
@@ -181,13 +209,23 @@ fn chunk(seed: u64, origin: Cell) -> Vec<Rock> {
             }
         }
     });
-    for p in PASSES {
+    for (i, p) in PASSES.into_iter().enumerate() {
+        if stochastic && i == 2 {
+            selected_pass(&mut rock, seed, origin, COPPER, &boundary);
+        }
+        if stochastic && i == 3 {
+            selected_pass(&mut rock, seed, origin, LAPIS, &boundary);
+        }
         selected_pass(&mut rock, seed, origin, p, &boundary);
     }
     rock
 }
+#[cfg(test)]
 fn layer(seed: u64, y: i32, width: i32) -> Vec<Rock> {
-    let raw = chunk(seed, [0, y, 0]);
+    layer_variant(seed, y, width, false)
+}
+fn layer_variant(seed: u64, y: i32, width: i32, stochastic: bool) -> Vec<Rock> {
+    let raw = chunk_variant(seed, [0, y, 0], stochastic);
     let mut out = Vec::with_capacity((width * width * SIDE) as usize);
     for z in 0..width {
         for ly in 0..SIDE {
@@ -199,6 +237,12 @@ fn layer(seed: u64, y: i32, width: i32) -> Vec<Rock> {
     out
 }
 pub(crate) fn populate(world: &mut World) -> Result<(), crate::Failure> {
+    populate_variant(world, false)
+}
+pub(crate) fn populate_stochastic(world: &mut World) -> Result<(), crate::Failure> {
+    populate_variant(world, true)
+}
+fn populate_variant(world: &mut World, stochastic: bool) -> Result<(), crate::Failure> {
     // Exact vetted key→cube/static state binding. No "unknown=>stone" fallback.
     let shared = |key| u5::shared_entry(key);
     let ore = |key: &str| {
@@ -214,7 +258,7 @@ pub(crate) fn populate(world: &mut World) -> Result<(), crate::Failure> {
             return Err("Missing declared legacy ore mechanic".into());
         }
     }
-    let mapped = [
+    let mut mapped = vec![
         BlockAt::Legacy(Material::Stone),
         shared("minecraft:granite")?,
         shared("minecraft:diorite")?,
@@ -231,10 +275,23 @@ pub(crate) fn populate(world: &mut World) -> Result<(), crate::Failure> {
         ore("minecraft:deepslate_diamond_ore")?,
         ore("minecraft:deepslate_emerald_ore")?,
     ];
+    if stochastic {
+        for key in [
+            "minecraft:copper_ore",
+            "minecraft:deepslate_copper_ore",
+            "minecraft:lapis_ore",
+            "minecraft:deepslate_lapis_ore",
+        ] {
+            mapped.push(BlockAt::Shared(
+                crate::ordinary_stochastic_ore264::cube(key)
+                    .ok_or("missing verified stochastic ore cube")?,
+            ));
+        }
+    }
     // Existing upper U5 is untouched. Exact dimensions selected before data.
     let layers = [
-        (32, 32, layer(u5::SEED, 32, 32)),
-        (0, 16, layer(u5::SEED, 0, 16)),
+        (32, 32, layer_variant(u5::SEED, 32, 32, stochastic)),
+        (0, 16, layer_variant(u5::SEED, 0, 16, stochastic)),
     ];
     for (oy, width, _) in &layers {
         for z in 0..*width {
@@ -250,7 +307,7 @@ pub(crate) fn populate(world: &mut World) -> Result<(), crate::Failure> {
     // Exact original upper U5 remains underlying classification. Only
     // confirmed stone-host ore writes may replace legacy stone; never the
     // authored old starter stone. The fixed seed source does not hit it.
-    let upper = layer(u5::SEED, 64, 32);
+    let upper = layer_variant(u5::SEED, 64, 32, stochastic);
     let mut upper_edits = Vec::new();
     let mut n = 0;
     for z in 0..SIDE {
@@ -269,6 +326,7 @@ pub(crate) fn populate(world: &mut World) -> Result<(), crate::Failure> {
         }
     }
     world.ore_geology = true;
+    world.stochastic_ore_geology = stochastic;
     for (cell, block) in upper_edits {
         if !world.set(cell, false) || !world.blocks.insert(cell, Some(block)) {
             return Err("Invalid upper ore write".into());
@@ -299,6 +357,56 @@ pub(crate) fn populate(world: &mut World) -> Result<(), crate::Failure> {
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+    #[test]
+    fn stochastic_mask_matches_all_six_original_donor_extents_and_exact_world(){
+        let expected:serde_json::Value=serde_json::from_str(include_str!("../../tools/worldgen-probe264/u6_stochastic_expected.json")).unwrap();
+        let (w,s)=crate::survival::Survival::new_ordinary_v16().unwrap();
+        assert!(w.ore_geology&&w.stochastic_ore_geology);
+        assert!(s.slots.iter().chain(s.storage.iter()).all(Option::is_none));
+        assert_eq!(w.cells().count(),74762);
+        let mut copper=0;
+        for seed in [42,43]{
+            for (oy,width) in [(64,32),(32,32),(0,16)]{
+                let digest=expected["seeds"][seed.to_string()][format!("{oy}/{width}")]["admitted_sha256"].as_str().unwrap();
+                let raw=layer_variant(seed,oy,width,true);
+                assert_eq!(format!("{:x}",Sha256::digest(raw.iter().map(|r|*r as u8).collect::<Vec<_>>())),digest);
+                if seed!=42{continue}
+                let mut actual=vec![];
+                for z in 0..width{for y in 0..32{for x in 0..width{
+                    let c=[x-16,oy+y-96,z-16];
+                    let code=match w.block_at(c).unwrap(){
+                        BlockAt::Legacy(Material::Stone)=>Rock::Stone as u8,
+                        BlockAt::Legacy(Material::CoalOre)=>Rock::Coal as u8,
+                        BlockAt::Legacy(Material::IronOre)=>Rock::Iron as u8,
+                        BlockAt::Shared(c)=>match c.java_key(){
+                            "minecraft:granite"=>Rock::Granite as u8,
+                            "minecraft:diorite"=>Rock::Diorite as u8,
+                            "minecraft:andesite"=>Rock::Andesite as u8,
+                            "minecraft:tuff"=>Rock::Tuff as u8,
+                            "minecraft:gold_ore"=>Rock::Gold as u8,
+                            "minecraft:diamond_ore"=>Rock::Diamond as u8,
+                            "minecraft:emerald_ore"=>Rock::Emerald as u8,
+                            "minecraft:deepslate_coal_ore"=>Rock::DeepCoal as u8,
+                            "minecraft:deepslate_iron_ore"=>Rock::DeepIron as u8,
+                            "minecraft:deepslate_gold_ore"=>Rock::DeepGold as u8,
+                            "minecraft:deepslate_diamond_ore"=>Rock::DeepDiamond as u8,
+                            "minecraft:deepslate_emerald_ore"=>Rock::DeepEmerald as u8,
+                            "minecraft:copper_ore"=>{copper+=1;Rock::Copper as u8},
+                            "minecraft:deepslate_copper_ore"=>Rock::DeepCopper as u8,
+                            "minecraft:lapis_ore"=>Rock::Lapis as u8,
+                            "minecraft:deepslate_lapis_ore"=>Rock::DeepLapis as u8,
+                            k=>panic!("unverified generated {k}"),
+                        },
+                        _=>panic!("unverified underlying cell {c:?}"),
+                    };
+                    actual.push(code);
+                }}}
+                assert_eq!(format!("{:x}",Sha256::digest(actual)),digest);
+            }
+        }
+        assert_eq!(copper,71);
+        assert_eq!(w.cells().filter(|&c|matches!(w.block_at(c),Some(BlockAt::Shared(x)) if matches!(x.java_key(),"minecraft:lapis_ore"|"minecraft:deepslate_lapis_ore"|"minecraft:deepslate_copper_ore"))).count(),0);
+    }
     #[test]
     fn exact_independent_middle_and_lower_masks_and_seed_change() {
         for (seed, y, width, sha) in [
@@ -355,7 +463,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("v15.json");
         let start = std::time::Instant::now();
-        crate::survival_app::write_starter_world(&p).unwrap();
+        let (frozen,legacy)=Survival::new_ordinary_v15().unwrap();
+        legacy.save(&frozen,&p).unwrap();
         let created = start.elapsed();
         let source = std::fs::read(&p).unwrap();
         assert!(source.len() <= 4 * 1024 * 1024);
@@ -533,7 +642,7 @@ mod tests {
         // 73 recipes *96; remaining inventory 36*128 and JSON keys 4096.
         let nonworld_max = 8192 * 128 + 64 * (640 + 73 * 96) + 36 * 128 + 4096;
         assert!(WORLD_CHARGE_LIMIT + nonworld_max < 4 * 1024 * 1024);
-        let (mut w, mut s) = Survival::new_ordinary().unwrap();
+        let (mut w, mut s) = Survival::new_ordinary_v15().unwrap();
         // Prepared stress fixture, not a fresh-world or acquisition grant.
         for z in -16..-8 {
             for x in -16..-8 {

@@ -37,9 +37,12 @@ def verified_git(checkout, revision, summary):
 
 def export_tree(checkout,tree,dest):
     # Export precisely the release source objects (not working files). Never
-    # create worktrees, modify a checkout, or unpack arbitrary tar paths.
+    # create worktrees, modify a checkout, or unpack arbitrary tar paths. The
+    # library tests embed signed resource metadata and throwaway GUI fixtures
+    # outside the crate. Export these four controlled Git namespaces, not a
+    # drifting individual-file subset, and do not execute any extra script.
     p=subprocess.Popen(['git','-C',str(checkout),'archive','--format=tar',tree,
-                        'atomic-client','third_party/rc-world','.github/live.ps1'],stdout=subprocess.PIPE)
+                        'atomic-client','third_party','tools','.github'],stdout=subprocess.PIPE)
     assert p.stdout is not None
     try:
         with tarfile.open(fileobj=p.stdout,mode='r|*') as tar:

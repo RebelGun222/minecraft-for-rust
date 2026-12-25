@@ -1,11 +1,13 @@
 # Real brand-new ordinary Survival. No injected world, items or player state.
 # Only called from live.ps1's disposable Windows preview profile.
 function Assert-FreshGeologyIdentity264($d,[switch]$Excavated) {
-    if ($d.version -ne 15 -or $d.world.version -ne 12 -or
-        $d.world.survival_format -cne 'atomic-survival-geology-v15-u5-u6-seed42' -or
+    if ($d.version -ne 16 -or $d.world.version -ne 13 -or
+        $d.world.survival_format -cne 'atomic-survival-geology-v16-u5-u6-copper-lapis-seed42-ore-rng-v1' -or
+        !$d.stochastic_ore_rng -or @($d.stochastic_ore_rng.PSObject.Properties).Count -ne 2 -or
+        $d.stochastic_ore_rng.lo -cne '5d9fa095462ac77a' -or $d.stochastic_ore_rng.hi -cne '23bd3d16f45d2f73' -or
         $d.world.creative_format -or $d.slots.Count -ne 9 -or
         @($d.storage | Where-Object {$_}).Count -or $d.drops.Count -or $d.furnaces.Count -or $d.thermal.Count -or $d.experience_total -or $d.world.gates.Count -or $d.world.wood_axes.Count -or $d.slabs.Count) {
-        throw 'Fresh geology v15 identity, seed, companion or drops differ'
+        throw 'Fresh geology v16 identity, unchanged seed/RNG, companion or drops differ'
     }
     $used=@($d.slots | Where-Object {$_})
     if ($Excavated) {
@@ -17,7 +19,7 @@ function Get-FreshGeologyRoster264($d,[switch]$Excavated) {
     $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     foreach($c in $d.world.blocks) {
         if ($c.Count -ne 3) {throw 'Bad fresh geology cell'}
-        # The v15 format alone owns implicit subsurface stone. No default
+        # The checked v16 format owns implicit subsurface stone (as v15 did). No default
         # outside this checked format and no unknown-ID fallback.
         $implicit=if ($c[1] -lt 0) {'atomic:stone'} else {'atomic:grass'}
         if (!$map.TryAdd(($c -join ','),$implicit)) {throw 'Duplicate fresh geology cell'}
@@ -26,12 +28,12 @@ function Get-FreshGeologyRoster264($d,[switch]$Excavated) {
     foreach($entry in $d.world.materials) {
         $k=$entry[0] -join ','
         if (!$map.ContainsKey($k) -or !$used.Add($k) -or $entry[1] -cnotin @('stone','wood','iron_ore','coal_ore')) {throw 'Unexpected legacy geology companion'}
-        if ($entry[0][1] -lt 0 -and $entry[1] -ceq 'stone') {throw 'v15 writer retained an explicit underground stone companion'}
+        if ($entry[0][1] -lt 0 -and $entry[1] -ceq 'stone') {throw 'v16 writer retained an explicit underground stone companion'}
         $map[$k]='atomic:'+$entry[1]
     }
     foreach($entry in $d.world.shared_cubes) {
         $k=$entry[0] -join ','
-        if (!$map.ContainsKey($k) -or !$used.Add($k) -or $entry[1] -cnotin @('atomic:granite','atomic:diorite','atomic:andesite','atomic:tuff','atomic:gold_ore','atomic:diamond_ore','atomic:emerald_ore','atomic:deepslate_coal_ore','atomic:deepslate_iron_ore','atomic:deepslate_gold_ore','atomic:deepslate_diamond_ore','atomic:deepslate_emerald_ore')) {throw 'Unexpected shared geology companion'}
+        if (!$map.ContainsKey($k) -or !$used.Add($k) -or $entry[1] -cnotin @('atomic:granite','atomic:diorite','atomic:andesite','atomic:tuff','atomic:gold_ore','atomic:diamond_ore','atomic:emerald_ore','atomic:deepslate_coal_ore','atomic:deepslate_iron_ore','atomic:deepslate_gold_ore','atomic:deepslate_diamond_ore','atomic:deepslate_emerald_ore','atomic:copper_ore','atomic:deepslate_copper_ore','atomic:lapis_ore','atomic:deepslate_lapis_ore')) {throw 'Unexpected shared geology companion'}
         $map[$k]=[string]$entry[1]
     }
     return ,$map
@@ -94,15 +96,15 @@ public static class AtomicFreshMouse264 {
 }
 function Get-GeologyMask264($map,[int]$MinX,[int]$MinY,[int]$MinZ,[int]$Width,[int]$Depth,[string]$Name,[string]$ExpectedSHA,[string]$ExpectedCounts,[switch]$NormalizeUpperOre) {
     # Independent upstream oracle ordinal, x+width*y+width*32*z.
-    $classes=@{'atomic:stone'=0;'atomic:granite'=1;'atomic:diorite'=2;'atomic:andesite'=3;'atomic:tuff'=4;'atomic:coal_ore'=5;'atomic:iron_ore'=6;'atomic:gold_ore'=7;'atomic:diamond_ore'=8;'atomic:emerald_ore'=9;'atomic:deepslate_coal_ore'=10;'atomic:deepslate_iron_ore'=11;'atomic:deepslate_gold_ore'=12;'atomic:deepslate_diamond_ore'=13;'atomic:deepslate_emerald_ore'=14}
-    $mask=[byte[]]::new($Width*32*$Depth);$counts=[int[]]::new(15)
+    $classes=@{'atomic:stone'=0;'atomic:granite'=1;'atomic:diorite'=2;'atomic:andesite'=3;'atomic:tuff'=4;'atomic:coal_ore'=5;'atomic:iron_ore'=6;'atomic:gold_ore'=7;'atomic:diamond_ore'=8;'atomic:emerald_ore'=9;'atomic:deepslate_coal_ore'=10;'atomic:deepslate_iron_ore'=11;'atomic:deepslate_gold_ore'=12;'atomic:deepslate_diamond_ore'=13;'atomic:deepslate_emerald_ore'=14;'atomic:copper_ore'=15;'atomic:deepslate_copper_ore'=16;'atomic:lapis_ore'=17;'atomic:deepslate_lapis_ore'=18}
+    $mask=[byte[]]::new($Width*32*$Depth);$counts=[int[]]::new(19)
     $baseMask=$null
     if ($NormalizeUpperOre) {$baseMask=[byte[]]::new($mask.Length)}
     for ($z=0;$z -lt $Depth;$z++) {for($y=0;$y -lt 32;$y++){for($x=0;$x -lt $Width;$x++){
         $k=($x+$MinX).ToString()+','+($y+$MinY).ToString()+','+($z+$MinZ).ToString()
         if (!$map.ContainsKey($k) -or !$classes.ContainsKey($map[$k])) {throw "Missing/unknown generated rock [$k] in $Name"}
         $c=$classes[$map[$k]];$index=$x+$Width*$y+$Width*32*$z;$mask[$index]=$c;$counts[$c]++
-        if ($NormalizeUpperOre) {$baseMask[$index]=if ($c -ge 5 -and $c -le 14) {0} else {$c}}
+        if ($NormalizeUpperOre) {$baseMask[$index]=if ($c -ge 5 -and $c -le 18) {0} else {$c}}
     }}}
     $sha=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($mask)).ToLowerInvariant()
     if ($sha -cne $ExpectedSHA -or ($counts -join ',') -cne $ExpectedCounts) {throw "Fresh generated $Name mask differs: $sha ($($counts -join ','))"}
@@ -114,10 +116,10 @@ function Get-GeologyMask264($map,[int]$MinX,[int]$MinY,[int]$MinZ,[int]$Width,[i
     }
 }
 function Assert-InitialGeologyRoster264($map) {
-    Get-GeologyMask264 $map -16 -32 -16 32 32 'upper U5+U6' '944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983' '30889,828,667,380,0,4,0,0,0,0,0,0,0,0,0' -NormalizeUpperOre
+    Get-GeologyMask264 $map -16 -32 -16 32 32 'upper U5+U6' '944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983' '30889,828,667,380,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0' -NormalizeUpperOre
     foreach($k in @('-5,-2,11','-4,-3,11','-5,-3,11','-5,-4,11')) {if(!$map.ContainsKey($k) -or $map[$k] -cne 'atomic:coal_ore'){throw "Original upper U6 coal vein differs at [$k]"}}
-    Get-GeologyMask264 $map -16 -64 -16 32 32 'middle U5+U6' '7c5fd87ab07934ecfaa756f40097030635fbc6be2d17127e0bd3e720f11c4252' '31250,137,516,831,0,0,30,4,0,0,0,0,0,0,0'
-    Get-GeologyMask264 $map -16 -96 -16 16 16 'deep quarter U5+U6' '5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f' '7547,0,0,417,197,0,31,0,0,0,0,0,0,0,0'
+    Get-GeologyMask264 $map -16 -64 -16 32 32 'middle U5+U6' '9f4d311d2ab52f02106c36513a927a25720f6c1d469e696c13d6690cb4bbf4c9' '31179,137,516,831,0,0,30,4,0,0,0,0,0,0,0,71,0,0,0'
+    Get-GeologyMask264 $map -16 -96 -16 16 16 'deep quarter U5+U6' '5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f' '7547,0,0,417,197,0,31,0,0,0,0,0,0,0,0,0,0,0,0'
     $stones=@('0,0,2','-1,0,2','1,0,2','3,0,2','3,0,3','3,0,4','4,0,2','4,0,3','5,0,2','5,0,3','5,0,4')
     for($z=-16;$z -lt 16;$z++){for($x=-16;$x -lt 16;$x++){
         $k="$x,0,$z";$v=if($k -cin $stones){'atomic:stone'}else{'atomic:grass'}
@@ -127,6 +129,91 @@ function Assert-InitialGeologyRoster264($map) {
     foreach($z in 1..5){$k="6,1,$z";if(!$map.ContainsKey($k) -or $map[$k] -cne 'atomic:iron_ore'){throw "Original ore control differs at [$k]"}}
     if($map.Count -ne 74762){throw "Unexpected fresh world cell count $($map.Count)"}
 }
+# Construct two independently invalid copies of genuine writer bytes. The
+# RNG negative is all-zero, not merely a different valid consumed stream.
+# Neither mutator opens a file or writes/replaces the genuine export.
+function New-FreshGeologyNegative264([string]$Raw,[ValidateSet('zero-rng','unknown-copper')][string]$Kind) {
+    $doc=$Raw | ConvertFrom-Json
+    $restored=Get-FreshGeologyRoster264 $doc -Excavated
+    if ($restored.ContainsKey('0,0,5') -or $restored.ContainsKey('0,-1,5') -or
+        !$restored.TryAdd('0,0,5','atomic:grass') -or !$restored.TryAdd('0,-1,5','atomic:stone')) {throw 'Expected actual post-excavation source for negative controls'}
+    Assert-InitialGeologyRoster264 $restored
+    if ($Kind -ceq 'zero-rng') {
+        $lo=[regex]::new('("lo"\s*:\s*")5d9fa095462ac77a(")')
+        $hi=[regex]::new('("hi"\s*:\s*")23bd3d16f45d2f73(")')
+        if($lo.Matches($Raw).Count -ne 1 -or $hi.Matches($Raw).Count -ne 1){throw 'Ambiguous genuine RNG fields'}
+        $bad=$lo.Replace($Raw,'${1}0000000000000000${2}',1)
+        $bad=$hi.Replace($bad,'${1}0000000000000000${2}',1)
+        $check=$bad|ConvertFrom-Json
+        if($check.stochastic_ore_rng.lo -cne '0000000000000000' -or $check.stochastic_ore_rng.hi -cne '0000000000000000'){throw 'Invalid RNG mutation failed'}
+    } else {
+        $r=[regex]::new('"atomic:copper_ore"')
+        if($r.Matches($Raw).Count -ne 71){throw 'Expected 71 genuine copper block IDs before mutation'}
+        $bad=$r.Replace($Raw,'"atomic:unknown_smoke_ore"',1)
+        if($r.Matches($bad).Count -ne 70 -or ([regex]::Matches($bad,'"atomic:unknown_smoke_ore"')).Count -ne 1){throw 'Unknown ore mutation failed'}
+    }
+    if($bad -ceq $Raw){throw 'Negative control left original bytes unchanged'}
+    $denied=$false
+    try {$null=Get-FreshGeologyRoster264 ($bad | ConvertFrom-Json) -Excavated} catch {$denied=$true}
+    if(!$denied){throw "Independent fresh roster failed to reject $Kind"}
+    return $bad
+}
+function Get-FreshGeologyFileWitness264([string]$Path) {
+    $f=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Expected an ordinary regular witness file'}
+    $length=$f.Length;$stamp=$f.LastWriteTimeUtc.Ticks;$attrs=[int]$f.Attributes
+    $hash=(Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash
+    $f.Refresh()
+    if(!$f.Exists -or $f.Length -ne $length -or $f.LastWriteTimeUtc.Ticks -ne $stamp -or [int]$f.Attributes -ne $attrs){throw 'Witness changed during hash'}
+    return "$length|$stamp|$attrs|$hash"
+}
+function Test-FreshGeologyNegativeCopies264($Launcher,[string]$Save,[string]$Lock,[string]$Witness,[string]$Ready,[string]$Baseline) {
+    Assert-LootProgramFixtureProfile264
+    if(!$IsWindows -or !$env:RUNNER_TEMP -or $env:GITHUB_ACTIONS -ne 'true'){throw 'Negative native probe is scoped to disposable Windows CI'}
+    $source=Get-FreshGeologyFileWitness264 $Witness
+    if((Get-FileHash -LiteralPath $Save).Hash -cne (Get-FileHash -LiteralPath $Witness).Hash){throw 'Healthy save and exported source differ before negative copies'}
+    # The source export is read-only. The ordinary path is owned by this test,
+    # no game running after the positive sequence, and had no file initially.
+    Remove-Item -LiteralPath $Save
+    if(Test-Path -LiteralPath $Lock){Remove-Item -LiteralPath $Lock}
+    if((Get-NativeFixtureSnapshot264 $root @($guardFiles.Keys)) -cne $Baseline){throw 'Positive profile was not restored before negative copies'}
+    $raw=[IO.File]::ReadAllText($Witness)
+    foreach($kind in @('zero-rng','unknown-copper')) {
+        $bad=New-FreshGeologyNegative264 $raw $kind
+        $game=$null
+        try {
+            if((Test-Path -LiteralPath $Save) -or (Test-Path -LiteralPath $Lock)){throw 'Unexpected file before negative fixture'}
+            [IO.File]::WriteAllText($Save,$bad,[Text.UTF8Encoding]::new($false))
+            $snapshot=Get-FreshGeologyFileWitness264 $Save
+            $reject='Atomic GUI ordinary open rejected:'
+            $expected='validation failed' # opt-in sanitized actual reader rejection, no private paths
+            $n=Get-MarkerCount $reject;$r=Get-MarkerCount $Ready
+            $anyReady='Atomic GUI ordinary frame ready:';$ra=Get-MarkerCount $anyReady
+            $ray='Atomic GUI ordinary ray:';$rayBefore=Get-MarkerCount $ray
+            $b=Get-MarkerCount 'Atomic GUI ordinary broken:';$p=Get-MarkerCount 'Atomic GUI ordinary pickup:'
+            $returned=Get-MarkerCount 'Atomic client menu: returned'
+            $game=Start-Client $Launcher;$w=$game.MainWindowHandle
+            Select-World $w 2
+            Wait-UpdateLog "$root/start.log" $reject ($n+1)
+            $line=@(Get-Content -LiteralPath "$root/start.log" | Where-Object {$_.StartsWith($reject,[StringComparison]::Ordinal)})[-1]
+            if((Get-MarkerCount $reject) -ne ($n+1) -or $line -cne "$reject $expected" -or (Get-MarkerCount $Ready) -ne $r -or (Get-MarkerCount $anyReady) -ne $ra){throw "Current native reader did not reject exactly ${kind}: $line"}
+            Send-Key $w 116 0x3f
+            if((Get-FreshGeologyFileWitness264 $Save) -cne $snapshot -or (Get-FreshGeologyFileWitness264 $Witness) -cne $source -or
+                (Get-MarkerCount $Ready) -ne $r -or (Get-MarkerCount $anyReady) -ne $ra -or (Get-MarkerCount $ray) -ne $rayBefore -or (Get-MarkerCount 'Atomic GUI ordinary broken:') -ne $b -or (Get-MarkerCount 'Atomic GUI ordinary pickup:') -ne $p -or
+                (Get-MarkerCount 'Atomic client menu: returned') -ne $returned){throw 'F5 changed a refused copy/source or opened a playable world'}
+            Send-Key $w 27 0x01
+            Wait-UpdateLog "$root/start.log" 'Atomic client menu: returned' ($returned+1)
+            Close-Game $w $game;$game=$null
+            if((Get-FreshGeologyFileWitness264 $Save) -cne $snapshot -or (Get-FreshGeologyFileWitness264 $Witness) -cne $source -or
+                (Get-MarkerCount $reject) -ne ($n+1) -or (Get-MarkerCount $anyReady) -ne $ra -or (Get-MarkerCount $ray) -ne $rayBefore){throw 'Esc/normal exit changed a refused copy/source or opened a playable world'}
+            Write-Host "Current native v16 client rejected isolated $kind input exactly once; real F5, Esc and exit preserved its bytes, mtime, attributes and the original healthy v16 export."
+        } finally {
+            if($game -and !$game.HasExited){Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue;if(!$game.WaitForExit(8000)){throw 'Refusing fixture cleanup while owned client still alive'}}
+            foreach($file in @($Save,$Lock)){if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}}
+            if((Get-NativeFixtureSnapshot264 $root @($guardFiles.Keys)) -cne $Baseline -or (Get-FreshGeologyFileWitness264 $Witness) -cne $source){throw 'Negative fixture changed genuine export or unrelated profile data'}
+        }
+    }
+}
 function Test-NormalFreshGeology264($Launcher) {
     Assert-LootProgramFixtureProfile264
     if (!$IsWindows -or !$env:RUNNER_TEMP) {throw 'Expected isolated native Windows runner'}
@@ -134,25 +221,25 @@ function Test-NormalFreshGeology264($Launcher) {
     $null=Get-NativeFixtureSnapshot264 $root @($guardFiles.Keys)
     if (Test-Path -LiteralPath $save) {throw 'Fresh GUI test must begin with NO survival save; no substitution allowed'}
     if (Test-Path -LiteralPath $lock) {throw 'Fresh GUI test must begin with NO survival lock'}
-    if ($env:ATOMIC_V15_GUARD_DIR) {throw 'Expected no prior synthetic v15 export pointer'}
+    if ($env:ATOMIC_V16_GUARD_DIR) {throw 'Expected no prior synthetic v16 export pointer'}
     $before=Get-NativeFixtureSnapshot264 $root @($guardFiles.Keys)
     $game=$null;$ids=[Collections.Generic.HashSet[int]]::new()
     try {
         $openClock=[Diagnostics.Stopwatch]::StartNew()
         $game=Start-Client $Launcher;$w=$game.MainWindowHandle;$null=$ids.Add($game.Id)
-        $ready='Atomic GUI ordinary frame ready: geology v15';$n=Get-MarkerCount $ready
+        $ready='Atomic GUI ordinary frame ready: geology v16';$n=Get-MarkerCount $ready
         Select-World $w 2
         Wait-UpdateLog "$root/start.log" $ready ($n+1)
         $openMs=$openClock.ElapsedMilliseconds
         if (Test-Path -LiteralPath $save) {throw 'New ordinary default world wrote before the first F5'}
         $clock=[Diagnostics.Stopwatch]::StartNew();$first=Get-FreshGeologyRay264 $w $save;$saveMs=$clock.ElapsedMilliseconds
         $firstBytes=(Get-Item -LiteralPath $save).Length
-        if ($firstBytes -gt 2MB) {throw 'Fresh v15 native save exceeds the bounded 2 MiB acceptance target'}
+        if ($firstBytes -gt 2MB) {throw 'Fresh v16 native save exceeds the bounded 2 MiB acceptance target'}
         $oracleClock=[Diagnostics.Stopwatch]::StartNew()
         $initial=Get-FreshGeologyRoster264 $first.Doc;Assert-InitialGeologyRoster264 $initial
         $oracleMs=$oracleClock.ElapsedMilliseconds
         # Same actual 800ms short-press regression as the legacy starter,
-        # but now the entire generated v15 roster/bytes must be unchanged.
+        # but now the entire generated v16 roster/bytes must be unchanged.
         Assert-FreshGeologyRay264 $first 'atomic:wood' '[0, 2, 4]'
         $baselineHash=(Get-FileHash -LiteralPath $save).Hash
         $shortBreakCount=Get-MarkerCount 'Atomic GUI ordinary broken:'
@@ -163,8 +250,8 @@ function Test-NormalFreshGeology264($Launcher) {
         Assert-GeologyRosterEqual264 $initial (Get-FreshGeologyRoster264 $short.Doc)
         if ((Get-FileHash -LiteralPath $save).Hash -cne $baselineHash -or
             (Get-MarkerCount 'Atomic GUI ordinary broken:') -ne $shortBreakCount -or
-            (Get-MarkerCount 'Atomic GUI ordinary pickup:') -ne $shortPickupCount) {throw '800ms short press changed fresh v15 save or actual break/pickup events'}
-        Write-Host 'Native 800ms short press: exact v15 hash, all 74762 cells including five original logs, no inventory items or drops.'
+            (Get-MarkerCount 'Atomic GUI ordinary pickup:') -ne $shortPickupCount) {throw '800ms short press changed fresh v16 save or actual break/pickup events'}
+        Write-Host 'Native 800ms short press: exact v16 hash, all 74762 cells including five original logs, no inventory items or drops.'
         Save-ClientScreenshot $w 'Atomic-264-fresh-geology-surface'
         Set-FreshGeologyDown264 $w
         # First save verifies actual fresh format. Subsequent F5 observes actual
@@ -200,19 +287,20 @@ function Test-NormalFreshGeology264($Launcher) {
             if ((Get-FileHash -LiteralPath $save).Hash -cne $hash){throw 'Fresh geology save was not byte-stable after reopen F5'}
         }
         Close-Game $w $game;$game=$null
-        if (@(Get-ChildItem -LiteralPath $dir -File -Filter 'survival.pre-*').Count) {throw 'Fresh v15 world incorrectly generated a migration backup'}
+        if (@(Get-ChildItem -LiteralPath $dir -File -Filter 'survival.pre-*').Count) {throw 'Fresh v16 world incorrectly generated a migration backup'}
         # Exact candidate-written post-excavation file, independently reopened
         # twice above. Export bytes (not a reserialized document) for #12.
         $runner=[IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\')
-        $export=Join-Path $runner ('preview12-geology-v15-guard-input-'+[guid]::NewGuid().ToString('N'))
+        $export=Join-Path $runner ('preview12-geology-v16-guard-input-'+[guid]::NewGuid().ToString('N'))
         [IO.Directory]::CreateDirectory($export) | Out-Null
         $e=Get-Item -LiteralPath $export -Force
-        if (!$e.PSIsContainer -or ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $e.Parent.FullName -ne $runner -or @(Get-ChildItem -LiteralPath $export -Force).Count) {throw 'Expected new isolated v15 export directory'}
+        if (!$e.PSIsContainer -or ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $e.Parent.FullName -ne $runner -or @(Get-ChildItem -LiteralPath $export -Force).Count) {throw 'Expected new isolated v16 export directory'}
         $witness=Join-Path $export 'survival.json'
         [IO.File]::Copy($save,$witness,$false)
-        if ((Get-FileHash -LiteralPath $witness).Hash -cne $hash -or @(Get-ChildItem -LiteralPath $export -Force).Count -ne 1) {throw 'Actual v15 writer export bytes differ'}
-        $env:ATOMIC_V15_GUARD_DIR=$export
-        Write-Host "Native fresh ordinary v15/world12: exact independent upper U5+U6, middle and deep-quarter seed42 masks and all 74762 initial cells, real hand excavation removed 2 exact cells, one earned dirt and bare stone zero drop, two new Play reopens + real F5, exact file bytes retained. Elapsed Windows runner UI ms (includes fixed helper waits, not frame rate): Play/selection=$openMs; first F5=$saveMs, bytes=$firstBytes, oracle=$oracleMs; cover+pickup=$($cover.Milliseconds); rock=$($rock.Milliseconds); reopens=$($reopenMs -join ',')."
+        if ((Get-FileHash -LiteralPath $witness).Hash -cne $hash -or @(Get-ChildItem -LiteralPath $export -Force).Count -ne 1) {throw 'Actual v16 writer export bytes differ'}
+        $env:ATOMIC_V16_GUARD_DIR=$export
+        Test-FreshGeologyNegativeCopies264 $Launcher $save $lock $witness $ready $before
+        Write-Host "Native fresh ordinary v16/world13: exact independent upper U5+U6, middle (71 natural copper) and deep-quarter seed42 masks, unchanged initial persisted RNG and all 74762 initial cells, real hand excavation removed 2 exact cells, one earned dirt and bare stone zero drop, two new Play reopens + real F5, exact file bytes retained. Elapsed Windows runner UI ms (includes fixed helper waits, not frame rate): Play/selection=$openMs; first F5=$saveMs, bytes=$firstBytes, oracle=$oracleMs; cover+pickup=$($cover.Milliseconds); rock=$($rock.Milliseconds); reopens=$($reopenMs -join ',')."
     } finally {
         if ($game -and !$game.HasExited) {Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue;$null=$game.WaitForExit(8000)}
         foreach ($p in @($save,$lock)){if (Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p}}

@@ -29,3 +29,29 @@ donor, a missing or unrepresentable source is refused. No arbitrary NBT,
 components, names, donor state or world imports. Source review confirms
 separate container spill and XP paths; those are not altered by the loot
 template (see docs/loot-component-programs-26.4.md).
+
+Separate candidate loot V2 (`atomic-client/src/loot_uniform264.rs`) uses the
+bounded inclusive integer-provider branch (`number.rs`), its checked draw
+helper (`mod.rs`), plain `SetCount` / Fortune formulas (`function.rs`), and
+pool/choice behavior from the same existing license and pin. Additional
+source hashes:
+- `src/loot_data/number.rs`: 5f58bbb9ea7bf4cda22b6f88389d29f336e25660fa11e5cf34ba069a6025fc0a
+- `src/loot_data/mod.rs`: 55842592d183a4aa07ccb074e0891d83c1c7add4aab6fcff0fd5dfadd52861fd
+
+`tools/loot-uniform264/donor_reference.py` executes the original
+source fragments on controlled bounded tickets in a separate Rust host.
+Unlike the original number helper, V2 refuses reversed ranges before any
+draw; unlike the donor table loop, failed expansion/invalid weights fail
+the whole candidate, never continue or choose a default. No Java RNG
+algorithm, donor saved worlds, data pack context, or game assets are shipped.
+
+New ordinary stochastic ore host (outer v16/inner v13 candidate) also
+reuses the bounded Xoroshiro128++ fragment in the same pinned donor
+`src/world/loot.rs` SHA256
+4639544256562d0b1069cf7d6ae95ba253ffe52f8bf274228b5b79159cea8e0b.
+The original mix/step/bounded arithmetic is independently executed by
+`tools/ore-rng264/donor_reference.py`. This adapted host uses its own
+Atomic-only domain-separated seed and one explicit per-world ore
+stream, canonical state snapshots, strict refusal on malformed saves,
+and a finite rejection budget on a copied transaction state. No
+donor MD5/named-sequence logic, Java code or protected assets included.
