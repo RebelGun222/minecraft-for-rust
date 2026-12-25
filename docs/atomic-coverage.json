@@ -14,15 +14,6 @@
       "scope": "tools/kernel_probes, no donor runtime in launcher"
     },
     {
-      "feature": "production_kernel",
-      "unit": "installed standalone Atomic kernels",
-      "available_count": 1,
-      "admitted_count": 1,
-      "executable_count": 0,
-      "java_equal_count": 0,
-      "scope": "production CLI replay pending"
-    },
-    {
       "feature": "world_integrity",
       "unit": "Linux acceptance tests",
       "available_count": 3,
@@ -30,14 +21,26 @@
       "executable_count": 3,
       "java_equal_count": 0,
       "scope": "legacy duplicate refusal, 96 cells at boundaries, exclusive writer"
+    },
+    {
+      "feature": "production_kernel",
+      "unit": "installed standalone Atomic kernels",
+      "available_count": 1,
+      "admitted_count": 1,
+      "executable_count": 1,
+      "java_equal_count": 0,
+      "scope": "Atomic --atomic-verify on Linux, Rustcraft sections + sweep, one Atomic inventory, two real reloads"
     }
   ],
   "verification": {
     "linux": {
-      "client": 224,
-      "launcher": 29,
-      "python": 103,
-      "ignored_launcher_child": 1
+      "client": 228,
+      "launcher": 30,
+      "python": 107,
+      "ignored_launcher_child": 1,
+      "rc_world": 29,
+      "ignored_rc_world_bench": 1,
+      "launcher_cli": "passed"
     },
     "windows": {
       "cross_build": "passed",

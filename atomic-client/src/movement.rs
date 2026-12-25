@@ -113,32 +113,45 @@ impl Player {
         face
     }
 
-    fn slide(&mut self, world: &World, axis: usize, d: f32) -> bool {
-        if d == 0. {
-            return false;
+    fn resolve(&mut self, world: &World, d: Vec3, half_step: bool) -> Vec3 {
+        // Feet are rendered with f32 precision. Snap only the round-off of
+        // exact sixteenth-grid contacts before the f64 continuous sweep.
+        let exact = |n: f32| {
+            let v = f64::from(n);
+            let aligned = (v * 16.).round() / 16.;
+            if (v - aligned).abs() <= f64::from(f32::EPSILON) * (1. + v.abs()) {
+                aligned
+            } else {
+                v
+            }
+        };
+        let Some(body) = Aabb::new(
+            (self.feet + LOW).to_array().map(exact),
+            (self.feet + HIGH).to_array().map(exact),
+        ) else {
+            return Vec3::ZERO;
+        };
+        let allowed = crate::geometry::resolve::resolve(
+            world,
+            &body,
+            d.to_array().map(f64::from),
+            self.speed_y == 0.,
+            if half_step { 0.5 } else { 0. },
+        );
+        let moved = Vec3::from_array(allowed.map(|n| n as f32));
+        self.feet += moved;
+        // The clipped face was resolved using the snapped box. Carry its exact
+        // contact back to the feet, including zero movement at rest.
+        if moved.y != d.y {
+            self.feet.y = (body.endpoints()[0][1] + allowed[1]) as f32;
         }
-        self.feet[axis] += d;
-        if let Some(face) = self.contact(world, axis, d > 0.) {
-            self.feet[axis] = face - if d > 0. { HIGH[axis] } else { LOW[axis] };
-            return true;
-        }
-        false
+        moved
     }
 
-    fn walk_axis(&mut self, world: &World, axis: usize, d: f32, half_step: bool) {
-        let origin = self.feet;
-        if !self.slide(world, axis, d) || !half_step || self.speed_y != 0. {
-            return;
-        }
-        let blocked = self.feet;
-        self.feet = origin;
-        let grounded = self.slide(world, 1, -0.002);
-        self.feet = origin;
-        if !grounded || self.slide(world, 1, 0.5) || self.slide(world, axis, d) {
-            self.feet = blocked;
-            return;
-        }
-        self.slide(world, 1, -0.5);
+    fn slide(&mut self, world: &World, axis: usize, d: f32) -> bool {
+        let mut delta = Vec3::ZERO;
+        delta[axis] = d;
+        self.resolve(world, delta, false)[axis] != d
     }
 
     pub fn tick(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
@@ -169,10 +182,9 @@ impl Player {
         let steps = (dt * 120.).ceil().max(1.) as usize;
         let h = dt / steps as f32;
         for _ in 0..steps {
-            self.walk_axis(world, 0, velocity.x * h, half_step);
-            self.walk_axis(world, 2, velocity.z * h, half_step);
             self.speed_y = (self.speed_y - 24. * h).max(-24.);
-            if self.slide(world, 1, self.speed_y * h) {
+            let delta = vec3(velocity.x, self.speed_y, velocity.z) * h;
+            if self.resolve(world, delta, half_step).y != delta.y {
                 self.speed_y = 0.;
             }
             if self.feet.y < -12. {

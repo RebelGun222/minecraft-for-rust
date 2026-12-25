@@ -1,0 +1,153 @@
+//! Headless replay of real gameplay, using a fresh temporary save and no profile.
+use crate::{
+    Cell, Failure, Material, World,
+    catalog::{Item, Station},
+    hit,
+    movement::Player,
+    normal_crafting::{Crafting, Mouse, Slot},
+    survival::{Mining, Stack, Survival},
+};
+use macroquad::prelude::{Vec3, vec3};
+use serde_json::{Value, json};
+
+fn require(ok: bool, message: &'static str) -> Result<(), Failure> {
+    ok.then_some(()).ok_or_else(|| message.into())
+}
+
+fn take_log(
+    world: &mut World,
+    state: &mut Survival,
+    player: &Player,
+    cell: Cell,
+) -> Result<u16, Failure> {
+    let dir = Vec3::from_array(cell.map(|v| v as f32 + 0.5)) - player.eye();
+    let target = hit(world, player.eye().to_array(), dir.to_array(), 5.).map(|t| t.0);
+    require(target == Some(cell), "log occluded or out of reach")?;
+    let before = state.count(Item::Log);
+    let mut ticks = 0;
+    loop {
+        ticks += 1;
+        require(ticks <= 200, "mining did not finish in ten seconds")?;
+        match state.mine(world, target, true, 8, 1) {
+            Mining::Broken => break,
+            Mining::Progress(_, _) => (),
+            other => return Err(format!("mining failed at {cell:?} with {other:?}").into()),
+        }
+    }
+    require(
+        ticks > 1 && !world.solid(cell),
+        "invalid mining duration or removal",
+    )?;
+    require(state.drops.len() == 1, "expected one drop")?;
+    let feet = player.position().to_array();
+    require(state.pickup(feet, 9) == 0, "pickup delay skipped")?;
+    require(state.pickup(feet, 1) == 1, "pickup missed after ten ticks")?;
+    require(
+        state.count(Item::Log) == before + 1 && state.drops.is_empty(),
+        "drop balance",
+    )?;
+    Ok(ticks)
+}
+
+/// The same binary can be exercised without opening a display or contacting an updater.
+pub fn verify() -> Result<Value, Failure> {
+    let sandbox = tempfile::tempdir()?;
+    let path = sandbox.path().join("survival.json");
+    let (mut world, mut state) = Survival::open(&path)?;
+    let mut player = Player::spawn(&world);
+    let wall = [0, 1, 3];
+    let mut mining = vec![take_log(&mut world, &mut state, &player, [0, 2, 4])?];
+    let walk = |player: &mut Player, world: &World, dir: Vec3, n| {
+        for _ in 0..n {
+            player.tick_with_half_step(world, dir, false, 0.05);
+        }
+    };
+    walk(&mut player, &world, Vec3::NEG_Z, 15);
+    let stopped = player.position();
+    require(
+        (stopped.z - 4.3).abs() < 1e-6 && stopped.y == 1.,
+        "missed wall or floor",
+    )?;
+    let dir = vec3(1.5, 1., 4.5) - player.eye();
+    let (against, Some(placed)) =
+        hit(&world, player.eye().to_array(), dir.to_array(), 5.).ok_or("ground out of reach")?
+    else {
+        return Err("missing placement face".into());
+    };
+    require(
+        against == [1, 0, 4] && placed == [1, 1, 4],
+        "incorrect placement face",
+    )?;
+    require(
+        player.can_place(placed) && state.place_against(&mut world, placed, against, 0),
+        "placement failed",
+    )?;
+    require(
+        state.count(Item::Log) == 0 && world.material(placed) == Some(Material::Wood),
+        "placement balance",
+    )?;
+    walk(&mut player, &world, Vec3::X, 4);
+    let blocked_x = player.position().x;
+    require(
+        (blocked_x - 0.7).abs() < 1e-6,
+        "placed block did not stop movement",
+    )?;
+    mining.push(take_log(&mut world, &mut state, &player, placed)?);
+    walk(&mut player, &world, Vec3::X, 4);
+    let free_x = player.position().x;
+    require(
+        (free_x - blocked_x - 0.9).abs() < 1e-6,
+        "removed block still obstructs path",
+    )?;
+    walk(&mut player, &world, Vec3::NEG_X, 4);
+    mining.push(take_log(&mut world, &mut state, &player, wall)?);
+    let consumed = state.count(Item::Log);
+    let mut crafting = Crafting::new(&state, Station::Hands);
+    crafting.click(Slot::Hot(0), Mouse::Left)?;
+    crafting.click(Slot::Ingredient(4), Mouse::Left)?;
+    require(
+        crafting.preview()
+            == Some(Stack {
+                item: Item::Planks,
+                count: 4,
+                wear: 0,
+            }),
+        "craft preview",
+    )?;
+    crafting.quick_move(Slot::Output)?;
+    crafting.close(&mut state)?;
+    let planks = state.count(Item::Planks);
+    require(
+        consumed == 2 && state.count(Item::Log) == 0 && planks == 8,
+        "shift craft balance",
+    )?;
+    state.save(&world, &path)?;
+    drop((world, state));
+    let mut reloaded = Vec::new();
+    for _ in 0..2 {
+        let (w, s) = Survival::open(&path)?;
+        let count = s.count(Item::Planks);
+        require(
+            count == planks && s.count(Item::Log) == 0 && s.drops.is_empty(),
+            "reopened inventory mismatch",
+        )?;
+        require(
+            !w.solid(wall) && !w.solid(placed) && !w.solid([0, 2, 4]) && w.solid(against),
+            "reopened world mismatch",
+        )?;
+        reloaded.push(count);
+        s.save(&w, &path)?;
+    }
+    sandbox.close()?;
+    Ok(json!({
+        "schema": 1,
+        "wall_z": stopped.z,
+        "blocked_x": blocked_x,
+        "free_x": free_x,
+        "placed": placed,
+        "mining_ticks": mining,
+        "logs_used": consumed,
+        "planks": planks,
+        "reloaded_planks": reloaded,
+    }))
+}

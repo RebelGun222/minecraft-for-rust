@@ -198,6 +198,16 @@ fn open_folder(resources: bool, status: &mut String) {
 mod client_menu;
 
 fn main() {
+    if std::env::args_os().skip(1).eq([OsStr::new("--atomic-verify")]) {
+        match atomic_client::diagnostics::verify() {
+            Ok(report) => println!("{report}"),
+            Err(error) => {
+                eprintln!("Atomic gameplay check failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Some(mode)=game_mode(std::env::args_os().skip(1).collect::<Vec<_>>().iter().map(OsStr::new)) {
         eprintln!("Atomic client entry: {}", mode.argument());
         let cfg=match mode {

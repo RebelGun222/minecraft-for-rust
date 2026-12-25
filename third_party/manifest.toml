@@ -54,3 +54,37 @@ adapter = "tools/kernel_probes/vc.rs"
 verification = "tools/kernel_probes/probe.rs"
 decision = "probe only, unconditional resource and external fixture build, different inventory and world"
 imported_files = []
+
+[[import]]
+source = "rc-world"
+revision = "df6fcaf9f8bcbece87a9753be82a955343674b46"
+source_tree = "055937c6ab05f97cff184f796d4dfb542d193793"
+license = "MIT"
+feature = "world storage"
+adapter = "atomic-client/src/sections.rs"
+verification = "cargo test --locked --manifest-path third_party/rc-world/Cargo.toml"
+changes = "Original src tree unchanged. Standalone manifest without benches or dev dependencies."
+files = [
+    { path = "third_party/rc-world/src/cell_span.rs", sha256 = "65bee2ff88d09190a766e89d45f74fa28e886895ad8df200e2af0df0fb492df2" },
+    { path = "third_party/rc-world/src/container.rs", sha256 = "23c12050368453e14f40b852f94f81f366095dd4e179e6ab4baead5479671274" },
+    { path = "third_party/rc-world/src/grid.rs", sha256 = "55235d128464e492898a0c5d86fe89740c9caa7918eacae94d904480272d8fbe" },
+    { path = "third_party/rc-world/src/heightmap.rs", sha256 = "c1730a3ebfe28b6c0f2056d926fefed8b5fd7c4bcbdfc398f6a7990c74ed9ee0" },
+    { path = "third_party/rc-world/src/lib.rs", sha256 = "c5d01cfb401ea6d6e25fd2d0c6aa1f80bcdec4ef028f8da52d793a18f7959519" },
+    { path = "third_party/rc-world/LICENSE-MIT", sha256 = "0336dd78ca02814ac550f452b5865939ebfba98768762bc35a3030053e3f4ce4" },
+]
+
+[[import]]
+source = "rc-physics"
+revision = "df6fcaf9f8bcbece87a9753be82a955343674b46"
+license = "MIT"
+feature = "continuous AABB sweep and step-up"
+adapter = "atomic-client/src/movement.rs"
+verification = "cargo test --locked --manifest-path atomic-client/Cargo.toml and Atomic --atomic-verify"
+changes = "Adapted resolve_copying to Atomic world collision boxes and Aabb. Include sweep, step-up helpers, offset and expand_towards. No donor entity, resource, network or protocol code."
+upstream = [
+    { path = "crates/rc-physics/src/collide.rs", sha256 = "335819a7572e7a093aff9a30c4c94bba447c1d60f94f1f95319961a6b4f49e5d" },
+    { path = "crates/rc-physics/src/lib.rs", sha256 = "3662059830ba10a3e5d015ea63cd72337ef9ea8771d0c06c99ee39ed4f8f89ef" },
+]
+files = [
+    { path = "atomic-client/src/geometry/resolve.rs", sha256 = "7af41a8871abb1337b440b19eaf0a4eb5867f045268dea40a7f96872631076ae" },
+]

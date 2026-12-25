@@ -59,6 +59,7 @@ mod crafting_grid;
 pub mod crate_app;
 pub mod crate_practice;
 mod creative_palette;
+pub mod diagnostics;
 mod furnace;
 mod gate;
 pub mod geometry;
@@ -71,6 +72,7 @@ mod normal_inventory_view;
 pub mod render_assets;
 pub mod resource_packs;
 pub mod rules;
+mod sections;
 pub mod shared_cubes;
 mod slab_practice;
 mod slab_practice_view;
@@ -115,27 +117,27 @@ pub(crate) enum BlockAt {
 }
 
 pub struct World {
-    blocks: BTreeSet<Cell>,
-    materials: BTreeMap<Cell, Material>,
+    blocks: sections::Sections,
     wood_axes: BTreeMap<Cell, Axis>,
     slabs: BTreeMap<Cell, SlabKind>,
     stairs: BTreeMap<Cell, stair_practice::State>,
     gates: BTreeMap<Cell, Gate>,
-    shared_cubes: BTreeMap<Cell, &'static CubeEntry>,
 }
 
 impl World {
     pub fn starter() -> Self {
+        let mut blocks = sections::Sections::default();
+        for x in -16..16 {
+            for z in -16..16 {
+                blocks.insert([x, 0, z], None);
+            }
+        }
         Self {
             gates: BTreeMap::new(),
-            blocks: (-16..16)
-                .flat_map(|x| (-16..16).map(move |z| [x, 0, z]))
-                .collect(),
-            materials: BTreeMap::new(),
+            blocks,
             wood_axes: BTreeMap::new(),
             slabs: BTreeMap::new(),
             stairs: BTreeMap::new(),
-            shared_cubes: BTreeMap::new(),
         }
     }
 
@@ -233,24 +235,44 @@ impl World {
                 );
             }
         }
+        let mut sections = sections::Sections::default();
+        for cell in blocks {
+            let block = materials
+                .get(&cell)
+                .copied()
+                .map(BlockAt::Legacy)
+                .or_else(|| shared_cubes.get(&cell).copied().map(BlockAt::Shared));
+            sections.insert(cell, block);
+        }
         Ok(Self {
             gates,
-            blocks,
-            materials,
+            blocks: sections,
             wood_axes,
             slabs: BTreeMap::new(),
             stairs: BTreeMap::new(),
-            shared_cubes,
         })
     }
 
     fn has_minerals(&self) -> bool {
-        self.materials.values().any(|m| m.is_mineral_cube())
+        self.blocks.has_minerals()
     }
 
     fn document(&self) -> WorldDoc {
+        let mut blocks = Vec::new();
+        let mut materials = Vec::new();
+        let mut shared_cubes = Vec::new();
+        for (cell, block) in self.blocks.snapshot() {
+            blocks.push(cell);
+            match block {
+                None => {}
+                Some(BlockAt::Legacy(kind)) => materials.push((cell, kind)),
+                Some(BlockAt::Shared(entry)) => {
+                    shared_cubes.push((cell, entry.atomic_key().to_owned()))
+                }
+            }
+        }
         WorldDoc {
-            version: if !self.shared_cubes.is_empty() {
+            version: if !shared_cubes.is_empty() {
                 6
             } else if self.has_minerals() {
                 5
@@ -258,7 +280,7 @@ impl World {
                 4
             } else if !self.wood_axes.is_empty() {
                 3
-            } else if self.materials.is_empty() {
+            } else if materials.is_empty() {
                 1
             } else {
                 2
@@ -269,17 +291,9 @@ impl World {
                 .map(|(&cell, &axis)| (cell, axis))
                 .collect(),
             gates: self.gates.iter().map(|(&c, &g)| (c, g)).collect(),
-            blocks: self.blocks.iter().copied().collect(),
-            shared_cubes: self
-                .shared_cubes
-                .iter()
-                .map(|(&at, cube)| (at, cube.atomic_key().to_string()))
-                .collect(),
-            materials: self
-                .materials
-                .iter()
-                .map(|(&cell, &kind)| (cell, kind))
-                .collect(),
+            blocks,
+            shared_cubes,
+            materials,
         }
     }
 
@@ -325,35 +339,22 @@ impl World {
     }
 
     pub fn solid(&self, cell: Cell) -> bool {
-        self.blocks.contains(&cell)
+        self.blocks.occupied(cell)
     }
 
     pub fn set(&mut self, cell: Cell, solid: bool) -> bool {
         if solid {
             return self.place(cell, Material::Grass);
         }
-        self.materials.remove(&cell);
-        self.shared_cubes.remove(&cell);
         self.slabs.remove(&cell);
         self.stairs.remove(&cell);
         self.gates.remove(&cell);
         self.wood_axes.remove(&cell);
-        self.blocks.remove(&cell)
+        self.blocks.remove(cell)
     }
 
     pub(crate) fn block_at(&self, cell: Cell) -> Option<BlockAt> {
-        self.solid(cell).then(|| {
-            if let Some(&cube) = self.shared_cubes.get(&cell) {
-                BlockAt::Shared(cube)
-            } else {
-                BlockAt::Legacy(
-                    self.materials
-                        .get(&cell)
-                        .copied()
-                        .unwrap_or(Material::Grass),
-                )
-            }
-        })
+        self.blocks.get(cell)
     }
 
     pub fn material(&self, cell: Cell) -> Option<Material> {
@@ -373,12 +374,11 @@ impl World {
             || !allowed(against)
             || !self.solid(against)
             || Axis::from_hit(against, cell).is_none()
-            || self.shared_cubes.len() >= MAX_SHARED_CUBES
-            || !self.blocks.insert(cell)
+            || self.blocks.shared_count() >= MAX_SHARED_CUBES
+            || !self.blocks.insert(cell, Some(BlockAt::Shared(cube)))
         {
             return false;
         }
-        self.shared_cubes.insert(cell, cube);
         true
     }
 
@@ -390,13 +390,11 @@ impl World {
     }
 
     fn place_base(&mut self, cell: Cell, kind: Material) -> bool {
-        if !allowed(cell) || !self.blocks.insert(cell) {
-            return false;
-        }
-        if kind != Material::Grass {
-            self.materials.insert(cell, kind);
-        }
-        true
+        allowed(cell)
+            && self.blocks.insert(
+                cell,
+                (kind != Material::Grass).then_some(BlockAt::Legacy(kind)),
+            )
     }
 
     fn place_mineral_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
@@ -452,7 +450,7 @@ impl World {
     }
 
     pub(crate) fn shape(&self, cell: Cell) -> Option<Aabb> {
-        if let Some(&cube) = self.shared_cubes.get(&cell) {
+        if let Some(BlockAt::Shared(cube)) = self.block_at(cell) {
             return cube.bounds(SharedChannel::Selection).map(|b| b.at(cell));
         }
         if let Some(gate) = self.gate(cell) {
@@ -523,7 +521,7 @@ impl World {
 
     pub(crate) fn collision_boxes(&self, cell: Cell) -> [Option<Aabb>; 4] {
         let mut a = [None; 4];
-        if let Some(&cube) = self.shared_cubes.get(&cell) {
+        if let Some(BlockAt::Shared(cube)) = self.block_at(cell) {
             a[0] = cube.bounds(SharedChannel::Collision).map(|b| b.at(cell));
         } else if let Some(gate) = self.gate(cell) {
             a[0] = gate
@@ -552,7 +550,7 @@ impl World {
     }
 
     pub fn cells(&self) -> impl Iterator<Item = Cell> + '_ {
-        self.blocks.iter().copied()
+        self.blocks.snapshot().into_iter().map(|(cell, _)| cell)
     }
 }
 

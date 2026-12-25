@@ -22,8 +22,10 @@
 
 ```sh
 python3 -B -m unittest discover -s tools
+cargo test --locked --manifest-path third_party/rc-world/Cargo.toml
 cargo test --locked --manifest-path atomic-client/Cargo.toml
 cargo test --locked --manifest-path rebel-launcher/Cargo.toml
 cargo build --locked --manifest-path rebel-launcher/Cargo.toml
+rebel-launcher/target/debug/Atomic --atomic-verify
 cargo build --locked --target x86_64-pc-windows-gnu --manifest-path rebel-launcher/Cargo.toml
 ```

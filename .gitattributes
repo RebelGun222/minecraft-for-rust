@@ -1,0 +1,4 @@
+# Upstream integrity checks use the SHA-256 of the pinned bytes on all platforms.
+third_party/rc-world/src/*.rs text eol=lf
+third_party/rc-world/LICENSE-MIT text eol=lf
+atomic-client/src/geometry/resolve.rs text eol=lf

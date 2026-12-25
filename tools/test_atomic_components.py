@@ -1,0 +1,56 @@
+"""Prove the source and shipping boundaries in the integration checkout."""
+import hashlib
+from pathlib import Path
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read_toml(path):
+    return tomllib.loads((ROOT / path).read_text(encoding="utf-8"))
+
+
+class ImportedComponents(unittest.TestCase):
+    def test_revision_license_hash_and_adapter(self):
+        manifest = read_toml("third_party/manifest.toml")
+        sources = {c["name"]: c for c in manifest["candidate"]}
+        reviewed = set()
+        for component in manifest["import"]:
+            source = sources[component["source"]]
+            self.assertEqual(source["revision"], component["revision"])
+            self.assertIn(component["license"], source["license"].split(" OR "))
+            self.assertTrue((ROOT / component["adapter"]).is_file())
+            self.assertTrue(component["verification"])
+            for imported in component["files"]:
+                path = ROOT / imported["path"]
+                self.assertTrue(path.resolve().is_relative_to(ROOT))
+                self.assertNotIn(path, reviewed)
+                reviewed.add(path)
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
+                                 imported["sha256"], str(path))
+        self.assertTrue(set((ROOT / "third_party/rc-world/src").rglob("*.rs")) <= reviewed)
+        self.assertIn(ROOT / "atomic-client/src/geometry/resolve.rs", reviewed)
+
+    def test_only_one_world_runtime(self):
+        for project in ("atomic-client", "rebel-launcher"):
+            packages = read_toml(f"{project}/Cargo.lock")["package"]
+            crates = [p for p in packages if p["name"].startswith("rc-")
+                      or "voxelcraft" in p["name"].lower()]
+            self.assertEqual([p["name"] for p in crates], ["rc-world"])
+            self.assertNotIn("source", crates[0])
+            self.assertFalse(crates[0].get("dependencies"))
+
+    def test_runtime_notice_is_bundled(self):
+        notice = (ROOT / "third_party/rc-world/LICENSE-MIT").read_text(encoding="utf-8")
+        self.assertIn(notice.strip(), (ROOT / "THIRD-PARTY.txt").read_text(encoding="utf-8"))
+        self.assertIn('include_str!("../../THIRD-PARTY.txt")',
+                      (ROOT / "rebel-launcher/src/main.rs").read_text(encoding="utf-8"))
+
+    def test_probe_only_dependencies_do_not_enter_the_game(self):
+        manifest = read_toml("third_party/manifest.toml")
+        admitted = {i["source"] for i in manifest["import"]}
+        for candidate in manifest["candidate"]:
+            if candidate["decision"].startswith("probe only"):
+                self.assertEqual(candidate["imported_files"], [])
+                self.assertNotIn(candidate["name"], admitted)

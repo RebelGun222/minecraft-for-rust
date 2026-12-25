@@ -2,7 +2,7 @@
 name = "rebel-launcher"
 version = "0.8.21"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.99"
 license = "LGPL-3.0-or-later"
 publish = false
 
