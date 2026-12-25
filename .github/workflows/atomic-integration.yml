@@ -6,7 +6,8 @@ permissions:
   contents: read
 concurrency:
   group: atomic-integration-${{ github.ref }}
-  cancel-in-progress: false
+  # Every accepted batch needs its own Windows artifact, even if another run is still queued.
+  queue: max
 
 jobs:
   regression:
@@ -58,6 +59,9 @@ jobs:
             throw 'The packaged 26.4 crafting path or protected save upgrade did not survive replay'
           }
           if (($record.physical_shapes_26_4 -join ',') -ne '1311,37840,936,956' -or $record.bottom_slab_ray_distance -ne 2.5) {throw 'Unexpected physical geometry in the packaged launcher'}
+          if ($record.ordinary_furnace_26_4 -ne 'passed' -or ($record.loot_26_4 -join ',') -ne '1420,723,106,591') {
+            throw 'Ordinary furnace replay or imported loot counts failed'
+          }
           Get-Content $out -Raw
       - name: Native Windows launcher, menus, gameplay and persistence
         if: runner.os == 'Windows'
@@ -65,10 +69,12 @@ jobs:
         run: |
           $env:ATOMIC_PREVIEW_TEST = '1'
           $env:ATOMIC_VERIFY_REGISTRY264 = '1'
+          $env:ATOMIC_GUI_PROBE = '1'
           Copy-Item rebel-launcher/target/release/Atomic.exe rebel-launcher/target/release/Atomic-26.4-Preview.exe
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic-26.4-Preview.exe).Path
           $env:EXPECTED_HASH = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
           ./.github/live.ps1
+          ./.github/atomic-preview-update.ps1 -Candidate $env:ATOMIC_TEST_EXE -ExpectedHash $env:EXPECTED_HASH
           if ((Get-FileHash $env:ATOMIC_TEST_EXE).Hash -ne $env:EXPECTED_HASH) {
             throw 'Tested binary was changed'
           }

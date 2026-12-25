@@ -7,6 +7,7 @@ use crate::{
     geometry::{Aabb, SlabKind},
     preserve_before_state_upgrade, preserve_save_copy, read_existing_save,
     slab_practice::{self, Selected},
+    thermal264::{Station as ThermalStation, Thermal},
     write_save,
 };
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,10 @@ const SLAB_PICKUP_RADIUS: f32 = 1.0; // Atomic comparator, not yet measured agai
 const SLAB_HARDNESS: f32 = 2.; // pinned 26.3 block facts.
 const SLAB_JAVA: &str = "minecraft:cobblestone_slab";
 const SLAB_LOOT: &str = "minecraft:blocks/cobblestone_slab";
+
+fn is_zero(x: &u64) -> bool {
+    *x == 0
+}
 
 fn one() -> u8 {
     1
@@ -91,6 +96,10 @@ struct Save {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     furnaces: Vec<(Cell, Furnace)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    thermal: Vec<(Cell, Thermal)>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    experience_total: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     slabs: Vec<(Cell, SlabKind)>,
 }
 
@@ -102,6 +111,9 @@ pub(crate) struct Survival {
     practice: bool,
     rules: Option<Arc<RuleSet>>,
     furnaces: BTreeMap<Cell, Furnace>,
+    pub(crate) thermal: BTreeMap<Cell, Thermal>,
+    thermal_format: bool,
+    pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
     storage_format: bool,
@@ -120,6 +132,9 @@ impl Survival {
             practice: false,
             rules: None,
             furnaces: BTreeMap::new(),
+            thermal: BTreeMap::new(),
+            thermal_format: false,
+            experience_total: 0,
             processing_format: false,
             gate_format: false,
             storage_format: false,
@@ -138,6 +153,17 @@ impl Survival {
             world.set(stone, false);
             assert!(world.place(stone, Material::Stone));
         }
+        for x in 3..=4 {
+            for z in 2..=4 {
+                if [x, z] == [4, 4] {
+                    continue;
+                }
+                let cell = [x, 0, z];
+                world.set(cell, false);
+                assert!(world.place(cell, Material::Stone));
+            }
+        }
+        assert!(world.place([4, 1, 1], Material::Wood));
         world
     }
 
@@ -317,6 +343,36 @@ impl Survival {
             .values_mut()
             .map(|f| usize::from(f.tick(rule, ticks)))
             .sum()
+    }
+
+    pub fn tick_thermal(&mut self, ticks: u16) -> usize {
+        let mut produced = 0;
+        for (&cell, furnace) in &mut self.thermal {
+            for _ in 0..ticks {
+                let mut staged = furnace.clone();
+                let Ok(step) = staged.step() else {
+                    break;
+                };
+                if let Some(remainder) = step.dropped {
+                    let Some(item) = catalog().item_from_java(&remainder.item) else {
+                        break;
+                    };
+                    if remainder.wear != 0 || remainder.count != 1 || self.drops.len() >= MAX_DROPS
+                    {
+                        break;
+                    }
+                    self.drops.push(Drop {
+                        cell,
+                        item,
+                        count: 1,
+                        age: 0,
+                    });
+                }
+                produced += usize::from(step.produced);
+                *furnace = staged;
+            }
+        }
+        produced
     }
 
     pub fn craft(&mut self, recipe: usize, station: Station) -> Result<(), &'static str> {
@@ -550,9 +606,9 @@ impl Survival {
             return false;
         }
         if kind == Material::Furnace
-            && (!self.practice
-                || self.furnaces.len() >= MAX_FURNACES
-                || self.furnaces.contains_key(&cell))
+            && (self.furnaces.len() + self.thermal.len() >= MAX_FURNACES
+                || self.furnaces.contains_key(&cell)
+                || self.thermal.contains_key(&cell))
         {
             return false;
         }
@@ -565,8 +621,14 @@ impl Survival {
             return false;
         }
         if kind == Material::Furnace {
-            self.furnaces.insert(cell, Furnace::default());
-            self.processing_format = true;
+            if self.practice {
+                self.furnaces.insert(cell, Furnace::default());
+                self.processing_format = true;
+            } else {
+                self.thermal
+                    .insert(cell, Thermal::new(ThermalStation::Furnace));
+                self.thermal_format = true;
+            }
         }
         s.count -= 1;
         if s.count == 0 {
@@ -590,7 +652,10 @@ impl Survival {
             self.progress = None;
             return Mining::Idle;
         };
-        if block == Material::Furnace && self.furnace(cell).is_some_and(|f| f.has_items()) {
+        if block == Material::Furnace
+            && (self.furnace(cell).is_some_and(|f| f.has_items())
+                || self.thermal.get(&cell).is_some_and(|f| f.has_items()))
+        {
             self.progress = None;
             return Mining::Failed("Take the contents out before breaking the furnace".into());
         }
@@ -639,6 +704,11 @@ impl Survival {
         }
         let drop = if !can_harvest {
             None
+        } else if let Some(result) = crate::ordinary_loot264::oak_log_hand(world, cell, self.practice, item.is_none()) {
+            match result {
+                Ok(drop) => Some(drop),
+                Err(message) => return Mining::Failed(message),
+            }
         } else if let Some(shape) = work.slab {
             let mut context = LootContext::block(SLAB_JAVA);
             context
@@ -700,6 +770,7 @@ impl Survival {
         }
         if block == Material::Furnace {
             self.furnaces.remove(&cell);
+            self.thermal.remove(&cell);
         }
         if let Some((item, count)) = drop {
             self.drops.push(Drop {
@@ -777,11 +848,33 @@ impl Survival {
         if slabs && self.practice {
             return Err("Ordinary Survival slabs must not be written into Mine".into());
         }
-        let registry_items = self.registry_format || self.slots.iter().chain(&self.storage).flatten()
-            .any(|s|matches!(s.item,Item::Named(_))) || self.drops.iter().any(|d|matches!(d.item,Item::Named(_)));
-        if registry_items && self.practice { return Err("26.4 inventory cannot be written into an older practice world".into()); }
+        let registry_items = self.registry_format
+            || self
+                .slots
+                .iter()
+                .chain(&self.storage)
+                .flatten()
+                .any(|s| matches!(s.item, Item::Named(_)))
+            || self.drops.iter().any(|d| matches!(d.item, Item::Named(_)));
+        if registry_items && self.practice {
+            return Err("26.4 inventory cannot be written into an older practice world".into());
+        }
+        let thermal = !self.practice
+            && (self.thermal_format
+                || !self.thermal.is_empty()
+                || self
+                    .slots
+                    .iter()
+                    .chain(&self.storage)
+                    .flatten()
+                    .any(|s| s.item == Item::Furnace)
+                || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if registry_items { 8 } else if slabs {
+            version: if thermal {
+                9
+            } else if registry_items {
+                8
+            } else if slabs {
                 7
             } else if minerals {
                 6
@@ -805,6 +898,8 @@ impl Survival {
                 .iter()
                 .map(|(&cell, &shape)| (cell, shape))
                 .collect(),
+            experience_total: self.experience_total,
+            thermal: self.thermal.iter().map(|(c, f)| (*c, f.clone())).collect(),
             furnaces: self
                 .furnaces
                 .iter()
@@ -825,7 +920,11 @@ impl Survival {
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
             let upgrading_slabs = previous_format < 7 && next.version == 7;
-            if previous_format == 8 {
+            if previous_format == 9 {
+                next.version = 9;
+            } else if next.version == 9 {
+                preserve_save_copy(path, &bytes, "pre-thermal-v9")?;
+            } else if previous_format == 8 {
                 next.version = 8;
             } else if next.version == 8 {
                 preserve_save_copy(path, &bytes, "pre-registry-v8")?;
@@ -853,7 +952,8 @@ impl Survival {
             // The checked outer v4 migration owns the gate rollback copy.
             // Do not save an already v4 inventory under a rollback filename
             // when the first placed gate later upgrades only the inner world.
-            if next.version == 8 || upgrading_slabs
+            if matches!(next.version, 8 | 9)
+                || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
                 || upgrading_minerals
@@ -907,24 +1007,31 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8)
+            matches!(d.version, 1 | 7 | 8 | 9)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = d.version == 8 && !practice;
-        let slab_format = matches!(d.version, 7|8) && !practice;
+        let registry_format = matches!(d.version, 8 | 9) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9) && !practice;
+        let thermal_format = d.version == 9 && !practice;
         if !valid_version
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
             || (!gate_format && d.world.version == 4)
             || (!mineral_format && d.world.version == 5)
+            || (!thermal_format && d.experience_total != 0)
+            || d.thermal.len() > MAX_FURNACES
+            || (!thermal_format && !d.thermal.is_empty())
             || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
             || d.slots.iter().chain(d.storage.iter()).flatten().any(|s| {
                 let i = catalog().item(s.item);
-                (!registry_format && matches!(s.item,Item::Named(_))) || (!practice && matches!(s.item, Item::Coal | Item::RawIron))
-                    || !processing && Self::processing_item(s.item)
+                (!registry_format && matches!(s.item, Item::Named(_)))
+                    || (!practice
+                        && !thermal_format
+                        && matches!(s.item, Item::Coal | Item::RawIron))
+                    || !processing && !thermal_format && Self::processing_item(s.item)
                     || !gate_format && s.item == Item::OakFenceGate
                     || !storage_format && s.item.is_compacted()
                     || !slab_format && s.item == Item::CobblestoneSlab
@@ -935,7 +1042,8 @@ impl Survival {
             })
             || d.drops.len() > MAX_DROPS
             || d.drops.iter().any(|d| {
-                (!registry_format && matches!(d.item,Item::Named(_))) || !allowed(d.cell)
+                (!registry_format && matches!(d.item, Item::Named(_)))
+                    || !allowed(d.cell)
                     || d.age > PICKUP_DELAY
                     || d.count == 0
                     || if d.item == Item::CobblestoneSlab {
@@ -943,10 +1051,12 @@ impl Survival {
                     } else {
                         d.count != 1
                     }
-                    || !processing && Self::processing_item(d.item)
+                    || !processing && !thermal_format && Self::processing_item(d.item)
                     || !gate_format && d.item == Item::OakFenceGate
                     || (!mineral_format && d.item.is_compacted())
-                    || (!practice && matches!(d.item, Item::Coal | Item::RawIron))
+                    || (!practice
+                        && !thermal_format
+                        && matches!(d.item, Item::Coal | Item::RawIron))
             })
             || (!practice
                 && d.world
@@ -982,8 +1092,20 @@ impl Survival {
                 }
             }
         }
+        let mut thermal = BTreeMap::new();
+        for (cell, state) in d.thermal {
+            if world.material(cell) != Some(Material::Furnace)
+                || state.station() != ThermalStation::Furnace
+                || state.valid().is_err()
+                || thermal.insert(cell, state).is_some()
+            {
+                return Err("Invalid thermal furnace record; original save was not changed".into());
+            }
+        }
         if world.cells().any(|cell| {
-            world.material(cell) == Some(Material::Furnace) && !furnaces.contains_key(&cell)
+            world.material(cell) == Some(Material::Furnace)
+                && !furnaces.contains_key(&cell)
+                && !thermal.contains_key(&cell)
         }) {
             return Err("Missing furnace state; original save was not changed".into());
         }
@@ -997,6 +1119,9 @@ impl Survival {
                 practice,
                 rules,
                 furnaces,
+                thermal,
+                thermal_format,
+                experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,
                 storage_format,

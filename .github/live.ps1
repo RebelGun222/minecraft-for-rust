@@ -1742,6 +1742,8 @@ try {
         if ($env:ATOMIC_VERIFY_REGISTRY264 -eq '1') {
             . "$PSScriptRoot/atomic-registry264.ps1"
             Test-Registry264Craft $launcher
+            . "$PSScriptRoot/atomic-furnace264.ps1"
+            Test-NormalFurnace264 $launcher -Quick
         }
         Test-MineralPractice $launcher $candidateMine
         Test-StoragePractice $launcher $candidateMine
@@ -2102,6 +2104,29 @@ try {
         if ((Get-ItemStack $iron 'atomic:stone_pickaxe').wear -ne 2) { throw 'Unexpected stone pick wear' }
         Hold-Key $pw 65 0x1e 720 # A, coal side
         Choose-Item $pw $iron 'atomic:wooden_pickaxe'
+        if ($env:ATOMIC_GUI_PROBE -eq '1') {
+            # Timing a strafe alone is not proof of what is under the actual rendered crosshair.
+            # Steer using only normal keys; never move blocks/player or grant the missing item.
+            $found=$false
+            for ($attempt=0;$attempt -lt 15;$attempt++) {
+                $marker='Atomic GUI mine ray: ';$seen=Get-MarkerCount $marker
+                $null=Save-And-Read $pw $minePath
+                Wait-UpdateLog "$root/start.log" $marker ($seen+1)
+                $line=(Select-String -LiteralPath "$root/start.log" -SimpleMatch $marker | Select-Object -Last 1).Line
+                if ($line -notmatch 'Atomic GUI mine ray: (\S+) feet (-?[0-9.]+),(-?[0-9.]+),(-?[0-9.]+)') {throw "Invalid game observation: $line"}
+                $mat=$Matches[1];$x=[double]::Parse($Matches[2],[cultureinfo]::InvariantCulture);$z=[double]::Parse($Matches[4],[cultureinfo]::InvariantCulture)
+                if ($mat -eq 'atomic:coal_ore' -and [math]::Abs($x-.5) -lt .45 -and [math]::Abs($z-4.14) -lt .28) {$found=$true;break}
+                $dx=.5-$x;$dz=4.14-$z
+                if ([math]::Abs($dx) -gt .15) {
+                    $ms=[int][math]::Clamp([math]::Abs($dx)*222.,35.,180.)
+                    if ($dx -lt 0) {Hold-Key $pw 65 0x1e $ms} else {Hold-Key $pw 68 0x20 $ms}
+                } elseif ([math]::Abs($dz) -gt .08) {
+                    $ms=[int][math]::Clamp([math]::Abs($dz)*222.,30.,150.)
+                    if ($dz -lt 0) {Hold-Key $pw 87 0x11 $ms} else {Hold-Key $pw 83 0x1f $ms}
+                } else {throw "Actual game ray diverges at the intended coal sightline: $line"}
+            }
+            if (!$found) {throw "Native keyboard navigation did not aim at coal: $line"}
+        }
         Hold-Mine $pw 3200
         Start-Sleep 1
         $coal = Save-And-Read $pw $minePath

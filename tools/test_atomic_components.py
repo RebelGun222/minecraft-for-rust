@@ -47,6 +47,14 @@ class ImportedComponents(unittest.TestCase):
         self.assertIn('include_str!("../../THIRD-PARTY.txt")',
                       (ROOT / "rebel-launcher/src/main.rs").read_text(encoding="utf-8"))
 
+    def test_adapted_mechanics_notices_ship_inside_the_playable(self):
+        manifest=read_toml("third_party/manifest.toml")
+        paths={f["path"] for group in manifest["import"] for f in group["files"]}
+        for donor, source in [("go-mclib-position","atomic-client/src/offsets264.rs"),("voxel-furnace","atomic-client/src/thermal264.rs")]:
+            notice=(ROOT/"third_party"/donor/"LICENSE-MIT").read_text(encoding="utf-8").strip()
+            self.assertIn(notice,(ROOT/"THIRD-PARTY.txt").read_text(encoding="utf-8"))
+            self.assertIn(source,paths)
+
     def test_probe_only_dependencies_do_not_enter_the_game(self):
         manifest = read_toml("third_party/manifest.toml")
         admitted = {i["source"] for i in manifest["import"]}

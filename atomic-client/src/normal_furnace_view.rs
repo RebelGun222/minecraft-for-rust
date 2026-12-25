@@ -1,0 +1,691 @@
+//! Normal mouse-driven furnace inventory: staged transactions, authoritative ticking state.
+use super::{GpuArt, Mesh, draw_stack};
+use crate::{
+    Cell,
+    catalog::catalog,
+    normal_crafting::{Mouse, capacity, click_stack, fit, matches_stack},
+    survival::{Stack, Survival},
+    thermal264::{Slot as ThermalSlot, Stack as ThermalStack},
+};
+use macroquad::prelude::*;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Slot {
+    Hot(usize),
+    Bag(usize),
+    Input,
+    Fuel,
+    Output,
+}
+impl Slot {
+    fn thermal(self) -> Option<ThermalSlot> {
+        match self {
+            Self::Input => Some(ThermalSlot::Input),
+            Self::Fuel => Some(ThermalSlot::Fuel),
+            Self::Output => Some(ThermalSlot::Output),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct Layout {
+    pub panel: Rect,
+    pub scale: f32,
+}
+impl Layout {
+    pub fn new(w: f32, h: f32) -> Self {
+        let scale = ((w - 14.) / 320.).min((h - 14.) / 232.).clamp(0.01, 2.);
+        Self {
+            panel: Rect::new(
+                (w - 320. * scale) / 2.,
+                (h - 232. * scale) / 2.,
+                320. * scale,
+                232. * scale,
+            ),
+            scale,
+        }
+    }
+    fn rect(&self, x: f32, y: f32) -> Rect {
+        Rect::new(
+            self.panel.x + x * self.scale,
+            self.panel.y + y * self.scale,
+            24. * self.scale,
+            24. * self.scale,
+        )
+    }
+    pub fn slots(&self) -> Vec<(Slot, Rect)> {
+        [
+            (Slot::Input, self.rect(93., 29.)),
+            (Slot::Fuel, self.rect(93., 81.)),
+            (Slot::Output, self.rect(203., 55.)),
+        ]
+        .into_iter()
+        .chain((0..27).map(|i| {
+            (
+                Slot::Bag(i),
+                self.rect(29. + (i % 9) as f32 * 29., 118. + (i / 9) as f32 * 26.),
+            )
+        }))
+        .chain((0..9).map(|i| (Slot::Hot(i), self.rect(29. + i as f32 * 29., 204.))))
+        .collect()
+    }
+    pub fn target(&self, p: Vec2) -> Option<Slot> {
+        self.slots()
+            .into_iter()
+            .find(|(_, r)| r.contains(p))
+            .map(|(slot, _)| slot)
+    }
+}
+
+fn from_thermal(s: &ThermalStack) -> Result<Stack, String> {
+    let item = catalog()
+        .item_from_java(&s.item)
+        .ok_or("Unknown furnace item")?;
+    let count = u8::try_from(s.count).map_err(|_| "Invalid furnace stack")?;
+    if count == 0 || count > capacity(item) {
+        return Err("Invalid furnace stack".into());
+    }
+    Ok(Stack {
+        item,
+        count,
+        wear: s.wear,
+    })
+}
+fn to_thermal(s: Stack) -> ThermalStack {
+    ThermalStack {
+        item: catalog().item(s.item).java_key.clone(),
+        count: u16::from(s.count),
+        wear: s.wear,
+    }
+}
+
+pub(super) struct Editor {
+    cell: Cell,
+    carried: Option<Stack>,
+}
+impl Editor {
+    pub fn new(cell: Cell) -> Self {
+        Self {
+            cell,
+            carried: None,
+        }
+    }
+    pub fn cursor(&self) -> Option<Stack> {
+        self.carried
+    }
+    pub fn stack(&self, state: &Survival, slot: Slot) -> Option<Stack> {
+        match slot {
+            Slot::Hot(i) => state.slots.get(i).copied().flatten(),
+            Slot::Bag(i) => state.storage.get(i).copied().flatten(),
+            _ => state
+                .thermal
+                .get(&self.cell)?
+                .stack(slot.thermal()?)
+                .and_then(|s| from_thermal(s).ok()),
+        }
+    }
+    pub fn click(&mut self, state: &mut Survival, slot: Slot, button: Mouse) -> Result<(), String> {
+        self.click_with_roll(state, slot, button, || {
+            (macroquad::rand::rand() >> 8) as f32 / 16_777_216.0
+        })
+    }
+    fn click_with_roll(
+        &mut self,
+        state: &mut Survival,
+        slot: Slot,
+        button: Mouse,
+        mut roll: impl FnMut() -> f32,
+    ) -> Result<(), String> {
+        let mut xp = state.experience_total;
+        let mut hot = state.slots;
+        let mut bag = state.storage;
+        let mut carry = self.carried;
+        let mut f = state
+            .thermal
+            .get(&self.cell)
+            .ok_or("Furnace missing")?
+            .clone();
+        match slot {
+            Slot::Hot(i) => click_stack(
+                &mut carry,
+                hot.get_mut(i).ok_or("Invalid hotbar slot")?,
+                button,
+            ),
+            Slot::Bag(i) => click_stack(
+                &mut carry,
+                bag.get_mut(i).ok_or("Invalid inventory slot")?,
+                button,
+            ),
+            _ => {
+                let t = slot.thermal().expect("furnace slot");
+                let stored = f.stack(t).map(from_thermal).transpose()?;
+                if slot == Slot::Output {
+                    let Some(old) = stored else {
+                        if carry.is_some() {
+                            return Err("Output is extraction only".into());
+                        }
+                        return Ok(());
+                    };
+                    let room = match carry {
+                        None => capacity(old.item),
+                        Some(c) if matches_stack(c, old) => {
+                            capacity(c.item).saturating_sub(c.count)
+                        }
+                        _ => 0,
+                    };
+                    let wanted = if button == Mouse::Right {
+                        if carry.is_none() {
+                            old.count.div_ceil(2)
+                        } else {
+                            1
+                        }
+                    } else {
+                        old.count
+                    };
+                    let n = wanted.min(room);
+                    if n == 0 {
+                        return Err("Output does not fit the cursor".into());
+                    }
+                    let prospective = Stack {
+                        count: carry.map_or(0, |c| c.count) + n,
+                        ..old
+                    };
+                    let (mut h, mut b) = (hot, bag);
+                    if !fit(&mut h, &mut b, prospective) {
+                        return Err("Free inventory space first".into());
+                    }
+                    let reward = f.take(t, u16::from(n), &mut roll)?;
+                    let taken = reward.stack.ok_or("Empty output")?;
+                    for award in reward.xp_awards {
+                        xp = xp
+                            .checked_add(u64::from(award))
+                            .ok_or("XP counter overflow")?;
+                    }
+                    let taken = from_thermal(&taken)?;
+                    carry = Some(Stack {
+                        count: carry.map_or(0, |c| c.count) + taken.count,
+                        ..taken
+                    });
+                } else {
+                    match (carry, stored) {
+                        (None, Some(old)) => {
+                            let n = if button == Mouse::Right {
+                                old.count.div_ceil(2)
+                            } else {
+                                old.count
+                            };
+                            carry = f
+                                .take_automation(t, u16::from(n))?
+                                .as_ref()
+                                .map(from_thermal)
+                                .transpose()?;
+                        }
+                        (Some(c), old)
+                            if old.is_none() || old.is_some_and(|o| matches_stack(c, o)) =>
+                        {
+                            let n = if button == Mouse::Right { 1 } else { c.count };
+                            let left = f.insert(t, to_thermal(Stack { count: n, ..c }))?;
+                            let moved =
+                                n - u8::try_from(left).map_err(|_| "Invalid furnace remainder")?;
+                            if moved == 0 {
+                                return Err("Item is not accepted or furnace slot is full".into());
+                            }
+                            carry = (c.count > moved).then_some(Stack {
+                                count: c.count - moved,
+                                ..c
+                            });
+                        }
+                        (Some(c), Some(old)) if button == Mouse::Left => {
+                            f.take_automation(t, u16::from(old.count))?;
+                            if f.insert(t, to_thermal(c))? != 0 {
+                                return Err("Item cannot replace furnace slot".into());
+                            }
+                            carry = Some(old);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        // Guarantee that closing can always return the cursor; never accept an action which
+        // leaves somebody's inventory items stranded outside the slots.
+        let (mut h, mut b) = (hot, bag);
+        if carry.is_some_and(|s| !fit(&mut h, &mut b, s)) {
+            return Err("Free inventory space first".into());
+        }
+        state.slots = hot;
+        state.storage = bag;
+        state.experience_total = xp;
+        state.thermal.insert(self.cell, f);
+        self.carried = carry;
+        Ok(())
+    }
+    pub fn close(&mut self, state: &mut Survival) -> Result<(), String> {
+        if let Some(c) = self.carried {
+            let (mut h, mut b) = (state.slots, state.storage);
+            if !fit(&mut h, &mut b, c) {
+                return Err("Free inventory space before closing".into());
+            }
+            state.slots = h;
+            state.storage = b;
+            self.carried = None;
+        }
+        Ok(())
+    }
+    pub fn draw(
+        &mut self,
+        state: &mut Survival,
+        pointer: Vec2,
+        available: bool,
+        textures: &GpuArt,
+        icon: &mut Mesh,
+        message: &mut String,
+    ) {
+        let l = Layout::new(screen_width(), screen_height());
+        let k = l.scale;
+        if available && let Some(slot) = l.target(pointer) {
+            let button = if is_mouse_button_pressed(MouseButton::Left) {
+                Some(Mouse::Left)
+            } else if is_mouse_button_pressed(MouseButton::Right) {
+                Some(Mouse::Right)
+            } else {
+                None
+            };
+            if let Some(button) = button {
+                match self.click(state, slot, button) {
+                    Ok(()) => message.clear(),
+                    Err(e) => *message = e,
+                }
+            }
+        }
+        let p = l.panel;
+        draw_rectangle(p.x, p.y, p.w, p.h, Color::from_rgba(29, 31, 42, 247));
+        draw_text("Furnace", p.x + 14. * k, p.y + 19. * k, 17. * k, WHITE);
+        draw_text("E / Esc", p.x + 256. * k, p.y + 19. * k, 13. * k, LIGHTGRAY);
+        draw_text("Input", p.x + 52. * k, p.y + 45. * k, 12. * k, LIGHTGRAY);
+        draw_text(
+            &format!("XP: {}", state.experience_total),
+            p.x + 155. * k,
+            p.y + 19. * k,
+            13. * k,
+            LIGHTGRAY,
+        );
+        draw_text("Fuel", p.x + 52. * k, p.y + 97. * k, 12. * k, LIGHTGRAY);
+        draw_text("Output", p.x + 233. * k, p.y + 71. * k, 12. * k, LIGHTGRAY);
+        if let Some(f) = state.thermal.get(&self.cell) {
+            // Tick counts are actual state; no bogus progress percentage for differing recipes.
+            draw_text(
+                &format!("Burn: {}/{}", f.burn(), f.burn_total()),
+                p.x + 128. * k,
+                p.y + 45. * k,
+                12. * k,
+                LIGHTGRAY,
+            );
+            draw_text(
+                &format!("Cook: {}/{}", f.cooking(), f.cooking_total()),
+                p.x + 128. * k,
+                p.y + 58. * k,
+                12. * k,
+                LIGHTGRAY,
+            );
+            draw_text("->", p.x + 165. * k, p.y + 78. * k, 16. * k, WHITE);
+        }
+        for (slot, r) in l.slots() {
+            draw_rectangle(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                if r.contains(pointer) {
+                    Color::from_rgba(83, 87, 107, 255)
+                } else {
+                    Color::from_rgba(54, 58, 77, 255)
+                },
+            );
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, k, Color::from_rgba(116, 119, 135, 255));
+            if let Some(stack) = self.stack(state, slot) {
+                draw_stack(stack, r.center(), 18. * k, textures, icon);
+                if r.contains(pointer) {
+                    draw_text(
+                        stack.item.label(),
+                        p.x + 14. * k,
+                        p.y + 113. * k,
+                        12. * k,
+                        WHITE,
+                    );
+                }
+            }
+        }
+        if !message.is_empty() {
+            draw_text(message, p.x + 14. * k, p.y + 113. * k, 12. * k, LIGHTGRAY);
+        }
+        if let Some(stack) = self.cursor() {
+            draw_stack(
+                stack,
+                pointer + Vec2::splat(8. * k),
+                19. * k,
+                textures,
+                icon,
+            );
+        }
+    }
+}
+
+#[allow(dead_code)]
+mod replay {
+    macro_rules! check {
+        ($expr:expr) => {
+            if !$expr {
+                return Err(format!("Ordinary furnace replay: {}", stringify!($expr)).into());
+            }
+        };
+    }
+    macro_rules! check_eq {
+        ($a:expr,$b:expr) => {{
+            let (a, b) = (&$a, &$b);
+            if a != b {
+                return Err(format!(
+                    "Ordinary furnace replay: {} = {:?}, expected {:?}",
+                    stringify!($a),
+                    a,
+                    b
+                )
+                .into());
+            }
+        }};
+    }
+    use super::*;
+    use crate::{
+        Material,
+        catalog::Item,
+        normal_crafting::{Crafting, Slot as CraftSlot},
+        survival::{Mining, Station},
+    };
+    fn hot(s: &Survival, item: Item) -> Result<usize, crate::Failure> {
+        s.slots
+            .iter()
+            .position(|v| v.is_some_and(|x| x.item == item))
+            .ok_or_else(|| format!("Replay hotbar lacks {}", item.label()).into())
+    }
+    fn craft(
+        s: &mut Survival,
+        station: Station,
+        ingredients: &[(Item, &[usize])],
+        out: Item,
+    ) -> Result<(), crate::Failure> {
+        let mut editor = Crafting::new(s, station);
+        for (item, positions) in ingredients {
+            let from = editor
+                .hot
+                .iter()
+                .position(|v| v.is_some_and(|x| x.item == *item))
+                .ok_or("Replay ingredient missing")?;
+            editor.click(CraftSlot::Hot(from), Mouse::Left)?;
+            for cell in *positions {
+                editor.click(CraftSlot::Ingredient(*cell), Mouse::Right)?;
+            }
+            if editor.cursor().is_some() {
+                editor.click(CraftSlot::Hot(from), Mouse::Left)?;
+            }
+        }
+        check_eq!(editor.preview().ok_or("Replay preview missing")?.item, out);
+        editor.click(CraftSlot::Output, Mouse::Left)?;
+        editor.close(s)?;
+        Ok(())
+    }
+    pub(crate) fn ordinary_furnace_replay(root: &std::path::Path) -> Result<(), crate::Failure> {
+        let d = tempfile::tempdir_in(root)?;
+        let path = d.path().join("survival.json");
+        let (mut w, mut s) = Survival::open(&path)?;
+        s.save(&w, &path)?;
+        let old = std::fs::read(&path)?;
+        // Mine and pick up actual terrain, never inject items in the main loop.
+        for cell in [[0, 2, 4], [0, 1, 3], [0, 1, 2], [4, 1, 1]] {
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, 8, u16::MAX),
+                Mining::Broken
+            );
+            check_eq!(s.pickup(cell.map(|n| n as f32 + 0.5), 10), 1);
+        }
+        for _ in 0..3 {
+            craft(&mut s, Station::Hands, &[(Item::Log, &[0])], Item::Planks)?;
+        }
+        craft(
+            &mut s,
+            Station::Hands,
+            &[(Item::Planks, &[0, 1, 3, 4])],
+            Item::Workbench,
+        )?;
+        craft(
+            &mut s,
+            Station::Hands,
+            &[(Item::Planks, &[0, 3])],
+            Item::Stick,
+        )?;
+        let bench = [0, 1, 5];
+        check!(s.place_against(&mut w, bench, [0, 0, 5], hot(&s, Item::Workbench)?));
+        check_eq!(w.material(bench), Some(Material::CraftingTable));
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[(Item::Planks, &[0, 1, 2]), (Item::Stick, &[4, 7])],
+            Item::WoodenPickaxe,
+        )?;
+        let pick = hot(&s, Item::WoodenPickaxe)?;
+        for cell in [
+            [0, 0, 2],
+            [-1, 0, 2],
+            [1, 0, 2],
+            [3, 0, 2],
+            [3, 0, 3],
+            [3, 0, 4],
+            [4, 0, 2],
+            [4, 0, 3],
+        ] {
+            check_eq!(
+                s.mine(&mut w, Some(cell), true, pick, u16::MAX),
+                Mining::Broken
+            );
+            check_eq!(s.pickup(cell.map(|n| n as f32 + 0.5), 10), 1);
+        }
+        check_eq!(s.count(Item::Cobblestone), 8);
+        craft(
+            &mut s,
+            Station::Workbench,
+            &[(Item::Cobblestone, &[0, 1, 2, 3, 5, 6, 7, 8])],
+            Item::Furnace,
+        )?;
+        let cell = [1, 1, 5];
+        check!(s.place_against(&mut w, cell, [1, 0, 5], hot(&s, Item::Furnace)?));
+        check_eq!(w.material(cell), Some(Material::Furnace));
+        let target = crate::slab_practice::select(&w, [1.5, 2.62, 7.5], [0., -0.4, -1.], 5.)
+            .ok_or("Replay ray missed")?;
+        check_eq!(target.cell, cell);
+        check!(s.thermal.contains_key(&target.cell));
+        check_eq!(s.count(Item::Furnace), 0);
+        let mut editor = Editor::new(cell);
+        let log = hot(&s, Item::Log)?;
+        editor.click(&mut s, Slot::Hot(log), Mouse::Left)?;
+        check!(editor.click(&mut s, Slot::Output, Mouse::Left).is_err());
+        editor.click(&mut s, Slot::Input, Mouse::Left)?;
+        let planks = hot(&s, Item::Planks)?;
+        editor.click(&mut s, Slot::Hot(planks), Mouse::Left)?;
+        editor.click(&mut s, Slot::Fuel, Mouse::Right)?;
+        editor.close(&mut s)?;
+        check_eq!(s.tick_thermal(199), 0);
+        check_eq!(
+            s.thermal
+                .get(&cell)
+                .ok_or("Replay furnace state missing")?
+                .cooking(),
+            199
+        );
+        s.save(&w, &path)?;
+        let before = std::fs::read(&path)?;
+        let backup = d.path().join("survival.pre-thermal-v9.json");
+        check_eq!(std::fs::read(&backup)?, old);
+        check_eq!(
+            serde_json::from_slice::<serde_json::Value>(&before)?["version"],
+            9
+        );
+        let (w, mut s) = Survival::open(&path)?;
+        check_eq!(
+            s.thermal
+                .get(&cell)
+                .ok_or("Replay furnace state missing")?
+                .cooking(),
+            199
+        );
+        check_eq!(s.tick_thermal(1), 1);
+        let charcoal = catalog()
+            .item_from_java("minecraft:charcoal")
+            .ok_or("Registry lacks charcoal")?;
+        let mut editor = Editor::new(cell);
+        check_eq!(
+            editor
+                .stack(&s, Slot::Output)
+                .ok_or("Replay output missing")?
+                .item,
+            charcoal
+        );
+        editor.click_with_roll(&mut s, Slot::Output, Mouse::Left, || 0.)?;
+        editor.close(&mut s)?;
+        check_eq!(s.count(charcoal), 1);
+        check_eq!(s.experience_total, 1);
+        check!(editor.stack(&s, Slot::Output).is_none());
+        s.save(&w, &path)?;
+        let (w, s) = Survival::open(&path)?;
+        check_eq!(s.count(charcoal), 1);
+        check_eq!(s.experience_total, 1);
+        let burn = s
+            .thermal
+            .get(&cell)
+            .ok_or("Replay furnace state missing")?
+            .burn();
+        s.save(&w, &path)?;
+        let (_, s) = Survival::open(&path)?;
+        check_eq!(
+            (
+                s.count(charcoal),
+                s.thermal
+                    .get(&cell)
+                    .ok_or("Replay furnace state missing")?
+                    .burn()
+            ),
+            (1, burn)
+        );
+        check!(
+            s.thermal
+                .get(&cell)
+                .ok_or("Replay furnace state missing")?
+                .stack(ThermalSlot::Output)
+                .is_none()
+        );
+        check_eq!(s.experience_total, 1);
+        check_eq!(std::fs::read(&backup)?, old);
+        let rollback = d.path().join("rollback.json");
+        std::fs::copy(&backup, &rollback)?;
+        let (_, prior) = Survival::open(&rollback)?;
+        check_eq!(prior.count(charcoal), 0);
+        check!(prior.thermal.is_empty());
+        Ok(())
+    }
+}
+
+pub(crate) use replay::ordinary_furnace_replay;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ordinary_furnace_full_loop_preserves_migration_and_native_state() {
+        let d = tempfile::tempdir().unwrap();
+        super::replay::ordinary_furnace_replay(d.path()).unwrap();
+    }
+    use crate::catalog::Item;
+    fn hot(s: &Survival, item: Item) -> usize {
+        s.slots
+            .iter()
+            .position(|v| v.is_some_and(|x| x.item == item))
+            .unwrap()
+    }
+    #[test]
+    fn ordinary_furnace_rejects_bad_input_and_full_inventory_without_loss() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("survival.json");
+        let (mut w, mut s) = Survival::open(&path).unwrap();
+        // Explicit boundary fixture: full bag and produced result, independent of start loop.
+        s.add(Item::Furnace, 1);
+        let cell = [1, 1, 5];
+        assert!(s.place_against(&mut w, cell, [1, 0, 5], 0));
+        s.add(Item::Log, 1);
+        s.add(Item::Planks, 1);
+        s.add(Item::Stick, 1);
+        let mut e = Editor::new(cell);
+        let stick = hot(&s, Item::Stick);
+        e.click(&mut s, Slot::Hot(stick), Mouse::Left).unwrap();
+        let old = s.thermal[&cell].clone();
+        assert!(e.click(&mut s, Slot::Input, Mouse::Left).is_err());
+        assert_eq!(s.thermal[&cell], old);
+        e.close(&mut s).unwrap();
+        let log = hot(&s, Item::Log);
+        e.click(&mut s, Slot::Hot(log), Mouse::Left).unwrap();
+        e.click(&mut s, Slot::Input, Mouse::Left).unwrap();
+        let plank = hot(&s, Item::Planks);
+        e.click(&mut s, Slot::Hot(plank), Mouse::Left).unwrap();
+        e.click(&mut s, Slot::Fuel, Mouse::Left).unwrap();
+        assert_eq!(s.tick_thermal(200), 1);
+        let old = s.thermal[&cell].clone();
+        s.slots.fill(Some(Stack {
+            item: Item::Cobblestone,
+            count: 64,
+            wear: 0,
+        }));
+        s.storage.fill(Some(Stack {
+            item: Item::Cobblestone,
+            count: 64,
+            wear: 0,
+        }));
+        assert!(
+            e.click_with_roll(&mut s, Slot::Output, Mouse::Left, || 0.)
+                .is_err()
+        );
+        assert_eq!(s.experience_total, 0);
+        assert_eq!(s.thermal[&cell], old);
+        assert!(e.cursor().is_none());
+        s.save(&w, &path).unwrap();
+        let save = std::fs::read(&path).unwrap();
+        for bad in ["missing", "future", "unknown"] {
+            let mut raw: serde_json::Value = serde_json::from_slice(&save).unwrap();
+            match bad {
+                "missing" => raw["thermal"] = serde_json::json!([]),
+                "future" => raw["version"] = serde_json::json!(255),
+                _ => {
+                    raw["thermal"][0][1]["output"]["item"] =
+                        serde_json::json!("minecraft:not_a_real_item")
+                }
+            }
+            let bytes = serde_json::to_vec(&raw).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            assert!(Survival::open(&path).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+    }
+    #[test]
+    fn hit_regions_do_not_overlap() {
+        for (w, h) in [(320., 210.), (550., 420.), (1280., 720.), (1920., 1080.)] {
+            let l = Layout::new(w, h);
+            let slots = l.slots();
+            assert_eq!(slots.len(), 39);
+            for (slot, r) in &slots {
+                assert!(l.panel.contains(r.center()));
+                assert_eq!(l.target(r.center()), Some(*slot));
+                for (other, q) in &slots {
+                    if slot != other {
+                        assert!(!r.overlaps(q));
+                    }
+                }
+            }
+        }
+    }
+}

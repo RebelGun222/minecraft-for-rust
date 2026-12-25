@@ -31,14 +31,14 @@ pub(crate) struct Crafting {
     preview_cache: Cell<Option<(Grid, Option<Stack>)>>,
 }
 
-fn matches_stack(a: Stack, b: Stack) -> bool {
+pub(super) fn matches_stack(a: Stack, b: Stack) -> bool {
     a.item == b.item && a.wear == b.wear
 }
-fn capacity(item: Item) -> u8 {
+pub(super) fn capacity(item: Item) -> u8 {
     catalog().item(item).stack_limit
 }
 
-fn click_stack(held: &mut Option<Stack>, dest: &mut Option<Stack>, mouse: Mouse) {
+pub(super) fn click_stack(held: &mut Option<Stack>, dest: &mut Option<Stack>, mouse: Mouse) {
     match (mouse, *held, *dest) {
         (Mouse::Left, Some(mut cursor), Some(mut slot)) if matches_stack(cursor, slot) => {
             let n = cursor
@@ -103,7 +103,7 @@ fn transfer<'a>(
     }
 }
 
-fn fit(
+pub(super) fn fit(
     hot: &mut [Option<Stack>; SLOT_COUNT],
     bag: &mut [Option<Stack>; STORAGE_COUNT],
     stack: Stack,
@@ -149,9 +149,21 @@ impl Crafting {
         {
             return Ok(Some(result));
         }
-        let result=self.product_from(RuleSet::recipes264(),true)?;
-        Ok(result.filter(|tx|catalog().item_from_java(&tx.output.item).is_some_and(|id|
-            !matches!(id,Item::Coal|Item::RawIron|Item::Furnace|Item::IronIngot|Item::OakFenceGate|Item::CoalBlock|Item::IronBlock|Item::RawIronBlock))))
+        let result = self.product_from(RuleSet::recipes264(), true)?;
+        Ok(result.filter(|tx| {
+            catalog().item_from_java(&tx.output.item).is_some_and(|id| {
+                !matches!(
+                    id,
+                    Item::Coal
+                        | Item::RawIron
+                        | Item::IronIngot
+                        | Item::OakFenceGate
+                        | Item::CoalBlock
+                        | Item::IronBlock
+                        | Item::RawIronBlock
+                )
+            })
+        }))
     }
 
     fn product_from(

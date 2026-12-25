@@ -19,6 +19,8 @@ fn verify_uses_a_disposable_world_and_the_normal_gameplay_path() {
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["schema"], 1);
+    assert_eq!(report["ordinary_furnace_26_4"], "passed");
+    assert_eq!(report["loot_26_4"],serde_json::json!([1420,723,106,591]));
     assert_eq!(report["registry_26_4"], serde_json::json!([1686,1311,37840,163,241,318]));
     assert_eq!(report["physical_shapes_26_4"],serde_json::json!([1311,37840,936,956]));
     assert_eq!(report["bottom_slab_ray_distance"],2.5);

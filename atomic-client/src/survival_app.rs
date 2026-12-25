@@ -18,6 +18,10 @@ use crate::{
 use macroquad::prelude::*;
 use std::{path::PathBuf, sync::Arc};
 
+#[path = "normal_furnace_view.rs"]
+mod normal_furnace_view;
+pub(crate) use normal_furnace_view::ordinary_furnace_replay;
+
 pub fn config() -> Conf {
     Conf {
         window_title: "Atomic Client · survival trial".into(),
@@ -36,6 +40,7 @@ enum Overlay {
     Furnace(Cell),
     ReservedGrid,
     NormalInventory,
+    NormalFurnace,
 }
 
 struct ReservedGrid {
@@ -170,12 +175,38 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
         match stack.item {
             Item::Named(key) => {
                 let name = key.strip_prefix("minecraft:").unwrap_or(key);
-                let mut initial=name.split('_').filter_map(|s|s.chars().next()).take(2).collect::<String>().to_uppercase();
-                if initial.len()==1 { initial.push_str(&name.chars().skip(1).take(1).collect::<String>().to_uppercase()); }
-                draw_rectangle(center.x-q,center.y-q*0.8,2.*q,1.6*q,Color::from_rgba(84,69,105,255));
-                let font=side*0.45;
-                let measured=measure_text(&initial,None,font as u16,1.);
-                draw_text(&initial,center.x-measured.width/2.,center.y+font*0.32,font,WHITE);
+                let mut initial = name
+                    .split('_')
+                    .filter_map(|s| s.chars().next())
+                    .take(2)
+                    .collect::<String>()
+                    .to_uppercase();
+                if initial.len() == 1 {
+                    initial.push_str(
+                        &name
+                            .chars()
+                            .skip(1)
+                            .take(1)
+                            .collect::<String>()
+                            .to_uppercase(),
+                    );
+                }
+                draw_rectangle(
+                    center.x - q,
+                    center.y - q * 0.8,
+                    2. * q,
+                    1.6 * q,
+                    Color::from_rgba(84, 69, 105, 255),
+                );
+                let font = side * 0.45;
+                let measured = measure_text(&initial, None, font as u16, 1.);
+                draw_text(
+                    &initial,
+                    center.x - measured.width / 2.,
+                    center.y + font * 0.32,
+                    font,
+                    WHITE,
+                );
             }
             Item::IronIngot => {
                 let x = center.x - q;
@@ -283,7 +314,11 @@ fn normal_inventory_panel(
                 None
             };
             let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
-            match if shift { editor.quick_move(slot) } else { editor.click(slot, button) } {
+            match if shift {
+                editor.quick_move(slot)
+            } else {
+                editor.click(slot, button)
+            } {
                 Ok(()) => {
                     message.clear();
                     if !shift && let Some(stack) = before {
@@ -937,6 +972,12 @@ pub async fn play_with_art(
     capture(captured);
     let mut menu = None;
     let mut editor: Option<NormalCraft> = None;
+    let mut thermal_editor: Option<normal_furnace_view::Editor> = None;
+    if !practice {
+        if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            macroquad::rand::srand(now.as_nanos() as u64);
+        }
+    }
     let mut grid = ReservedGrid::default();
     let mut selected = 0;
     let mut last_selection = None;
@@ -973,7 +1014,12 @@ pub async fn play_with_art(
             if escape || e {
                 let closing = editor
                     .as_ref()
-                    .map_or(Ok(()), |active| active.close(&mut state));
+                    .map_or(Ok(()), |active| active.close(&mut state))
+                    .and_then(|_| {
+                        thermal_editor
+                            .as_mut()
+                            .map_or(Ok(()), |active| active.close(&mut state))
+                    });
                 if let Err(e) = closing {
                     message = e;
                     switched = true;
@@ -981,6 +1027,7 @@ pub async fn play_with_art(
                     if editor.take().is_some() {
                         eprintln!("Atomic survival inventory: closed");
                     }
+                    thermal_editor.take();
                     menu = None;
                     grid = ReservedGrid::default();
                     captured = resume;
@@ -1057,7 +1104,28 @@ pub async fn play_with_art(
         } else {
             None
         };
-        if let Some(station) = normal_station {
+        let normal_furnace = if !practice
+            && menu.is_none()
+            && !switched
+            && captured
+            && !e
+            && is_mouse_button_pressed(MouseButton::Right)
+        {
+            target
+                .map(|(cell, _)| cell)
+                .filter(|c| state.thermal.contains_key(c))
+        } else {
+            None
+        };
+        if let Some(cell) = normal_furnace {
+            thermal_editor = Some(normal_furnace_view::Editor::new(cell));
+            menu = Some((Overlay::NormalFurnace, captured));
+            captured = false;
+            capture(false);
+            switched = true;
+            message.clear();
+            eprintln!("Atomic normal furnace: opened {cell:?}");
+        } else if let Some(station) = normal_station {
             editor = Some(NormalCraft::new(&state, station));
             menu = Some((Overlay::NormalInventory, captured));
             captured = false;
@@ -1169,7 +1237,12 @@ pub async fn play_with_art(
             eprintln!("Atomic furnace: produced {produced}");
             message = format!("Smelted {produced} iron ingot(s)");
         }
-        let taken = if editor.is_none() {
+        let smelted = state.tick_thermal(ticks);
+        if smelted != 0 {
+            eprintln!("Atomic normal furnace: produced {smelted}");
+            message = format!("Smelted {smelted} item(s)");
+        }
+        let taken = if editor.is_none() && thermal_editor.is_none() {
             state.pickup(player.position().to_array(), ticks)
         } else {
             0
@@ -1177,7 +1250,15 @@ pub async fn play_with_art(
         if taken > 0 {
             message = format!("Picked up {taken}");
         }
-        if editor.is_none() && is_key_pressed(KeyCode::F5) {
+        if editor.is_none() && thermal_editor.is_none() && is_key_pressed(KeyCode::F5) {
+            // Optional read-only native acceptance telemetry, from exactly the ray used for mining.
+            // No simulation state, timing or input changes; never log names or profile paths.
+            if practice && std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1") {
+                let p = player.position();
+                let aimed = target.and_then(|(cell, _)| world.material(cell))
+                    .map_or("air", |m| m.catalog_id());
+                eprintln!("Atomic GUI mine ray: {aimed} feet {:.4},{:.4},{:.4}",p.x,p.y,p.z);
+            }
             message = match state.save(&world, &path) {
                 Ok(()) => {
                     if world.has_gates() {
@@ -1313,6 +1394,18 @@ pub async fn play_with_art(
             },
         );
         match menu {
+            Some((Overlay::NormalFurnace, _)) => {
+                if let Some(active) = thermal_editor.as_mut() {
+                    active.draw(
+                        &mut state,
+                        pointer,
+                        !switched,
+                        &textures,
+                        &mut icon,
+                        &mut message,
+                    );
+                }
+            }
             Some((Overlay::NormalInventory, _)) => {
                 if let Some(active) = editor.as_mut() {
                     normal_inventory_panel(

@@ -129,13 +129,67 @@
       "executable_count": null,
       "java_equal_count": 0,
       "scope": "110 outline differences flagged, first state 46 mangrove_propagule. No position-sensitive fallback is treated as exact. Interaction/occlusion/camera boxes are one-source, not rendered visuals or paired vanilla acceptance."
+    },
+    {
+      "feature": "dynamic_position_boxes",
+      "unit": "state and channel at nine coordinates",
+      "available_count": 1458,
+      "admitted_count": 1458,
+      "executable_count": 1458,
+      "java_equal_count": 0,
+      "scope": "Identical Go and Rust bounds digest; 162 separate outline/collision states at the origin also match Minestom. Not a real vanilla or arbitrary worldgen comparison."
+    },
+    {
+      "feature": "thermal264",
+      "unit": "pinned ordinary, blast, and smoking recipe IDs",
+      "available_count": 107,
+      "admitted_count": 107,
+      "executable_count": 107,
+      "java_equal_count": 0,
+      "scope": "73+25+9 tested against their inputs/output/components, timers and stored recipe XP. 347 independently resolved 26.4 fuels. Only an ordinary furnace opens in normal game; no blast/smoker UI or every ingredient acquisition is claimed."
+    },
+    {
+      "feature": "ordinary_furnace",
+      "unit": "ordinary mining/crafting/place/processing/save/reopen/remove-output scenario",
+      "available_count": 1,
+      "admitted_count": 1,
+      "executable_count": 1,
+      "java_equal_count": 0,
+      "scope": "Real packaged headless run: gather logs, make bench/pick, mine eight cobblestone, craft/place furnace, put in log and board, save after 199 ticks, reopen at 199, finish 200th tick, take exactly one charcoal, unrepeated XP and two reloads, copy/rollback old bytes. Windows process and actual clicks have a separate CI gate."
+    },
+    {
+      "feature": "loot264_two_source",
+      "unit": "block/entity/chest/gameplay table structures",
+      "available_count": 1420,
+      "admitted_count": 1420,
+      "executable_count": null,
+      "java_equal_count": 0,
+      "scope": "Agreement in 1226/1226 blocks, 110/110 entity tables, 58/58 chests, 26/26 gameplay. An additional 53 mcmeta entries in 12 other groups have no paired comparator. Hashes, histograms, reference counts and admission status; represents data, not execution of all conditions."
+    },
+    {
+      "feature": "loot264_ordinary_plans",
+      "unit": "compared block table IDs",
+      "available_count": 1226,
+      "admitted_count": 829,
+      "executable_count": 829,
+      "java_equal_count": 0,
+      "scope": "Exact admitted shapes: 723 self-one tables, 106 type-conditional slabs. Enumerated all block states; the caller must establish harvest eligibility, no explosion. 397 nontrivial tables remain explicitly unsupported."
+    },
+    {
+      "feature": "loot264_ordinary_game",
+      "unit": "distinct actual unenchanted bare hand oak axis states",
+      "available_count": 3,
+      "admitted_count": 3,
+      "executable_count": 3,
+      "java_equal_count": 0,
+      "scope": "Only oak log harvested bare-handed now uses these new 26.4 loot plans through the real ordinary Survival::mine path. All X/Y/Z saved and reloaded before mining; one stack per broken log, no second drop, same three items after reload and pickup. Other blocks are not silently migrated."
     }
   ],
   "verification": {
     "linux": {
-      "client": 237,
+      "client": 253,
       "launcher": 31,
-      "python": 115,
+      "python": 122,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
@@ -151,7 +205,10 @@
       "hardware_gpu": "not_run",
       "previous_registry_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51810208560",
       "previous_registry_result": "passed native UI and packaged CLI; do not use first artifact with a personal profile",
-      "preview_result": "see exact-SHA branch run; no published prerelease claimed"
+      "preview_result": "see exact-SHA branch run; no published prerelease claimed",
+      "previous_crafting_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51811066443",
+      "previous_crafting_result": "New mouse-craft, F5, reopen and older ordinary survival pass. Overall Windows job failed in older Ore practice: expected coal in inventory, not found, wooden pick unchanged. No EXE offered from this run. Added actual sightline observation and physical key-based navigation, original inventory assertion preserved.",
+      "preview_profile_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51812331190"
     },
     "java": "not_run"
   }

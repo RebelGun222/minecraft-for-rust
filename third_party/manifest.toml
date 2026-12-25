@@ -88,3 +88,53 @@ upstream = [
 files = [
     { path = "atomic-client/src/geometry/resolve.rs", sha256 = "7af41a8871abb1337b440b19eaf0a4eb5867f045268dea40a7f96872631076ae" },
 ]
+
+[[candidate]]
+name = "voxelcraft-thermal"
+repo = "https://github.com/BrendanH18/VoxelCraft"
+revision = "af4618ba05e64ba59d168053767733027af32488"
+path = "src/world/furnace.rs"
+license = "MIT OR Apache-2.0"
+sha256 = "e5b1ed72b862652727180196cef5e324ee4b03f8441ff7ad2efb618a83e7792d"
+features = []
+adapter = "atomic-client/src/thermal264.rs"
+verification = "cargo test --manifest-path atomic-client/Cargo.toml thermal264"
+decision = "admit isolated cooking transactions, not donor runtime"
+
+[[import]]
+source = "voxelcraft-thermal"
+revision = "af4618ba05e64ba59d168053767733027af32488"
+license = "MIT"
+feature = "isolated cooking transactions, not donor runtime"
+adapter = "atomic-client/src/thermal264.rs"
+verification = "cargo test --manifest-path atomic-client/Cargo.toml thermal264"
+upstream = [{ path = "src/world/furnace.rs", sha256 = "e5b1ed72b862652727180196cef5e324ee4b03f8441ff7ad2efb618a83e7792d" }]
+files = [
+    { path = "atomic-client/src/thermal264.rs", sha256 = "16a1cd52155da55ed94326075f17bdf979cae024de688316239921dee5680d4d" },
+    { path = "third_party/voxel-furnace/LICENSE-MIT", sha256 = "d98619a42d0b01af82152ba57898b39056f16563c06e2347748510cd072c0061" },
+]
+
+[[candidate]]
+name = "go-mclib-position"
+repo = "https://github.com/go-mclib/data"
+revision = "3705082273ae2c6c46db30e988ea5bdc12ff88f4"
+path = "blocks/shapes.go"
+license = "MIT"
+sha256 = "f4cf3eaaeec4b1293d13167257afad7ea9e1c8042a3f8b13cb5931c1e019307d"
+features = []
+adapter = "atomic-client/src/offsets264.rs"
+verification = "cargo test --manifest-path atomic-client/Cargo.toml --test position264 + independent Go reference"
+decision = "admit position-sensitive outline and collision offset"
+
+[[import]]
+source = "go-mclib-position"
+revision = "3705082273ae2c6c46db30e988ea5bdc12ff88f4"
+license = "MIT"
+feature = "position-sensitive outline and collision offset"
+adapter = "atomic-client/src/offsets264.rs"
+verification = "cargo test --manifest-path atomic-client/Cargo.toml --test position264 + independent Go reference"
+upstream = [{ path = "blocks/shapes.go", sha256 = "f4cf3eaaeec4b1293d13167257afad7ea9e1c8042a3f8b13cb5931c1e019307d" }]
+files = [
+    { path = "atomic-client/src/offsets264.rs", sha256 = "a08ed21410c4d64b5e710b7d368acf914771d780ee73f1fcb391ad278d4e74c7" },
+    { path = "third_party/go-mclib-position/LICENSE-MIT", sha256 = "23e11a7363b74bd355e658aa4950e566f2ebf99ef03dbb0bd9a6beb0ab7dedbe" },
+]

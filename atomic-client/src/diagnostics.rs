@@ -166,9 +166,15 @@ pub fn verify() -> Result<Value, Failure> {
     let bottom=crate::shapes264::cobble_slab(crate::geometry::SlabKind::Bottom,crate::shapes264::Channel::Collision);
     let half_hit=bottom.at([-16,3,16]).clip([-15.5,6.,16.5],[0.,-1.,0.],5.).ok_or("26.4 slab ray")?;
     require(half_hit.distance==2.5,"26.4 slab contact height")?;
+    // Distinct disposable save: play through ordinary mining, 3x3 construction, real
+    // furnace slot transactions, active ticks, a second load and an exact rollback copy.
+    crate::survival_app::ordinary_furnace_replay(sandbox.path())?;
+    let loot_26_4 = crate::loot264::index().counts();
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
+        "ordinary_furnace_26_4": "passed",
+        "loot_26_4": loot_26_4,
         "physical_shapes_26_4":physical.counts(),
         "bottom_slab_ray_distance":half_hit.distance,
         "recipes_26_4": crate::recipe_index264::index().counts(),
