@@ -29,6 +29,7 @@ pub enum Page {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Open(Page),
+    KeyChange(usize), KeyPage(i8), KeyReset,
     Back,
     Exit,
     Stay,
@@ -119,7 +120,7 @@ impl Row {
         self
     }
     pub fn visible_status(&self, lang: Lang) -> &str {
-        if self.action.is_none() {
+        if self.action.is_none() && self.detail.is_empty() {
             lang.unavailable()
         } else {
             &self.detail
@@ -257,6 +258,8 @@ fn grid(i: usize) -> Rect {
 fn center(y: f32) -> Rect {
     rect(100., y, 280., 29.)
 }
+pub(super) fn binding_done()->Row{back()}
+pub(super) fn binding_row(i:usize,ru:&'static str,en:&'static str,a:Option<Action>,detail:String)->Row{Row::new(grid(i),ru,en,a).value(detail)}
 fn back() -> Row {
     Row::new(
         rect(166., 299., 148., 30.),

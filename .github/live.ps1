@@ -429,6 +429,23 @@ function Test-NewMenu($Game,$Launcher) {
     )
     foreach ($section in $sections) {
         Open-MenuPage $mw $section[0] $section[1] $section[2]
+        if ($integration -and $section[2] -eq 'Controls') {
+            # Fresh candidate only. Do not edit the installed historical EXEs or their tests.
+            $count=Get-MarkerCount 'Atomic client controls: opened'
+            Send-MenuClick $mw 136 92
+            Wait-UpdateLog "$root/start.log" 'Atomic client controls: opened' ($count+1)
+            $count=Get-MarkerCount 'Atomic client controls: edit key.inventory (applied)'
+            Send-MenuClick $mw 344 197 # action 7: Inventory
+            Send-Key $mw 73 0x17 # physical I
+            Wait-UpdateLog "$root/start.log" 'Atomic client controls: edit key.inventory (applied)' ($count+1)
+            $bindingPrefs=Join-Path (Split-Path $prefs) 'client-bindings.json'
+            $savedBinds=(Get-Content -Raw -LiteralPath $bindingPrefs | ConvertFrom-Json)
+            if ($savedBinds.version -ne 1 -or $savedBinds.bindings.'key.inventory' -cne 'key.keyboard.i') {throw 'Native keybind was not saved'}
+            Send-MenuClick $mw 136 267 # reset all
+            $savedBinds=(Get-Content -Raw -LiteralPath $bindingPrefs | ConvertFrom-Json)
+            if ($savedBinds.bindings.PSObject.Properties.Name) {throw 'Reset did not restore vanilla defaults'}
+            Send-MenuClick $mw 240 314 # close key editor; continue original controls page checks
+        }
         Send-MenuClick $mw 240 314
     }
     Open-MenuPage $mw 136 92 'Graphics'

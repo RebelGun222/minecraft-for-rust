@@ -1077,7 +1077,9 @@ pub async fn play_with_art_and_font(
         let ticks = tick_carry as u16;
         tick_carry -= f64::from(ticks);
         let escape = is_key_pressed(KeyCode::Escape);
-        let e = is_key_pressed(KeyCode::E);
+        use crate::controls264::Action as Bind;
+        let binds=crate::controls264::active();
+        let e=binds.pressed(Bind::Inventory);
         if let Some((_, resume)) = menu {
             if escape || e {
                 let closing = editor
@@ -1124,13 +1126,12 @@ pub async fn play_with_art_and_font(
         let flat = vec3(yaw.sin(), 0., -yaw.cos());
         let look = flat * pitch.cos() + Vec3::Y * pitch.sin();
         if captured && !switched && !e {
-            let axis = |a, b| is_key_down(a) as i32 as f32 - is_key_down(b) as i32 as f32;
-            let dir = flat * axis(KeyCode::W, KeyCode::S)
-                + flat.cross(Vec3::Y) * axis(KeyCode::D, KeyCode::A);
+            let dir = flat * binds.axis(Bind::Forward,Bind::Back)
+                + flat.cross(Vec3::Y) * binds.axis(Bind::Right,Bind::Left);
             if practice {
-                player.tick(&world, dir, is_key_pressed(KeyCode::Space), dt);
+                player.tick(&world, dir, binds.pressed(Bind::Jump), dt);
             } else {
-                player.tick_ordinary(&world, dir, is_key_pressed(KeyCode::Space), dt);
+                player.tick_ordinary(&world, dir, binds.pressed(Bind::Jump), dt);
             }
         }
         let eye = player.eye();
@@ -1157,7 +1158,7 @@ pub async fn play_with_art_and_font(
             if e {
                 Some(Station::Hands)
             } else if captured
-                && is_mouse_button_pressed(MouseButton::Right)
+                && binds.pressed(Bind::Use)
                 && target.is_some_and(|(c, _)| world.material(c) == Some(Material::CraftingTable))
             {
                 Some(Station::Workbench)
@@ -1172,7 +1173,7 @@ pub async fn play_with_art_and_font(
             && !switched
             && captured
             && !e
-            && is_mouse_button_pressed(MouseButton::Right)
+            && binds.pressed(Bind::Use)
         {
             target
                 .map(|(cell, _)| cell)
@@ -1222,7 +1223,7 @@ pub async fn play_with_art_and_font(
             let next = bar.select(
                 selected,
                 captured,
-                is_key_pressed,
+                |k| binds.slot_pressed(k),
                 mouse_wheel().1,
                 click.then_some(pointer),
             );
@@ -1231,7 +1232,7 @@ pub async fn play_with_art_and_font(
                 last_selection = Some(get_time());
             }
         }
-        let held = captured && !switched && is_mouse_button_down(MouseButton::Left);
+        let held = captured && !switched && binds.down(Bind::Attack);
         let active = captured && !switched && menu.is_none();
         if active && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
@@ -1257,7 +1258,7 @@ pub async fn play_with_art_and_font(
         let mut action = match &work {
             Mining::Progress(..) => MotionAction::Mining,
             Mining::Broken => MotionAction::Broken,
-            Mining::Idle if active && click && target.is_none() => MotionAction::Miss,
+            Mining::Idle if active && binds.pressed(Bind::Attack) && target.is_none() => MotionAction::Miss,
             _ => MotionAction::Idle,
         };
         let (edited, progress) = match work {
@@ -1273,7 +1274,7 @@ pub async fn play_with_art_and_font(
                 (false, 0.)
             }
             Mining::Idle => {
-                let click = captured && !switched && is_mouse_button_pressed(MouseButton::Right);
+                let click = captured && !switched && binds.pressed(Bind::Use);
                 let mut changed = false;
                 if click && let Some((anchor, prev)) = target {
                     if world.gate(anchor).is_some() {

@@ -1,3 +1,4 @@
+mod bindings;
 mod model;
 mod pack_panel;
 mod store;
@@ -27,6 +28,7 @@ pub(super) async fn enter(mode: Mode, back: bool, local: Option<Arc<RuleSet>>) {
         Ok(p)
     }) {
         Ok(paths) => {
+            bindings::load(&paths.root.join("client-bindings.json"));
             let art = PackPanel::load(paths.resource_packs()).art(paths.resources.clone());
             enter_at(
                 paths.for_mode(mode),
@@ -238,6 +240,8 @@ pub(super) async fn run() {
     };
     let fonts = Fonts::load();
     let mut packs = PackPanel::load(paths.resource_packs());
+    let key_path=paths.root.join("client-bindings.json");
+    bindings::load(&key_path);
     let prefs_path = paths.root.join("client-options.json");
     let (mut prefs, mut note) = match store::read_options(&prefs_path) {
         Ok(p) => (p, String::new()),
@@ -382,6 +386,9 @@ pub(super) async fn run() {
                     input = Input::default();
                     editing = None;
                 }
+            }
+            Some(Action::Open(Page::Bindings)) => {
+                bindings::open(&fonts,prefs,&key_path).await; input=Input::default();
             }
             Some(Action::Open(p)) => {
                 nav.open(p);
@@ -576,7 +583,7 @@ pub(super) async fn run() {
                     }
                 }
             }
-            Some(Action::Stay | Action::Save | Action::Leave) | None => {}
+            Some(Action::Stay | Action::Save | Action::Leave | Action::KeyChange(_) | Action::KeyPage(_) | Action::KeyReset) | None => {}
         }
         if crate_trial || slab_trial || stair_trial {
             let mut spot = paths.clone();

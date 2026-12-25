@@ -321,6 +321,7 @@ pub async fn play_with_art_and_font(
     let mut yaw = 0.0_f32;
     let mut pitch = -0.55_f32;
     let mut motion = Motion::new(player.position(), yaw, pitch, palette.slots[selected].map(Held::from));
+    use crate::controls264::Action as Bind;
     let mut tick_carry = 0_f64;
     let mut captured = false;
     let mut geometry = mesh(&world, &textures);
@@ -329,6 +330,7 @@ pub async fn play_with_art_and_font(
         let layout = PaletteLayout::new(window);
         let pointer = Vec2::from(mouse_position());
         let left_pressed = is_mouse_button_pressed(MouseButton::Left);
+        let binds = crate::controls264::active();
         let focus_move = i32::from(is_key_pressed(KeyCode::Right))
             - i32::from(is_key_pressed(KeyCode::Left))
             + 6 * (i32::from(is_key_pressed(KeyCode::Down))
@@ -336,7 +338,7 @@ pub async fn play_with_art_and_font(
         let event = palette.frame(
             &layout,
             PaletteInput {
-                toggle: is_key_pressed(KeyCode::E),
+                toggle: binds.pressed(Bind::Inventory),
                 escape: is_key_pressed(KeyCode::Escape),
                 clicked: left_pressed.then_some(pointer),
                 move_focus: focus_move,
@@ -407,7 +409,7 @@ pub async fn play_with_art_and_font(
             let next = hotbar.select(
                 selected,
                 captured,
-                is_key_pressed,
+                |k| binds.slot_pressed(k),
                 mouse_wheel().1,
                 left_pressed.then_some(pointer),
             );
@@ -419,18 +421,17 @@ pub async fn play_with_art_and_font(
         let planar = vec3(yaw.sin(), 0., -yaw.cos());
         let forward = planar * pitch.cos() + Vec3::Y * pitch.sin();
         if world_input && captured {
-            let axis = |a, b| is_key_down(a) as i32 as f32 - is_key_down(b) as i32 as f32;
             let right = planar.cross(Vec3::Y);
-            let dir = planar * axis(KeyCode::W, KeyCode::S)
-                + right * axis(KeyCode::D, KeyCode::A)
-                + Vec3::Y * axis(KeyCode::Space, KeyCode::LeftShift);
+            let dir = planar * binds.axis(Bind::Forward, Bind::Back)
+                + right * binds.axis(Bind::Right, Bind::Left)
+                + Vec3::Y * (i32::from(binds.down(Bind::Jump))-i32::from(is_key_down(KeyCode::LeftShift))) as f32;
             if is_key_pressed(KeyCode::F) {
                 player.toggle(&world);
             }
             player.tick(
                 &world,
                 dir,
-                is_key_pressed(KeyCode::Space),
+                binds.pressed(Bind::Jump),
                 get_frame_time(),
             );
         }
@@ -448,7 +449,7 @@ pub async fn play_with_art_and_font(
             status = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
         }
         let target = hit(&world, pos.to_array(), forward.to_array(), 6.);
-        let mut action = if active && left_pressed && target.is_none() {
+        let mut action = if active && binds.pressed(Bind::Attack) && target.is_none() {
             MotionAction::Miss
         } else {
             MotionAction::Idle
@@ -458,9 +459,9 @@ pub async fn play_with_art_and_font(
             && !just_grabbed
             && let Some((cell, previous)) = target
         {
-            let edited = if left_pressed {
+            let edited = if binds.pressed(Bind::Attack) {
                 world.set(cell, false)
-            } else if is_mouse_button_pressed(MouseButton::Right)
+            } else if binds.pressed(Bind::Use)
                 && let Some(p) = previous
                 && player.can_place(p)
             {

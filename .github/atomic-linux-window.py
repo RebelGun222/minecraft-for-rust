@@ -128,6 +128,22 @@ def run(root, out):
         frame(out, win, "02-title")
         dims = dict(line.split("=") for line in xdo("getwindowgeometry", "--shell", win).splitlines())
         check((dims["WIDTH"], dims["HEIGHT"]) == ("1000", "680"), "unexpected initial size")
+        # Set the real inventory key from the in-game editor, then use it below.
+        # Pointer coordinates follow the same 480x340 layout as the existing menu.
+        def grid_row(n):
+            factor = min((1000-12)/480, (680-12)/340) * .865
+            x, y = 36 + (n % 2)*208 + 100, 77 + (n//2)*35 + 15
+            click(win, round((1000-480*factor)/2+x*factor), round((680-340*factor)/2+y*factor))
+            time.sleep(.20)
+        press("o"); event("Atomic client menu screen: Settings")
+        grid_row(2); event("Atomic client menu screen: Controls")
+        grid_row(0); event("Atomic client controls: opened")
+        grid_row(7); press("i"); event("Atomic client controls: edit key.inventory (applied)")
+        pref = root / "data/AtomicIntegration26.4/standalone/client-bindings.json"
+        check(json.loads(pref.read_bytes())["bindings"] == {"key.inventory": "key.keyboard.i"},
+              "interactive rebind not persisted in private game profile")
+        frame(out, win, "02b-controls")
+        for _ in range(3): press("Escape")
         click(win, 500, 328)
         event("Atomic client menu screen: Solo")
         xdo("mousemove", "--window", win, 500, 340)
@@ -165,17 +181,20 @@ def run(root, out):
         check(actual["stochastic_ore_rng"] == initial["stochastic_ore_rng"], "cosmetic motion consumed ore RNG")
         press("w", 0.44)
         event("Atomic motion grounded step")
+        before = lines().count("Atomic survival inventory: Hands")
         press("e")
+        check(lines().count("Atomic survival inventory: Hands") == before, "old mapping still opened inventory")
+        press("i")
         event("Atomic survival inventory: Hands")
         frame(out, win, "06-inventory")
-        press("e")
+        press("i")
         event("Atomic survival inventory: closed")
         press("Escape")
         event("Atomic client pause screen: Pause")
         press("Return")
         event("Atomic client menu: returned")
         check(hashlib.sha256(save.read_bytes()).hexdigest() == final, "save/quit altered gameplay state")
-        event("Atomic client menu screen: Title", 2)
+        event("Atomic client menu screen: Title", 3)
         click(win, 500, 328)
         event("Atomic client menu screen: Solo", 2)
         xdo("mousemove", "--window", win, 500, 340)

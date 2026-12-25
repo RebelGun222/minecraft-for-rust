@@ -51,6 +51,7 @@ pub fn allowed([x, y, z]: Cell) -> bool {
     (-16..16).contains(&x) && (-8..32).contains(&y) && (-16..16).contains(&z)
 }
 
+pub mod controls264;
 pub mod bulk_catalog;
 mod catalog;
 pub mod catalog_inventory;
