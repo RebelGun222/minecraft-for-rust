@@ -836,13 +836,20 @@ impl Survival {
                     return Mining::Failed(message);
                 }
             }
+        } else if ordinary_station {
+            // Validate the actual component host even on an ineligible break.
+            // Contents/XP remain separate, staged below exactly as before.
+            match crate::ordinary_stations264::plain_station_drop(
+                block,self.thermal.get(&cell),stack,eligibility,&mut loot_receipt,
+            ) {
+                Ok(drop) => drop,
+                Err(message) => {
+                    self.progress=prior_progress;
+                    return Mining::Failed(message);
+                }
+            }
         } else if !can_harvest {
             None
-        } else if ordinary_station {
-            match crate::ordinary_stations264::plain_station_drop(block) {
-                Ok(drop) => Some(drop),
-                Err(message) => return Mining::Failed(message),
-            }
         } else if let Some(table) = &def.loot_table {
             if !self.practice {
                 return Mining::Failed("Ores can only be harvested in Ore practice".into());

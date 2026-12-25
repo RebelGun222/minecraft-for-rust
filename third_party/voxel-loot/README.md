@@ -20,3 +20,12 @@
   those paths unchanged is unsafe. The separately tested untouched table.rs
   minimal-host probe is evidence for its core algorithm, not a claim that
   all donor behavior has been transferred.
+
+
+The component extension adapts only the `CopyComponents` include-filter
+behavior at `src/loot_data/function.rs:581`. It validates a real matching
+ordinary Thermal host before accepting proven no custom_name. Unlike the
+donor, a missing or unrepresentable source is refused. No arbitrary NBT,
+components, names, donor state or world imports. Source review confirms
+separate container spill and XP paths; those are not altered by the loot
+template (see docs/loot-component-programs-26.4.md).

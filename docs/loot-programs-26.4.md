@@ -129,3 +129,10 @@ Current independent source-form golden (regenerate using oracle README):
 a2f53a2595040f1d3c6369ac9ce8c8e3742813b876d6f19bcc002513038311b7.
 Current typed asset SHA-256:
 69a9978523012d0b6ecc65744390ceed56c1434c44440cca4ac4136f5fd8b9ab.
+
+
+The optional component family is maintained separately from this plain-state
+asset; the 1039/34431 plain denominator and oracle are unchanged. See
+[loot-component-programs-26.4.md](loot-component-programs-26.4.md)
+for 26 state-invariant data-only templates and 3 validated ordinary
+thermal routes.

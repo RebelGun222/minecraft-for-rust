@@ -47,6 +47,25 @@ pub(crate) fn ordinary_block(
         receipt,
     ))
 }
+/// Actual currently-plain Atomic stack validation, shared by ordinary
+/// block and thermal adapters. Unknown/invalid stack never assumes absence.
+pub(crate) fn plain_tool(held: Option<Stack>) -> PlainTool<'static> {
+    match held {
+        None => PlainTool::BareHand,
+        Some(s) => {
+            let item = catalog().item(s.item);
+            if s.count == 0
+                || s.count > item.stack_limit
+                || (item.durability == 0 && s.wear != 0)
+                || (item.durability > 0 && s.wear >= item.durability)
+            {
+                PlainTool::Unknown
+            } else {
+                PlainTool::PlainItem(&item.java_key)
+            }
+        }
+    }
+}
 fn resolve(
     world: &World,
     cell: Cell,
@@ -95,21 +114,7 @@ pub(crate) fn resolve_registered_state(
     eligibility: HarvestEligibility,
     receipt: &mut Option<String>,
 ) -> Result<Option<(Item, u8)>, String> {
-    let tool = match held {
-        None => PlainTool::BareHand,
-        Some(s) => {
-            let item = catalog().item(s.item);
-            if s.count == 0
-                || s.count > item.stack_limit
-                || (item.durability == 0 && s.wear != 0)
-                || (item.durability > 0 && s.wear >= item.durability)
-            {
-                PlainTool::Unknown
-            } else {
-                PlainTool::PlainItem(&item.java_key)
-            }
-        }
-    };
+    let tool = plain_tool(held);
     #[cfg(test)]
     HITS.with(|n| n.set(n.get() + 1));
     let outcome = loot_program264::roll(state, tool, eligibility);

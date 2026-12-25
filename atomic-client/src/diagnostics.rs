@@ -177,6 +177,28 @@ pub fn verify() -> Result<Value, Failure> {
     crate::survival_app::ordinary_fast_stations_replay(sandbox.path())?;
     let loot_26_4 = crate::loot264::index().counts(); // historical baseline only
     let common_loot = crate::loot_fingerprint264::ordinary_fingerprint()?;
+    // Probe the same typed boundary used by a real station break, not a
+    // guessed facing, default state or invented block entity.
+    let mut thermal_program_keys = Vec::new();
+    for material in [Material::Furnace, Material::BlastFurnace, Material::Smoker] {
+        use crate::{loot264::HarvestEligibility, ordinary_stations264 as stations, thermal264::Thermal};
+        let key = stations::key(material).ok_or("missing station ID")?;
+        let owner = Thermal::new(stations::station(material).ok_or("missing station type")?);
+        let mut receipt = None;
+        for tool in [None, Some(Stack{item:Item::StonePickaxe, count:1, wear:0})] {
+            let item_key = tool.map(|held| crate::catalog::catalog().item(held.item).java_key.as_str());
+            let harvest = crate::harvest264::dry_plan(key, item_key, 0)?;
+            require(harvest.can_harvest == tool.is_some(), "unverified station harvesting gate")?;
+            let eligibility = if harvest.can_harvest { HarvestEligibility::ConfirmedEligible } else { HarvestEligibility::ConfirmedIneligible };
+            let actual = stations::plain_station_drop(material, Some(&owner), tool, eligibility, &mut receipt)?;
+            let expected = tool.map(|_| (key,1));
+            require(actual.map(|(item,n)| (crate::catalog::catalog().item(item).java_key.as_str(),n)) == expected,
+                    "component table failed to preserve the owning station's item")?;
+            require(stations::plain_station_drop(material,None,tool,eligibility,&mut receipt).is_err(),
+                    "component table accepted a missing owner")?;
+        }
+        thermal_program_keys.push(key);
+    }
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
@@ -185,6 +207,7 @@ pub fn verify() -> Result<Value, Failure> {
         "ordinary_fast_stations_26_4": "prepared-stock synthetic replay passed; not fresh-world path",
         "loot_26_4": loot_26_4,
         "loot_common_plain_26_4": common_loot,
+        "loot_named_component_absent_26_4": {"validated_owners":thermal_program_keys,"tool_contexts_per_owner":2},
         "physical_shapes_26_4":physical.counts(),
         "bottom_slab_ray_distance":half_hit.distance,
         "recipes_26_4": crate::recipe_index264::index().counts(),

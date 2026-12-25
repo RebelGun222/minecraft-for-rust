@@ -8,7 +8,19 @@ function Assert-LootProgramFixtureProfile264 {
         throw 'Loot program witness requires disposable integration CI and read-only receipt opt-in'
     }
 }
-function Test-NormalLootProgram264($Launcher) {
+function Test-NormalLootProgram264($Launcher,[ValidateSet('stone','planks')][string]$Material,[Collections.Generic.List[object]]$ObservedClients) {
+    function Record-LootClient264($Client) {
+        if ($null -eq $ObservedClients) {return}
+        $Client.Refresh()
+        if ($Client.HasExited -or $Client.Id -eq $Launcher.Id -or $Client.Path -ne $active -or
+            !$Client.MainWindowHandle -or $Client.MainWindowTitle -cne 'Atomic Client · Main menu') {throw 'Cannot prove actual fixture client identity'}
+        $started=$Client.StartTime.ToUniversalTime().Ticks
+        $os=@(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $($Client.Id)" -ErrorAction Stop)
+        if ($os.Count -ne 1 -or $os[0].ParentProcessId -ne $Launcher.Id -or $os[0].ExecutablePath -ne $active -or
+            $started -lt $Launcher.StartTime.ToUniversalTime().Ticks) {throw 'Returned client is not an actual child of the verified launcher'}
+        if (@($ObservedClients | Where-Object {$_.Id -eq $Client.Id}).Count) {throw 'Fixture client PID reused within scenario'}
+        $ObservedClients.Add(@{Id=$Client.Id;StartTicks=$started})
+    }
     Assert-LootProgramFixtureProfile264
     $dir=Split-Path $world
     $save=Join-Path $dir 'survival.json'
@@ -29,6 +41,7 @@ function Test-NormalLootProgram264($Launcher) {
             @{ material='stone'; result='atomic:cobblestone'; tool='atomic:stone_pickaxe'; wear=37; hold=1250; receipt='Atomic loot264 program: minecraft:stone state=1 sha256=5debe1f9b49a5f95946cbbe21ac23200990ab68d7da010cbcf1d316cab8946f5 drop=minecraft:cobblestone count=1' },
             @{ material='planks'; result='atomic:planks'; tool=$null; wear=0; hold=3550; receipt='Atomic loot264 program: minecraft:oak_planks state=15 sha256=5248f2280976d57d3ed753ac9478bb8c39548a309cddc86f8abcb741dd560dd4 drop=minecraft:oak_planks count=1' }
         )
+        if ($Material) {$cases=@($cases | Where-Object {$_.material -eq $Material})}
         foreach ($case in $cases) {
             # No floor at 0,0,2: actual default ray reaches 0,0,1. The
             # 4-block Euclidean gap is beyond ordinary pickup radius 3.25.
@@ -37,7 +50,7 @@ function Test-NormalLootProgram264($Launcher) {
             $fixture='{"version":10,"world":{"version":2,"blocks":[[0,0,1],[0,0,3],[0,0,4],[0,0,5]],"materials":[[[0,0,1],"'+$case.material+'"]]},"slots":['+$item+',null,null,null,null,null,null,null,null],"drops":[]}'
             [IO.File]::WriteAllText($save,$fixture)
             $before=(Get-FileHash -LiteralPath $save).Hash
-            $game=Start-Client $Launcher; $w=$game.MainWindowHandle
+            $game=Start-Client $Launcher; Record-LootClient264 $game; $w=$game.MainWindowHandle
             Select-World $w 2
             if ((Get-FileHash -LiteralPath $save).Hash -ne $before) {throw 'Opening prepared loot save changed bytes'}
             $initial=Get-Content -LiteralPath $save -Raw | ConvertFrom-Json
@@ -73,7 +86,7 @@ function Test-NormalLootProgram264($Launcher) {
             if ((Get-MarkerCount $case.receipt) -ne ($n+1)) {throw 'More than one program plan on one break'}
             $digest=(Get-FileHash -LiteralPath $save).Hash
             Close-Game $w $game; $game=$null
-            $game=Start-Client $Launcher; $w=$game.MainWindowHandle
+            $game=Start-Client $Launcher; Record-LootClient264 $game; $w=$game.MainWindowHandle
             Select-World $w 2
             if ((Get-FileHash -LiteralPath $save).Hash -ne $digest) {throw 'Loose-drop reopen changed bytes'}
             $loose=Save-And-Read $w $save
@@ -84,7 +97,7 @@ function Test-NormalLootProgram264($Launcher) {
             Assert-LootState264 $done -Collected
             $digest=(Get-FileHash -LiteralPath $save).Hash
             Close-Game $w $game; $game=$null
-            $game=Start-Client $Launcher; $w=$game.MainWindowHandle
+            $game=Start-Client $Launcher; Record-LootClient264 $game; $w=$game.MainWindowHandle
             Select-World $w 2
             if ((Get-FileHash -LiteralPath $save).Hash -ne $digest) {throw 'Collected-drop reopen changed bytes'}
             $done=Save-And-Read $w $save

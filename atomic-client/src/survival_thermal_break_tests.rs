@@ -310,3 +310,53 @@ fn practice_only_compacted_fuel_is_preserved_in_ordinary_thermal_snapshot() {
     s.save(&w, &path).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 }
+
+#[test]
+fn unknown_name_or_component_cannot_enter_ordinary_thermal_save_or_be_overwritten() {
+    for material in [Material::Furnace,Material::BlastFurnace,Material::Smoker] {
+        let (w,s,_,_,_,_)=fixture(material,true);
+        let d=tempfile::tempdir().unwrap();
+        let path=d.path().join("survival.json");
+        s.save(&w,&path).unwrap();
+        let original=std::fs::read(&path).unwrap();
+        for field in ["thermal-name","input-name","input-components","held-components","world-name","wrong-companion","missing-companion"] {
+            let mut raw:serde_json::Value=serde_json::from_slice(&original).unwrap();
+            match field{
+                "thermal-name"=>raw["thermal"][0][1]["custom_name"]=serde_json::json!("Unknown"),
+                "input-name"=>raw["thermal"][0][1]["input"]["custom_name"]=serde_json::json!("Unknown"),
+                "input-components"=>raw["thermal"][0][1]["input"]["components"]=serde_json::json!({"minecraft:custom_name":"Unknown"}),
+                "held-components"=>raw["slots"][1]["components"]=serde_json::json!({"minecraft:custom_name":"Unknown"}),
+                "world-name"=>raw["world"]["custom_name"]=serde_json::json!("Unknown"),
+                "wrong-companion"=>raw["thermal"][0][1]["station"]=serde_json::json!(if material==Material::Furnace{"smoker"}else{"furnace"}),
+                "missing-companion"=>raw["thermal"]=serde_json::json!([]),
+                _=>unreachable!(),
+            }
+            let bytes=serde_json::to_vec(&raw).unwrap();
+            std::fs::write(&path,&bytes).unwrap();
+            assert!(Survival::open(&path).is_err(),"{material:?}/{field}");
+            assert!(s.save(&w,&path).is_err(),"{material:?}/{field}");
+            assert_eq!(std::fs::read(&path).unwrap(),bytes);
+        }
+        std::fs::write(&path,&original).unwrap();
+        let (w,s)=Survival::open(&path).unwrap();
+        assert!(w.solid(CELL));
+        assert!(s.thermal[&CELL].has_items());
+        assert_eq!(s.experience_total,0);
+        assert_eq!(std::fs::read(&path).unwrap(),original);
+    }
+}
+
+#[test]
+fn missing_or_wrong_thermal_host_cannot_break_or_spill_even_without_tool() {
+    for wrong in [false,true]{
+        let (mut w,mut s,_,_,_,_)=fixture(Material::Furnace,false);
+        if wrong{s.thermal.insert(CELL,Thermal::new(ThermalStation::Smoker));}
+        else{s.thermal.remove(&CELL);}
+        let before=s.thermal.get(&CELL).cloned();
+        assert!(matches!(s.mine(&mut w,Some(CELL),true,1,u16::MAX),Mining::Failed(_)));
+        assert!(w.solid(CELL));
+        assert_eq!(s.thermal.get(&CELL),before.as_ref());
+        assert!(s.drops.is_empty());
+        assert_eq!(s.experience_total,0);
+    }
+}

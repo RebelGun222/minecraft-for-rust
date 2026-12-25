@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::OnceLock};
 
 const ASSET: &[u8] = include_bytes!("../assets/loot-programs-26.4.json");
+const COMPONENT_ASSET: &[u8] = include_bytes!("../assets/loot-component-programs-26.4.json");
 pub const LICENSE: &str = include_str!("../../third_party/voxel-loot/LICENSE-MIT");
 
 #[derive(Debug, Deserialize)]
@@ -21,6 +22,12 @@ pub const LICENSE: &str = include_str!("../../third_party/voxel-loot/LICENSE-MIT
 struct Asset {
     version: String,
     silk_sha256: String,
+    rows: Vec<(String, String, Option<Pool>)>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ComponentAsset {
+    version: String,
     rows: Vec<(String, String, Option<Pool>)>,
 }
 #[derive(Debug, Deserialize)]
@@ -60,6 +67,7 @@ enum EntryKind {
 enum Modifier {
     ExplosionDecay,
     FortuneOreDropsPlain,
+    CopyCustomName,
     SetCount { count: u16, test: Condition },
 }
 struct Program {
@@ -79,29 +87,65 @@ fn programs() -> Result<&'static BTreeMap<String, Program>, String> {
             {
                 return Err("unsupported loot program source".into());
             }
-            let mut out = BTreeMap::new();
-            for (key, source_sha256, pool) in file.rows {
-                if registry().block_id(&key).is_none()
-                    || source_sha256.len() != 64
-                    || !source_sha256.bytes().all(|b| b.is_ascii_hexdigit())
-                {
-                    return Err("invalid loot program identity".into());
-                }
-                if out
-                    .insert(
-                        key,
-                        Program {
-                            source_sha256,
-                            pool,
-                        },
-                    )
-                    .is_some()
-                {
-                    return Err("duplicate loot program".into());
-                }
+            load_rows(file.rows, 1039)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+fn load_rows(
+    rows: Vec<(String, String, Option<Pool>)>,
+    expected: usize,
+) -> Result<BTreeMap<String, Program>, String> {
+    let mut out = BTreeMap::new();
+    for (key, source_sha256, pool) in rows {
+        if registry().block_id(&key).is_none()
+            || source_sha256.len() != 64
+            || !source_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("invalid loot program identity".into());
+        }
+        if out
+            .insert(
+                key,
+                Program {
+                    source_sha256,
+                    pool,
+                },
+            )
+            .is_some()
+        {
+            return Err("duplicate loot program".into());
+        }
+    }
+    if out.len() != expected {
+        return Err("wrong compiled loot family size".into());
+    }
+    Ok(out)
+}
+static COMPONENT_PROGRAMS: OnceLock<Result<BTreeMap<String, Program>, String>> = OnceLock::new();
+fn component_programs() -> Result<&'static BTreeMap<String, Program>, String> {
+    COMPONENT_PROGRAMS
+        .get_or_init(|| {
+            let file: ComponentAsset =
+                serde_json::from_slice(COMPONENT_ASSET).map_err(|e| e.to_string())?;
+            if file.version != "26.4" {
+                return Err("unsupported component source".into());
             }
-            if out.len() != 1039 {
-                return Err("wrong compiled loot family size".into());
+            let out = load_rows(file.rows, 26)?;
+            // Every compiled template is a state-INDEPENDENT singleton, so no
+            // made-up registry state ID can accidentally be used.
+            for (key, program) in &out {
+                let Some(pool) = program.pool.as_ref() else {
+                    return Err("empty component template".into());
+                };
+                if !matches!(pool.test, Condition::Always | Condition::SurvivesExplosion)
+                    || !matches!(pool.entry.test, Condition::Always)
+                    || !matches!(&pool.entry.kind,EntryKind::Item{item,modifiers}
+                    if item==key && matches!(modifiers.as_slice(),[Modifier::CopyCustomName]))
+                {
+                    return Err("non-invariant component template".into());
+                }
             }
             Ok(out)
         })
@@ -117,8 +161,17 @@ pub(crate) enum PlainTool<'a> {
     PlainItem(&'a str),
     Unknown,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NameKnowledge {
+    KnownAbsent,
+    // Existing Atomic item/drop formats cannot carry a known name.
+    #[allow(dead_code)]
+    KnownPresent,
+    Unknown,
+}
 struct Context {
-    state: u16,
+    state: Option<u16>,
+    custom_name: NameKnowledge,
     // This context is constructed only after validating a known plain Stack
     // or bare hand. No enchantment-bearing or unknown context is admitted.
     fortune_level: u8,
@@ -154,8 +207,11 @@ impl Condition {
             Self::State { properties } => {
                 let mut equal = true;
                 for (p, v) in properties {
+                    let id = ctx
+                        .state
+                        .ok_or("state-dependent test without confirmed state")?;
                     let actual = registry()
-                        .state_property(ctx.state, p)
+                        .state_property(id, p)
                         .ok_or("state property absent")?;
                     equal &= actual == v;
                 }
@@ -205,6 +261,14 @@ impl Pool {
         for modifier in modifiers {
             match modifier {
                 Modifier::ExplosionDecay => {}
+                Modifier::CopyCustomName => {
+                    // The donor copies only the included component, but its
+                    // absent source fallback is not safe here. A known absent
+                    // name is identity; present/unknown cannot be represented.
+                    if ctx.custom_name != NameKnowledge::KnownAbsent {
+                        return Err("custom_name unavailable or not representable".into());
+                    }
+                }
                 Modifier::FortuneOreDropsPlain => {
                     // There is deliberately no RNG in this deterministic program.
                     // An accidental draw attempt or nonplain context fails closed.
@@ -232,6 +296,17 @@ impl Pool {
         })
     }
 }
+fn validate_tool(tool: PlainTool<'_>) -> Result<(), String> {
+    match tool {
+        PlainTool::Unknown => Err("unknown tool context".into()),
+        PlainTool::BareHand => Ok(()),
+        PlainTool::PlainItem(key) if key != "minecraft:air" && registry().item(key).is_some() => {
+            Ok(())
+        }
+        PlainTool::PlainItem(_) => Err("unknown tool item".into()),
+    }
+}
+
 /// Whole deterministic block table. Unknown tool or unsupported table/eligibility
 /// is never silently converted into no drop, even if harvest is ineligible.
 pub(crate) fn roll(state: u16, tool: PlainTool<'_>, eligibility: HarvestEligibility) -> Outcome {
@@ -240,13 +315,7 @@ pub(crate) fn roll(state: u16, tool: PlainTool<'_>, eligibility: HarvestEligibil
         let program = programs()?
             .get(block)
             .ok_or("unsupported whole loot table")?;
-        match tool {
-            PlainTool::Unknown => return Err("unknown tool context".into()),
-            PlainTool::BareHand => {}
-            PlainTool::PlainItem(key)
-                if key != "minecraft:air" && registry().item(key).is_some() => {}
-            PlainTool::PlainItem(_) => return Err("unknown tool item".into()),
-        }
+        validate_tool(tool)?;
         match eligibility {
             HarvestEligibility::Unknown => return Err("unknown harvest eligibility".into()),
             HarvestEligibility::ConfirmedIneligible => return Ok(Outcome::NoDrop),
@@ -254,7 +323,8 @@ pub(crate) fn roll(state: u16, tool: PlainTool<'_>, eligibility: HarvestEligibil
         }
         if let Some(pool) = &program.pool {
             pool.roll(&Context {
-                state,
+                state: Some(state),
+                custom_name: NameKnowledge::Unknown,
                 fortune_level: 0,
             })
             .map_err(|why| format!("{}: {why}", program.source_sha256))
@@ -264,6 +334,82 @@ pub(crate) fn roll(state: u16, tool: PlainTool<'_>, eligibility: HarvestEligibil
     };
     run().unwrap_or_else(Outcome::Unsupported)
 }
+// Data-only template evaluator; the only production caller is roll_thermal.
+fn component_roll(
+    block: &str,
+    name: NameKnowledge,
+    tool: PlainTool<'_>,
+    eligibility: HarvestEligibility,
+) -> Outcome {
+    let run = || -> Result<Outcome, String> {
+        let program = component_programs()?
+            .get(block)
+            .ok_or("unsupported component table")?;
+        validate_tool(tool)?;
+        // A missing/future name is not proven absent, even if the outer
+        // harvest decision would otherwise produce no station item.
+        if name != NameKnowledge::KnownAbsent {
+            return Err("custom_name unavailable or not representable".into());
+        }
+        match eligibility {
+            HarvestEligibility::Unknown => return Err("unknown harvest eligibility".into()),
+            HarvestEligibility::ConfirmedIneligible => return Ok(Outcome::NoDrop),
+            HarvestEligibility::ConfirmedEligible => {}
+        }
+        program
+            .pool
+            .as_ref()
+            .ok_or("missing component pool")?
+            .roll(&Context {
+                state: None,
+                custom_name: name,
+                fortune_level: 0,
+            })
+    };
+    run().unwrap_or_else(Outcome::Unsupported)
+}
+/// The only production witness for component templates: an actual owning
+/// ordinary Thermal of the matching block type with validated storage.
+/// Thermal/Stack's deny_unknown_fields and closed schema prove no custom_name
+/// can enter the current model. Other hosts are explicitly not admitted.
+pub(crate) fn roll_thermal(
+    material: crate::Material,
+    thermal: Option<&crate::thermal264::Thermal>,
+    tool: PlainTool<'_>,
+    eligibility: HarvestEligibility,
+) -> Outcome {
+    let Some(station) = crate::ordinary_stations264::station(material) else {
+        return Outcome::Unsupported("no admitted thermal component host".into());
+    };
+    let Some(thermal) = thermal else {
+        return Outcome::Unsupported("missing thermal component host".into());
+    };
+    if thermal.station() != station || thermal.valid().is_err() {
+        return Outcome::Unsupported("invalid or wrong thermal component host".into());
+    }
+    let Some(key) = crate::ordinary_stations264::key(material) else {
+        return Outcome::Unsupported("unknown thermal identity".into());
+    };
+    component_roll(key, NameKnowledge::KnownAbsent, tool, eligibility)
+}
+/// Read-only post-commit diagnostic, deliberately no fabricated facing/state ID.
+pub(crate) fn component_receipt(material: crate::Material, outcome: &Outcome) -> Option<String> {
+    if std::env::var("ATOMIC_GUI_PROBE").as_deref() != Ok("1") {
+        return None;
+    }
+    let block = crate::ordinary_stations264::key(material)?;
+    let program = component_programs().ok()?.get(block)?;
+    let (item, count) = match outcome {
+        Outcome::Drop { item, count } => (item.as_str(), *count),
+        Outcome::NoDrop => ("none", 0),
+        Outcome::Unsupported(_) => return None,
+    };
+    Some(format!(
+        "Atomic loot264 component program: {block} state=state-independent sha256={} custom_name=known-absent drop={item} count={count}",
+        program.source_sha256
+    ))
+}
+
 /// Diagnostic receipt from a validated outcome; callers emit only after
 /// world/drop commit. The environment switch only enables the receipt, never
 /// changes execution, source selection or data.
@@ -473,5 +619,134 @@ mod tests {
                 Outcome::Unsupported(_)
             ));
         }
+    }
+
+    #[test]
+    fn component_template_data_only_and_three_validated_hosts_are_distinct() {
+        use crate::{
+            Material,
+            thermal264::{Station, Thermal},
+        };
+        let templates = component_programs().unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(COMPONENT_ASSET)),
+            "d6f2d3541dddde56b3858c22432ef7b17f89ad8eaa8cef9696586237df388924"
+        );
+        assert_eq!(templates.len(), 26);
+        let plain = PlainTool::PlainItem("minecraft:stone_pickaxe");
+        for (key, program) in templates {
+            let source = crate::loot264::index()
+                .table(&format!(
+                    "minecraft:blocks/{}",
+                    key.strip_prefix("minecraft:").unwrap()
+                ))
+                .unwrap();
+            assert_eq!(program.source_sha256, source.sha256);
+            // Data-only template assertion, not a real world or block entity.
+            assert_eq!(
+                component_roll(key, NameKnowledge::KnownAbsent, plain, ConfirmedEligible),
+                drop(key, 1)
+            );
+            for name in [NameKnowledge::Unknown, NameKnowledge::KnownPresent] {
+                for eligibility in [ConfirmedEligible, ConfirmedIneligible] {
+                    assert!(matches!(
+                        component_roll(key, name, plain, eligibility),
+                        Outcome::Unsupported(_)
+                    ));
+                }
+            }
+            // Never silently available in the prior 1039 plain-state route.
+            assert!(matches!(
+                roll(state(key), plain, ConfirmedEligible),
+                Outcome::Unsupported(_)
+            ));
+        }
+        let mut real_count = 0;
+        for (material, station, key) in [
+            (Material::Furnace, Station::Furnace, "minecraft:furnace"),
+            (
+                Material::BlastFurnace,
+                Station::BlastFurnace,
+                "minecraft:blast_furnace",
+            ),
+            (Material::Smoker, Station::Smoker, "minecraft:smoker"),
+        ] {
+            let actual = Thermal::new(station);
+            assert_eq!(
+                roll_thermal(material, Some(&actual), plain, ConfirmedEligible),
+                drop(key, 1)
+            );
+            assert_eq!(
+                roll_thermal(
+                    material,
+                    Some(&actual),
+                    PlainTool::BareHand,
+                    ConfirmedIneligible
+                ),
+                Outcome::NoDrop
+            );
+            assert!(matches!(
+                roll_thermal(
+                    material,
+                    Some(&actual),
+                    PlainTool::Unknown,
+                    ConfirmedIneligible
+                ),
+                Outcome::Unsupported(_)
+            ));
+            assert!(matches!(
+                roll_thermal(material, None, plain, ConfirmedIneligible),
+                Outcome::Unsupported(_)
+            ));
+            let wrong = Thermal::new(if station == Station::Furnace {
+                Station::Smoker
+            } else {
+                Station::Furnace
+            });
+            assert!(matches!(
+                roll_thermal(material, Some(&wrong), plain, ConfirmedIneligible),
+                Outcome::Unsupported(_)
+            ));
+            // Independent sources confirm each complete table has no state
+            // predicate, so no actual facing ID is necessary for this host.
+            let p = templates[key].pool.as_ref().unwrap();
+            let default = registry().default_state(key).unwrap();
+            for id in (default - 1)..(default - 1 + 8) {
+                assert_eq!(registry().state_owner(id).unwrap().1, key);
+                assert_eq!(
+                    p.roll(&Context {
+                        state: Some(id),
+                        custom_name: NameKnowledge::KnownAbsent,
+                        fortune_level: 0
+                    })
+                    .unwrap(),
+                    drop(key, 1)
+                );
+            }
+            real_count += 1;
+        }
+        assert_eq!(real_count, 3);
+        assert!(matches!(
+            roll_thermal(
+                Material::Stone,
+                Some(&Thermal::new(Station::Furnace)),
+                plain,
+                ConfirmedEligible
+            ),
+            Outcome::Unsupported(_)
+        ));
+        // A state predicate is never evaluated against an invented default.
+        let condition = Condition::State {
+            properties: vec![("facing".into(), "north".into())],
+        };
+        assert!(
+            condition
+                .test(&Context {
+                    state: None,
+                    custom_name: NameKnowledge::KnownAbsent,
+                    fortune_level: 0
+                })
+                .is_err()
+        );
     }
 }

@@ -42,6 +42,9 @@ jobs:
       - name: Post-publication preview checker (synthetic metadata only; no release access)
         shell: pwsh
         run: ./tools/preview-release-probe/Test-PublishedPreviewUpdate.ps1 -DrySelfTest
+      - name: Independent fixture cleanup verifier (synthetic scenarios; not a native GUI pass)
+        shell: pwsh
+        run: ./.github/test-independent-fixture264.ps1
       - name: Native preview update event classifier (synthetic transcript only)
         shell: pwsh
         run: ./.github/preview-update-gate.ps1 -DrySelfTest
@@ -79,6 +82,10 @@ jobs:
           $lp = $record.loot_common_plain_26_4
           if ($lp.tables -ne 1039 -or $lp.states -ne 34431 -or $lp.no_drop -ne 2931 -or $lp.sha256 -cne 'a2f53a2595040f1d3c6369ac9ce8c8e3742813b876d6f19bcc002513038311b7') {
             throw 'Packaged plain eligible block drops differ from independently evaluated 26.4 source data'
+          }
+          $tp = $record.loot_named_component_absent_26_4
+          if (($tp.validated_owners -join ',') -cne 'minecraft:furnace,minecraft:blast_furnace,minecraft:smoker' -or $tp.tool_contexts_per_owner -ne 2) {
+            throw 'Packaged client must exercise all three real station owners, correct tool vs bare hands, and missing-owner refusal'
           }
           if ($record.ordinary_fast_stations_26_4 -cne 'prepared-stock synthetic replay passed; not fresh-world path') {
             throw 'Both fast stations must run through actual prepared inventory, save and XP in packaged client; no fresh-world parity claimed'

@@ -32,3 +32,5 @@ tools/loot-reference264/expected.json text eol=lf
 docs/loot-program-denied-26.4.tsv text eol=lf
 tools/loot-gap264/loot-gap53.tsv text eol=lf
 tools/loot-gap264/summary.json text eol=lf
+atomic-client/assets/loot-component-programs-26.4.json text eol=lf
+docs/loot-component-matrix-26.4.tsv text eol=lf

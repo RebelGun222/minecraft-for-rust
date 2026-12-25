@@ -1781,7 +1781,8 @@ try {
         if ($env:ATOMIC_VERIFY_LOOT264 -eq '1') {
             . "$PSScriptRoot/atomic-loot-program264.ps1"
             Test-NormalSurvivalSlabs $launcher -VerifyLootProgram
-            Test-NormalLootProgram264 $launcher
+            . "$PSScriptRoot/atomic-independent-fixture264.ps1"
+            Invoke-LootProgramFixtureGroup264 $launcher
         } else {
             Test-NormalSurvivalSlabs $launcher
         }

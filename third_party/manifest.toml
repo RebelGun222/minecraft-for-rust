@@ -170,13 +170,13 @@ license = "MIT"
 feature = "deterministic ordinary block loot program evaluator"
 adapter = "atomic-client/src/ordinary_loot264.rs"
 verification = "cargo test --locked --manifest-path atomic-client/Cargo.toml"
-changes = "Adapted choice expansion, short-circuit alternatives, condition and fixed modifier execution to Atomic explicitly typed plain block/tool/harvest constraints; plain Fortune-zero ore_drops no-draw primitive; no donor assets, RNG engine, references or full runtime."
+changes = "Adapted choice expansion, short-circuit alternatives, condition and fixed modifier execution to Atomic explicitly typed plain block/tool/harvest constraints; plain Fortune-zero ore_drops no-draw primitive; exact custom_name-only modifier with validated absent-name thermal host; no donor assets, RNG engine, references or full runtime."
 upstream = [
     { path = "src/loot_data/table.rs", sha256 = "cb8c74a802b1207f42f3697133a1c11ef7a560486f897ed851bd73ed5c0946db" },
     { path = "src/loot_data/condition.rs", sha256 = "d588e4416ed8007ca2b2bb5241e6b634eec8dbbc800044dfd1fd6d532d3c6251" },
     { path = "src/loot_data/function.rs", sha256 = "7241b64b9b039787e932e02b5e3ff1b1f673c21d96dbfb089ae6ff6e0d2752e7" },
 ]
 files = [
-    { path = "atomic-client/src/loot_program264.rs", sha256 = "cba10d1fc7a71575166bea4a4ddd7c819dcb0df1c0e1716a6e0899549de411a0" },
+    { path = "atomic-client/src/loot_program264.rs", sha256 = "c826a138663fae99759f74690a613cd7cc4da6c5bbe594920eb4929d27e59ffb" },
     { path = "third_party/voxel-loot/LICENSE-MIT", sha256 = "d98619a42d0b01af82152ba57898b39056f16563c06e2347748510cd072c0061" },
 ]

@@ -49,7 +49,14 @@ function Test-NormalThermalBreak264($Launcher,[switch]$Quick) {
             (Get-ItemStack $filled 'atomic:stone_pickaxe').wear -ne 5) {throw 'Physical filled station did not open with exact prepared contents'}
         foreach ($id in @('minecraft:blast_furnace','atomic:raw_iron','atomic:coal','minecraft:diamond')) {Assert-Count $filled $id 0}
         Choose-Item $w $filled 'atomic:stone_pickaxe'
+        $componentReceipt='Atomic loot264 component program: minecraft:blast_furnace state=state-independent sha256=982c34c1126a240bea490d08c3e5f7bf4e7dd72b1c1cfda8ea473d375a443b06 custom_name=known-absent drop=minecraft:blast_furnace count=1'
+        $checkProgram=$env:ATOMIC_VERIFY_LOOT264 -eq '1'
+        if ($checkProgram) {$previousReceipts=Get-MarkerCount $componentReceipt}
         Hold-ObservedMine264 $w 'atomic:blast_furnace' '[0, 1, 2]' 7
+        if ($checkProgram) {
+            Wait-UpdateLog "$root/start.log" $componentReceipt ($previousReceipts+1)
+            if ((Get-MarkerCount $componentReceipt) -ne ($previousReceipts+1)) {throw 'Expected exactly one accepted component-table break for the filled blast furnace'}
+        }
         function Assert-FilledBreakResult264($doc) {
             if ($doc.version -ne 11 -or $doc.thermal.Count -ne 0 -or $doc.furnaces.Count -ne 0 -or
                 $doc.drops.Count -ne 0 -or [long]$doc.experience_total -ne 8 -or
@@ -78,6 +85,7 @@ function Test-NormalThermalBreak264($Launcher,[switch]$Quick) {
             Hold-Mine $w 1600
             $done=Save-And-Read $w $save
             Assert-FilledBreakResult264 $done
+            if ($checkProgram -and (Get-MarkerCount $componentReceipt) -ne ($previousReceipts+1)) {throw 'An empty ray must not evaluate another component table after reopen'}
             if ((Get-FileHash -LiteralPath $save).Hash -ne $digest) {throw 'Repeated F5 changed completed station bytes'}
         }
         Close-Game $w $game; $game=$null
