@@ -1,6 +1,15 @@
 //! Strict read-only inspection proof for explicitly authorized disposable copies.
-//! This is NOT a native Java save importer. Only level.dat and MCA headers are read.
+//! This is NOT a native Java save importer. Default level.dat/header scope is unchanged.
+//! Separate explicit opt-in inspects one synthetic chunk payload.
 #![forbid(unsafe_code)]
+mod chunk;
+pub use chunk::inspect_authorized_chunk;
+// Reuse the production table parser without linking Atomic gameplay/GUI.
+// The existing file's embedded registry asset is resolved relative to its
+// source, not a second hand-maintained table.
+#[allow(dead_code)]
+#[path = "../../../atomic-client/src/registry264.rs"]
+mod registry264;
 use fastnbt::{DeOpts, Value};
 use flate2::bufread::GzDecoder;
 use serde_json::{Value as Json, json};

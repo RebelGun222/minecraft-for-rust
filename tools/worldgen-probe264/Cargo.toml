@@ -1,0 +1,15 @@
+[package]
+name="atomic-native-terrain-sample"
+version="0.1.0"
+edition="2024"
+publish=false
+[dependencies]
+fastnoise-lite="=1.1.1"
+glam="=0.33.0"
+rustc-hash="=2.1.2"
+
+[workspace]
+
+[[bin]]
+name="atomic-native-terrain-sample"
+path="sample.rs"

@@ -16,6 +16,10 @@ function Test-CreativeMasonry264($Launcher) {
         Where-Object {$_.FullName -ne $world} | ForEach-Object {$_.FullName})) {
         $guard[$p]=(Get-FileHash $p).Hash
     }
+    $materialRoot=Join-Path (Split-Path $dir) 'resources/assets/atomic/textures/block'
+    $ownTile=Join-Path $materialRoot 'andesite.png'
+    if (Test-Path -LiteralPath $ownTile) {throw 'Expected no prior synthetic Atomic material override'}
+    $ownCreated=$false
     $game=$null
     try {
         # Existing sticky v7 save with no shared cubes left.
@@ -70,9 +74,27 @@ function Test-CreativeMasonry264($Launcher) {
         Copy-Item -LiteralPath $backups[0].FullName -Destination (Join-Path $env:ATOMIC_V8_GUARD_DIR 'default.pre-creative-v8.json')
         Close-Game $w $game
         $game=$null
+        # Same actual retained andesite, this time explicitly supplied Atomic art.
+        # No downloaded pack or original pixels. Test resource changes, not world edits.
+        New-Item -ItemType Directory -Force -Path $materialRoot | Out-Null
+        Add-Type -AssemblyName System.Drawing
+        $bitmap=[Drawing.Bitmap]::new(32,32)
+        $paint=[Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $paint.Clear([Drawing.Color]::FromArgb(255,22,222,239))
+            $ownCreated=$true
+            $bitmap.Save($ownTile,[Drawing.Imaging.ImageFormat]::Png)
+        } finally {$paint.Dispose();$bitmap.Dispose()}
+        $ownHash=(Get-FileHash -LiteralPath $ownTile).Hash
+        $ownMarker='Atomic game texture: block/andesite.png / 32x32 / Own'
+        $n=Get-MarkerCount $ownMarker
         $game=Start-Client $Launcher
         $w=$game.MainWindowHandle
         Select-World $w 1
+        Wait-UpdateLog "$root/start.log" $ownMarker ($n+1)
+        Start-Sleep -Milliseconds 750
+        Save-ClientScreenshot $w 'Atomic-264-owned-andesite-surface' -RequireSyntheticCube
+        if ((Get-FileHash -LiteralPath $ownTile).Hash -ne $ownHash) {throw 'Local authored surface was modified'}
         $null=Save-And-Read $w $world
         if ((Get-FileHash $world).Hash -ne $placedHash) {throw 'v8 native reopen changed bytes'}
         Send-Key $w 13 0x1c
@@ -102,6 +124,7 @@ function Test-CreativeMasonry264($Launcher) {
         Write-Host 'Native 26.4 Creative masonry page: actual E/two page arrows/click/RMB, v7 untouched until v8 write, LMB/F5/reopen, downgraded v7 rejected and backup protected.'
     } finally {
         if ($game -and !$game.HasExited) {Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue}
+        if ($ownCreated -and (Test-Path -LiteralPath $ownTile -PathType Leaf)) {Remove-Item -LiteralPath $ownTile}
         [IO.File]::WriteAllBytes($world,$original)
         if ((Get-FileHash $world).Hash -ne $originalHash) {throw 'Synthetic world restoration failed'}
         Get-ChildItem -LiteralPath $dir -Filter $backupGlob | Remove-Item -Force

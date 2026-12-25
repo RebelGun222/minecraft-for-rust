@@ -6,8 +6,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: atomic-integration-${{ github.ref }}
-  # Every accepted batch needs its own Windows artifact, even if another run is still queued.
+  # The job never publishes. Independent SHAs have different checkout, temp profile and artifacts.
+  group: atomic-integration-${{ github.ref }}-${{ github.sha }}
+  # A retry of the same ref+SHA queues, rather than cancelling evidence.
   queue: max
 
 jobs:
@@ -36,10 +37,14 @@ jobs:
       - run: python -B -m unittest discover -s tools -v
       - run: python -B -m unittest discover -s tools/cube-admission264 -v
       - run: python -B -m unittest discover -s tools/craft-probe264 -v
+      - run: python -B -m unittest discover -s tools/worldgen-probe264 -v
       - run: python -B tools/atomic264_station_admission.py
       - name: Post-publication preview checker (synthetic metadata only; no release access)
         shell: pwsh
         run: ./tools/preview-release-probe/Test-PublishedPreviewUpdate.ps1 -DrySelfTest
+      - name: Native preview update event classifier (synthetic transcript only)
+        shell: pwsh
+        run: ./.github/preview-update-gate.ps1 -DrySelfTest
       - run: cargo test --locked --manifest-path tools/save-probe264/Cargo.toml
       - run: cargo test --locked --manifest-path third_party/rc-world/Cargo.toml
       - run: cargo test --locked --manifest-path atomic-client/Cargo.toml
@@ -94,14 +99,21 @@ jobs:
           Copy-Item rebel-launcher/target/release/Atomic.exe rebel-launcher/target/release/Atomic-26.4-Preview.exe
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic-26.4-Preview.exe).Path
           $env:EXPECTED_HASH = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
-          ./.github/live.ps1
-          $env:ATOMIC_TEST_RELEASE_NUMBER = $env:ATOMIC_RELEASE_BUILD
-          cargo test --features integration-preview --locked --manifest-path rebel-launcher/Cargo.toml candidate_bytes_match_frozen_preview5_release_contract -- --ignored
-          if ($LASTEXITCODE) {throw 'Candidate cannot be recognized by the Preview #5 offer and payload contract'}
-          ./.github/atomic-preview-update.ps1 -Candidate $env:ATOMIC_TEST_EXE -ExpectedHash $env:EXPECTED_HASH -HistoricalExe (Join-Path $env:RUNNER_TEMP 'history-5/Atomic-26.4-Preview.exe')
-          if ((Get-FileHash $env:ATOMIC_TEST_EXE).Hash -ne $env:EXPECTED_HASH) {
-            throw 'Tested binary was changed'
-          }
+          # Preserve each independent failure. A late live-network refusal
+          # must not hide a historical activation/rollback that can still run.
+          $failures = [Collections.Generic.List[string]]::new()
+          try { ./.github/live.ps1 } catch { $failures.Add("Native gameplay or Home: $($_.Exception.Message)"); Write-Warning $failures[-1] }
+          try {
+            $env:ATOMIC_TEST_RELEASE_NUMBER = $env:ATOMIC_RELEASE_BUILD
+            cargo test --features integration-preview --locked --manifest-path rebel-launcher/Cargo.toml candidate_bytes_match_frozen_preview5_release_contract -- --ignored
+            if ($LASTEXITCODE) {throw 'Candidate cannot be recognized by the Preview #5 offer and payload contract'}
+            if (!$env:ATOMIC_V8_GUARD_DIR -or !(Test-Path -LiteralPath (Join-Path $env:ATOMIC_V8_GUARD_DIR 'default.json') -PathType Leaf)) {
+              throw 'Native v8 world witness was not produced; historical rollback not verified'
+            }
+            ./.github/atomic-preview-update.ps1 -Candidate $env:ATOMIC_TEST_EXE -ExpectedHash $env:EXPECTED_HASH -HistoricalExe (Join-Path $env:RUNNER_TEMP 'history-5/Atomic-26.4-Preview.exe')
+          } catch { $failures.Add("Historical activation or rollback: $($_.Exception.Message)"); Write-Warning $failures[-1] }
+          if ((Get-FileHash $env:ATOMIC_TEST_EXE).Hash -ne $env:EXPECTED_HASH) { $failures.Add('Tested binary was changed') }
+          if ($failures.Count) { throw ($failures -join ' | ') }
           Write-Host "Tested SHA-256 $env:EXPECTED_HASH; bytes $((Get-Item $env:ATOMIC_TEST_EXE).Length)"
           "Tested SHA-256 $env:EXPECTED_HASH" >> $env:GITHUB_STEP_SUMMARY
       - name: Save tested Windows EXE as a branch-only artifact

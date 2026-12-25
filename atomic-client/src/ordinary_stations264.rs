@@ -1,4 +1,4 @@
-//! Narrow ordinary fast-station identity and plain-empty break admission.
+//! Narrow ordinary thermal station identity and plain block break admission.
 //! Existing 26.4 recipe/thermal/harvest tables stay authoritative. Not a new
 //! world generation or food-acquisition route.
 use crate::{
@@ -9,6 +9,7 @@ use crate::{
 
 pub(crate) const fn key(material: Material) -> Option<&'static str> {
     match material {
+        Material::Furnace => Some("minecraft:furnace"),
         Material::BlastFurnace => Some("minecraft:blast_furnace"),
         Material::Smoker => Some("minecraft:smoker"),
         _ => None,
@@ -32,10 +33,15 @@ pub(crate) const fn station(material: Material) -> Option<Station> {
 /// Whole canonical 26.4 table equality against Minestom and pinned mcmeta
 /// confirms the only copied component is custom_name; ordinary stations have
 /// no custom_name/component field in their storage. No explosion or enchanted
-/// context, and the caller rejects nonempty stations before any mining.
-pub(crate) fn plain_empty_drop(material: Material) -> Result<(Item, u8), String> {
+/// context. The station item is independent of contents and XP; the caller
+/// stages those separately before removing the block.
+pub(crate) fn plain_station_drop(material: Material) -> Result<(Item, u8), String> {
     let name = key(material).ok_or("Unsupported station block")?;
     let (table, hash) = match material {
+        Material::Furnace => (
+            "minecraft:blocks/furnace",
+            "88001b053defb551c63a7d128166323dd973bdc337e24227ffe8bf970408e8f5",
+        ),
         Material::BlastFurnace => (
             "minecraft:blocks/blast_furnace",
             "982c34c1126a240bea490d08c3e5f7bf4e7dd72b1c1cfda8ea473d375a443b06",

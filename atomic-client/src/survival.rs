@@ -703,19 +703,20 @@ impl Survival {
             self.progress = None;
             return Mining::Idle;
         };
-        if block.fast_station()
-            && (self.practice
-                || self.thermal.get(&cell).is_none_or(|f| {
-                    Some(f.station()) != crate::ordinary_stations264::station(block)
-                }))
+        let station = crate::ordinary_stations264::station(block);
+        let ordinary_station = station.is_some() && !self.practice;
+        if (block.fast_station() && self.practice)
+            || (ordinary_station
+                && self
+                    .thermal
+                    .get(&cell)
+                    .is_none_or(|f| Some(f.station()) != station))
         {
             self.progress = None;
-            return Mining::Failed("Invalid fast-station companion".into());
+            return Mining::Failed("Invalid thermal station companion".into());
         }
-        if crate::ordinary_stations264::station(block).is_some()
-            && (self.furnace(cell).is_some_and(|f| f.has_items())
-                || self.thermal.get(&cell).is_some_and(|f| f.has_items()))
-        {
+        // The legacy teaching furnace is intentionally not migrated here.
+        if station.is_some() && self.furnace(cell).is_some_and(|f| f.has_items()) {
             self.progress = None;
             return Mining::Failed("Take the contents out before breaking the furnace".into());
         }
@@ -733,7 +734,7 @@ impl Survival {
         let stack = self.slots.get(slot).copied().flatten();
         let verified = if !self.practice
             && (block == Material::IronOre
-                || block.fast_station()
+                || ordinary_station
                 || ordinary_iron264::named_pick(item))
         {
             if !grounded {
@@ -802,8 +803,8 @@ impl Survival {
         }
         let drop = if !can_harvest {
             None
-        } else if !self.practice && block.fast_station() {
-            match crate::ordinary_stations264::plain_empty_drop(block) {
+        } else if ordinary_station {
+            match crate::ordinary_stations264::plain_station_drop(block) {
                 Ok(drop) => Some(drop),
                 Err(message) => return Mining::Failed(message),
             }
@@ -871,17 +872,84 @@ impl Survival {
         } else {
             def.drop.map(|i| (i, 1))
         };
-        if drop.is_some() && self.drops.len() >= MAX_DROPS {
+        // The station item's harvest eligibility is not the eligibility of
+        // its inventory or accrued experience. Stage all ordinary station
+        // side effects, independent of whether the block itself drops.
+        let mut contents = Vec::new();
+        let mut experience = self.experience_total;
+        if ordinary_station {
+            let f = self.thermal.get(&cell).expect("checked thermal companion");
+            let stored = match f.destruction_contents() {
+                Ok(v) => v,
+                Err(message) => return Mining::Failed(message),
+            };
+            for stack in stored {
+                let Some(item) = catalog().item_from_java(&stack.item) else {
+                    return Mining::Failed("Unknown station content".into());
+                };
+                let def = catalog().item(item);
+                // Current ordinary save/drop format cannot retain wear,
+                // or compacted minerals / practice-only gate items. Refuse
+                // instead of repairing, discarding or corrupting a save.
+                if stack.wear != 0
+                    || item.is_compacted()
+                    || item == Item::OakFenceGate
+                    || def.java_key != stack.item
+                    || stack.count == 0
+                    || stack.count > u16::from(def.stack_limit)
+                {
+                    return Mining::Failed(
+                        "Take unsupported station content out before breaking".into(),
+                    );
+                }
+                // Unit records preserve the existing ordinary save decoder.
+                for _ in 0..stack.count {
+                    contents.push(Drop {
+                        cell,
+                        item,
+                        count: 1,
+                        age: 0,
+                    });
+                }
+            }
+        }
+        let needed = contents.len() + usize::from(drop.is_some());
+        if self.drops.len().saturating_add(needed) > MAX_DROPS {
             return Mining::Progress(now, required);
+        }
+        if ordinary_station {
+            let f = self.thermal.get(&cell).expect("checked thermal companion");
+            // Preflight worst-case fractional rounding before drawing any RNG.
+            let worst = f.destruction_xp(|| 0.);
+            let checked_total = |awards: Result<Vec<u32>, String>| -> Result<u64, String> {
+                awards?
+                    .into_iter()
+                    .try_fold(self.experience_total, |total, xp| {
+                        total
+                            .checked_add(u64::from(xp))
+                            .ok_or_else(|| "XP counter overflow".into())
+                    })
+            };
+            if let Err(message) = checked_total(worst) {
+                return Mining::Failed(message);
+            }
+            experience = match checked_total(
+                f.destruction_xp(|| (macroquad::rand::rand() >> 8) as f32 / 16_777_216.0),
+            ) {
+                Ok(total) => total,
+                Err(message) => return Mining::Failed(message),
+            };
         }
         self.progress = None;
         if !world.set(cell, false) {
             return Mining::Idle;
         }
-        if crate::ordinary_stations264::station(block).is_some() {
+        if station.is_some() {
             self.furnaces.remove(&cell);
             self.thermal.remove(&cell);
         }
+        self.drops.extend(contents);
+        self.experience_total = experience;
         if let Some((item, count)) = drop {
             self.drops.push(Drop {
                 cell,
@@ -898,7 +966,12 @@ impl Survival {
                     self.slots[slot] = None;
                 }
             }
-            self.iron_format = true;
+            if block == Material::IronOre
+                || block.fast_station()
+                || ordinary_iron264::named_pick(item)
+            {
+                self.iron_format = true;
+            }
         } else if tier.is_some() && needs_pick {
             let s = self.slots[slot].as_mut().expect("selected tool");
             s.wear += 1;
@@ -1958,3 +2031,7 @@ mod mineral_world_tests;
 #[cfg(test)]
 #[path = "survival_slab_tests.rs"]
 mod survival_slab_tests;
+
+#[cfg(test)]
+#[path = "survival_thermal_break_tests.rs"]
+mod thermal_break_tests;

@@ -369,6 +369,19 @@ fn await_title(
     }
 }
 
+// Production feed/prepare boundary; no runtime override. Tests supply only
+// in-memory responses and assert which real decision branch was taken.
+fn check_latest(
+    current: u64,
+    fetch: impl FnOnce() -> Result<Vec<u8>>,
+    prepare: impl FnOnce(Build) -> Result<Option<Build>>,
+) -> Result<Option<Build>> {
+    match offer(&fetch()?, current)? {
+        None => Ok(None),
+        Some(build) => prepare(build),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +430,26 @@ mod tests {
         assert!(offer(&serde_json::to_vec(&rows).unwrap(), 4).is_err());
         assert_eq!(build_number(&format!("{TAG}001")), None);
         assert_eq!(build_number(&format!("{TAG}../1")), None);
+    }
+
+    #[test]
+    fn production_latest_current_gate_checks_real_offer_and_never_stages() {
+        let hash = "a".repeat(64);
+        let release = |n| r(n, false, &format!("{REPOSITORY}/releases/download/{TAG}{n}/{ASSET}"), &hash);
+        let current = serde_json::to_vec(&[release(5), release(4)]).unwrap();
+        assert_eq!(check_latest(5, || Ok(current), |_| panic!("current must not stage")).unwrap(), None);
+        let bad = check_latest(5, || Ok(b"{invalid".to_vec()), |_| panic!("malformed feed must not stage"));
+        assert!(bad.is_err());
+        let offline = check_latest(5, || anyhow::bail!("network unavailable"), |_| panic!("offline must not stage"));
+        assert!(offline.unwrap_err().to_string().contains("network unavailable"));
+        let newer = serde_json::to_vec(&[release(6)]).unwrap();
+        assert_eq!(
+            check_latest(5, || Ok(newer), |build| {
+                assert_eq!(build.number, 6);
+                Ok(Some(build))
+            }).unwrap().unwrap().number,
+            6
+        );
     }
 
     #[test]
@@ -791,7 +824,10 @@ mod windows {
                 "-q",
                 "--fail",
                 "--silent",
-                "--show-error",
+                // Only a fixed numeric HTTP code on stderr; never expose response
+                // content, credentials, personal paths, or arbitrary HTTP headers.
+                "--write-out",
+                "%{stderr}%{http_code}",
                 "--location",
                 "--max-redirs",
                 "3",
@@ -812,7 +848,7 @@ mod windows {
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .context("Could not start Windows curl.exe")?;
         let res = std::io::copy(&mut child.stdout.take().unwrap().take(limit + 1), dest);
@@ -821,26 +857,40 @@ mod windows {
         }
         let status = child.wait()?;
         let n = res?;
-        ensure!(
-            status.success() && n <= limit,
-            "GitHub request did not complete"
-        );
+        ensure!(n <= limit, "GitHub response exceeded size limit");
+        if !status.success() {
+            let code = status.code().map_or_else(|| "unknown".into(), |code| code.to_string());
+            if status.code() == Some(22) {
+                let mut raw = Vec::new();
+                child.stderr.take().context("Missing curl status pipe")?.take(4).read_to_end(&mut raw)?;
+                if raw.len() == 3 && raw.iter().all(u8::is_ascii_digit) {
+                    let http = std::str::from_utf8(&raw)?;
+                    anyhow::bail!("GitHub request did not complete (curl exit {code}, HTTP {http})");
+                }
+            }
+            anyhow::bail!("GitHub request did not complete (curl exit {code})");
+        }
         Ok(n)
     }
     fn latest(i: &Installation) -> Result<Option<Build>> {
-        let mut json = Vec::new();
-        curl(FEED, &mut json, MAX_JSON, "12")?;
-        let Some(build) = offer(&json, compiled_build())? else {
-            return Ok(None);
-        };
-        make_folder(&i.store)?;
-        if true_file(&failure_path(i, &build)) {
-            return Ok(None);
-        }
-        download_verified(&i.store, &build, |file| {
-            curl(&build.url(), file, build.size, "60")
-        })?;
-        Ok(Some(build))
+        check_latest(
+            compiled_build(),
+            || {
+                let mut json = Vec::new();
+                curl(FEED, &mut json, MAX_JSON, "12")?;
+                Ok(json)
+            },
+            |build| {
+                make_folder(&i.store)?;
+                if true_file(&failure_path(i, &build)) {
+                    return Ok(None);
+                }
+                download_verified(&i.store, &build, |file| {
+                    curl(&build.url(), file, build.size, "60")
+                }).context("Could not verify or download offered build")?;
+                Ok(Some(build))
+            },
+        )
     }
 
     pub struct Menu {
@@ -950,8 +1000,16 @@ mod windows {
         };
         let mut menu = Menu::idle(install);
         let fake = Build::new(compiled_build() + 1, &"1".repeat(64), 512).unwrap();
-        for (result, expected) in [(Err(anyhow::anyhow!("offline")), "Попробуй ещё раз"),
-            (Ok(None), "актуальная версия"), (Ok(Some(fake)), "Доступна сборка")] {
+        let current = check_latest(
+            compiled_build(),
+            || Ok(b"[]".to_vec()),
+            |_| panic!("no offer must not stage"),
+        );
+        for (result, expected) in [
+            (Err(anyhow::anyhow!("offline")), "Попробуй ещё раз"),
+            (current, "актуальная версия"),
+            (Ok(Some(fake)), "Доступна сборка"),
+        ] {
             assert!(menu.can_check());
             let (tx, rx) = mpsc::sync_channel(1);
             menu.manual = true;

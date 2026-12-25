@@ -398,34 +398,55 @@ impl Thermal {
     pub fn take_automation(&mut self, slot: Slot, count: u16) -> Result<Option<Stack>, String> {
         Ok(self.remove(slot, count))
     }
+    /// Read and validate all content before a direct ordinary block removal.
+    /// No state is mutated; the owner commits removal only after reserving
+    /// the world drop and experience capacity.
+    pub(crate) fn destruction_contents(&self) -> Result<Vec<Stack>, String> {
+        self.valid()?;
+        Ok([&self.input, &self.fuel, &self.output]
+            .into_iter()
+            .filter_map(|s| s.clone())
+            .collect())
+    }
+
+    /// The same per-recipe rounding used by output extraction, but available
+    /// even if automation already removed the output. A block removal pays
+    /// the accrued tally by removing the entire owning station, not by
+    /// fabricating an output extraction.
+    pub(crate) fn destruction_xp(&self, mut roll: impl FnMut() -> f32) -> Result<Vec<u32>, String> {
+        let mut awards = vec![];
+        for u in &self.used {
+            let xp = *plans()
+                .xp
+                .get(&(self.station, u.recipe.clone()))
+                .ok_or("unknown XP recipe")?;
+            let total = u.count as f32 * xp;
+            let frac = total.fract();
+            let n = total.floor() as u32;
+            let add = if frac == 0. {
+                0
+            } else {
+                let r = roll();
+                if !r.is_finite() || !(0.0..1.0).contains(&r) {
+                    return Err("invalid XP roll".into());
+                }
+                u32::from(r < frac)
+            };
+            awards.push(n.saturating_add(add));
+        }
+        Ok(awards)
+    }
+
     /// A positive player extraction of output pays every accrued recipe, once.
     pub fn take(
         &mut self,
         slot: Slot,
         count: u16,
-        mut roll: impl FnMut() -> f32,
+        roll: impl FnMut() -> f32,
     ) -> Result<Extraction, String> {
         let mut xp_awards = vec![];
         if slot == Slot::Output && count > 0 && self.output.is_some() {
-            for u in &self.used {
-                let xp = *plans()
-                    .xp
-                    .get(&(self.station, u.recipe.clone()))
-                    .ok_or("unknown XP recipe")?;
-                let total = u.count as f32 * xp;
-                let frac = total.fract();
-                let n = total.floor() as u32;
-                let add = if frac == 0. {
-                    0
-                } else {
-                    let r = roll();
-                    if !r.is_finite() || !(0.0..1.0).contains(&r) {
-                        return Err("invalid XP roll".into());
-                    }
-                    u32::from(r < frac)
-                };
-                xp_awards.push(n.saturating_add(add));
-            }
+            xp_awards = self.destruction_xp(roll)?;
             self.used.clear();
         }
         Ok(Extraction {

@@ -264,25 +264,68 @@
       "executable_count": 14760,
       "java_equal_count": 0,
       "scope": "Independent shape bounding box and shapeless bit-mask assignment predictions agreed with the 26.4 Atomic matcher in 14,726 witnesses, including 10,901 exact output/slot transactions and 3,825 no-supported matches. 34 discrepancies in seven outer-padded patterns remain unverified against the game. Not verification of all possible ingredient combinations or Java equality."
+    },
+    {
+      "feature": "owned_masonry_surfaces",
+      "unit": "third-page Creative cubes explicitly assigned a local PNG in the Atomic asset namespace",
+      "available_count": 34,
+      "admitted_count": 34,
+      "executable_count": 34,
+      "java_equal_count": 0,
+      "scope": "Thirty-four synthetic, distinct RGBA surfaces exercised through actual own-image resolver; wrong namespace not admitted, malformed or absent file kept original fallback, source bytes retained. Native screen witness separate. No original-game texture mapping implied."
+    },
+    {
+      "feature": "thermal_264_occupied_break",
+      "unit": "three ordinary thermal stations × eight exact dry held-item contexts (bare hand and seven plain pickaxes)",
+      "available_count": 24,
+      "admitted_count": 24,
+      "executable_count": 24,
+      "java_equal_count": 0,
+      "scope": "Item slots, stationary block drop eligibility and accrued experience handled independently. Counts/one tool use and unchanged reopens validated, overflow refuses intact, no double-paying XP. Synthetic prepared stocks; direct credit not spatial Java orbs, no component-bearing or worn drops. 26.4 loot+tool facts, 26.3 open-source block-entity comparator, no paired Java replay."
+    },
+    {
+      "feature": "experimental_native_worldgen_comparator",
+      "unit": "fixed 32-cubed chunks across two source-native seeds; seed 42 additionally generated twice",
+      "available_count": 6,
+      "admitted_count": 0,
+      "executable_count": 0,
+      "java_equal_count": 0,
+      "scope": "Dev-only reference, 12 upstream tests and independent raw hashes. In each seed total is 98,304 sampled cells. At 42 92,410 preliminary identities and 5,894 unrepresented; at 43 90,865 and 7,439. Unknowns block acceptance, zero sampled iron. No runtime engine or generated game world introduced."
+    },
+    {
+      "feature": "experimental_java_chunk_palette_264",
+      "unit": "hand-encoded block cells decoded in one read-only synthetic region copy of the exact 5136 schema subset",
+      "available_count": 8192,
+      "admitted_count": 0,
+      "executable_count": 0,
+      "java_equal_count": 0,
+      "scope": "Dev-only check, not in Atomic. Two source-audited 26.4 writers use lowercase id/properties and omit defaults in concrete cases. Independently encoded 8192 cells, gzip/zlib/raw codec probes, strict size bounds and unchanged inputs. No native Java world sample or whole-world round trip."
     }
   ],
   "verification": {
     "linux": {
-      "client": 279,
-      "launcher": 31,
-      "python": 131,
+      "client": 285,
+      "launcher": 32,
+      "python": 132,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
       "launcher_cli": "passed",
-      "launcher_preview": 31,
+      "launcher_preview": 32,
       "ignored_preview_contract_native_candidate": 1,
-      "save_probe_unit": 10,
-      "save_probe_cli": 1,
+      "save_probe_unit": 16,
+      "save_probe_cli": 2,
       "cube_admission_offline_ci": 3,
       "cube_admission_full_local": 7,
       "post_publication_checker": "dry metadata only; actual candidate fetch, Windows and public release not tested",
-      "station_admission": "73/163, 25/62, 9/9 recipes/unique inputs; 0 ambiguous across each station"
+      "station_admission": "73/163, 25/62, 9/9 recipes/unique inputs; 0 ambiguous across each station",
+      "specialist_break_unit": 5,
+      "owner_surface_34": "all distinct authorized fixtures coexist with former unverified pack rejection",
+      "worldgen_donor_tests": 12,
+      "worldgen_golden": "six chunk hashes; 42 duplicate and 43 distinct; admitted=false",
+      "worldgen_offline_summary_tests": 2,
+      "thermal_break_contexts": 24,
+      "native_feed_policy": "deterministic production decision and PowerShell event transcript; actual Home click and remote status reported only from Windows; distinct from real post-publication download"
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",
@@ -303,7 +346,14 @@
       "preview5_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51812331190/artifacts/17860420250",
       "furnace_preview_result": "Native ordinary furnace, partial progress/two Click Play runs, one charcoal+XP, old mining, storage, menu passed. Overall FAILED: old post-800ms test still required exactly 3 wood blocks in a changed fresh starter with 4. No EXE. Same control path and old data tested headlessly against both exact historical source trees; old GUI error does not prove a successful 800ms run.",
       "iron_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51815697066",
-      "masonry_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51817089398"
+      "masonry_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51817089398",
+      "iron_preview_result": "Green native Windows and Linux: actual interactive game window mined three iron ores, banked the raw items, smelted three ingots, crafted iron pick and lost exactly one durability, twice reopened; ordinary furnace from eight cobblestone and 65-cube Creative also ran. The native iron scene is a prepared corridor; fresh progression from logs is verified by packaged headless client. Rollback uses recompiled prior-number binary in this run, not the historical #5 played by the owner; public Releases update is not proven.",
+      "iron_preview_sha": "5d047bf286114ff2c57989d71928a33aae059151",
+      "iron_preview_job": 160193251050,
+      "iron_preview_exe_bytes": 7159296,
+      "iron_preview_exe_sha256": "b2a2e8425d2eb04fa17c3d60a79328735a60109a1ffb9058ae66fe078a9944ac",
+      "iron_preview_asset": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51815697066/artifacts/17861541123",
+      "specialist_preview_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51818613589"
     },
     "java": "not_run"
   }

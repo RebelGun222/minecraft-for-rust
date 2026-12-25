@@ -12,6 +12,20 @@ def read_toml(path):
 
 
 class ImportedComponents(unittest.TestCase):
+    def test_independent_sha_ci_cannot_publish_or_share_profile_and_artifact(self):
+        workflow = (ROOT / ".github/workflows/atomic-integration.yml").read_text()
+        self.assertIn("branches: [atomic/integration-headless]", workflow)
+        self.assertIn("group: atomic-integration-${{ github.ref }}-${{ github.sha }}", workflow)
+        self.assertIn("queue: max", workflow)
+        self.assertNotIn("cancel-in-progress: true", workflow)
+        self.assertIn("permissions:\n  contents: read\n  actions: read", workflow)
+        self.assertNotIn(": write", workflow)
+        self.assertNotRegex(workflow.lower(), r"gh release (?:create|upload|edit)|action-gh-release@")
+        self.assertIn("name: Atomic-integration-${{ github.sha }}-windows-x64", workflow)
+        live = (ROOT / ".github/live.ps1").read_text()
+        self.assertIn("Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()", live)
+        self.assertIn("$env:LOCALAPPDATA = $env:APPDATA = Join-Path $root data", live)
+
     def test_revision_license_hash_and_adapter(self):
         manifest = read_toml("third_party/manifest.toml")
         sources = {c["name"]: c for c in manifest["candidate"]}

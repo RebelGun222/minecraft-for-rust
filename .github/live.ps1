@@ -1641,6 +1641,7 @@ function Test-NormalStoneSave($Launcher,[switch]$Quick) {
 }
 
 . (Join-Path $PSScriptRoot "creative-shared-821.ps1")
+. (Join-Path $PSScriptRoot "preview-update-gate.ps1")
 
 function Assert-HorizontalLog($Doc,[string]$Cell) {
     $axes = @($Doc.wood_axes | Where-Object { ($_[0] -join ',') -eq $Cell -and $_[1] -eq 'z' })
@@ -1754,6 +1755,8 @@ try {
             Test-NormalIron264 $launcher -Quick
             . "$PSScriptRoot/atomic-stations264.ps1"
             Test-NormalFastStations264 $launcher -Quick
+            . "$PSScriptRoot/atomic-thermal-break264.ps1"
+            Test-NormalThermalBreak264 $launcher -Quick
         }
         Test-MineralPractice $launcher $candidateMine
         Test-StoragePractice $launcher $candidateMine
@@ -1844,14 +1847,17 @@ try {
         if ((Get-FileHash $profile).Hash -ne $profileBefore) { throw 'Gameplay altered launcher profile' }
         Write-Host 'Play, Escape, slot click, number keys, wheel/wrap, empty slots, resize, both block actions and F5 passed in the game window.'
 
-        # Wait for the startup check, then click the visible Home button and observe
-        # a second success without opening Downloads or restarting.
-        Wait-UpdateLog "$root/start.log" 'Atomic update: up-to-date'
-        Send-Click $launcher.MainWindowHandle 530 585 -Move
-        Wait-UpdateLog "$root/start.log" 'Atomic update: manual check started'
-        Wait-UpdateLog "$root/start.log" 'Atomic update: up-to-date' 2
-        if ($launcher.HasExited -or $game.HasExited) { throw 'Checking an up-to-date build closed a window' }
-        Write-Host 'The Home update button started a second check and confirmed the current build.'
+        if ($integration) {
+            Test-PreviewHomeUpdate $launcher $game "$root/start.log"
+        } else {
+            # Stable distribution retains the original strict online check.
+            Wait-UpdateLog "$root/start.log" 'Atomic update: up-to-date'
+            Send-Click $launcher.MainWindowHandle 530 585 -Move
+            Wait-UpdateLog "$root/start.log" 'Atomic update: manual check started'
+            Wait-UpdateLog "$root/start.log" 'Atomic update: up-to-date' 2
+            if ($launcher.HasExited -or $game.HasExited) { throw 'Checking an up-to-date build closed a window' }
+            Write-Host 'The Home update button started a second check and confirmed the current build.'
+        }
 
 
         # Use the same on-screen Play button, after switching the scenario mode.
@@ -2289,7 +2295,7 @@ try {
         Wait-UpdateLog "$root/offline.log" 'Atomic update: manual check started'
         Wait-UpdateLog "$root/offline.log" 'Atomic update: unavailable' 2
         if ($offline.HasExited) { throw 'Offline update check closed launcher' }
-        Write-Host 'The Home update button completed a real repeat check when current and a real retry when offline.'
+        Write-Host 'The Home update button completed a real retry when offline (independent of the preceding online result).'
     }
     if ($integration) {
         foreach ($p in $guardFiles.Keys) {if ((Get-FileHash -LiteralPath $p).Hash -ne $guardFiles[$p]) {throw "Stable profile modified: $p"}}

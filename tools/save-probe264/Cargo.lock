@@ -15,6 +15,7 @@ dependencies = [
  "cesu8",
  "fastnbt",
  "flate2",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",

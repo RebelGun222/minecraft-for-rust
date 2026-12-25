@@ -451,6 +451,37 @@ fn decode_png(data: &[u8]) -> Option<RgbaImage> {
     (png.dimensions() == (w, h)).then_some(png)
 }
 
+/// Only an intentionally supplied surface for our named, one-material cube
+/// model. Do not treat similarly named unverified vanilla surfaces as ours.
+/// No recursive scan, archive extraction, network or filesystem writes.
+/// Validate each individual directory and the fixed allowlisted filename.
+pub(crate) fn read_owned_atomic_surface(root: &Path, key: &str) -> Option<RgbaImage> {
+    if !shared_texture_keys().contains(key) {
+        return None;
+    }
+    let leaf = key.strip_prefix("block/")?;
+    let id = leaf.strip_suffix(".png")?;
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return None;
+    }
+    let mut path = root.to_path_buf();
+    if !ordinary_directory(&path) {
+        return None;
+    }
+    for component in ["assets", "atomic", "textures", "block"] {
+        path.push(component);
+        if !ordinary_directory(&path) {
+            return None;
+        }
+    }
+    let f = ordinary_file(&path.join(leaf), MAX_PNG_BYTES).ok()?;
+    decode_png(&read_bounded(f, MAX_PNG_BYTES).ok()?)
+}
+
 pub(crate) fn read_exact_owned(root: &Path, key: Key) -> Option<RgbaImage> {
     read_exact_owned_path(root, key.relative_path())
 }

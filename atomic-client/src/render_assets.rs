@@ -159,7 +159,13 @@ fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
         .by_atomic(&format!("atomic:{path}"))
         .is_some_and(|r| r.creative_version() >= 8)
     {
-        return None;
+        // This is an explicit Atomic cube surface; it says nothing about
+        // which faces, rotations or files an original-game model would use.
+        let rgba = crate::resource_packs::read_owned_atomic_surface(art.root.as_deref()?, key)?;
+        return Some(Pixels {
+            rgba,
+            source: Source::Own,
+        });
     }
     if let Some(rgba) = art
         .root
@@ -471,6 +477,43 @@ mod shared_tests {
             Source::LocalPack
         );
         assert!(expansion_placeholder("block/oak_planks.png").is_none());
+    }
+
+    #[test]
+    fn declared_atomic_masonry_art_is_used_without_assuming_a_vanilla_face_map() {
+        let home = tempfile::tempdir().unwrap();
+        let textures = home.path().join("textures");
+        let owned = home.path().join("assets/atomic/textures/block");
+        fs::create_dir_all(&owned).unwrap();
+        fs::create_dir_all(textures.join("block")).unwrap();
+        let art = ArtInput {
+            root: Some(home.path().to_owned()),
+            pack: Arc::new(LocalPack::default()),
+        };
+        let registry = crate::shared_cubes::CubeRegistry::embedded();
+        let mut count = 0;
+        for row in registry.entries().filter(|r| r.creative_version() == 8) {
+            let key = row.texture(crate::shared_cubes::Face::PositiveY);
+            let leaf = key.strip_prefix("block/").unwrap();
+            // Legacy names do not prove a face mapping for the original game.
+            fs::write(textures.join(key), rgba_png(21)).unwrap();
+            assert!(shared_block_pixels(&art, key).is_none());
+            let value = 110 + count;
+            let input = rgba_png(value);
+            fs::write(owned.join(leaf), &input).unwrap();
+            let pixels =
+                shared_block_pixels(&art, key).expect("explicitly supplied Atomic cube art");
+            assert_eq!(pixels.source, Source::Own);
+            assert_eq!(pixels.rgba.dimensions(), (16, 16));
+            assert!(pixels.rgba.pixels().all(|p| p.0 == [value, 37, 91, 255]));
+            assert_eq!(fs::read(owned.join(leaf)).unwrap(), input);
+            fs::write(owned.join(leaf), b"broken").unwrap();
+            assert!(shared_block_pixels(&art, key).is_none());
+            assert!(expansion_placeholder(key).is_some());
+            count += 1;
+        }
+        assert_eq!(count, 34);
+        assert!(shared_block_pixels(&art, "block/unknown_cube.png").is_none());
     }
 
     #[test]
