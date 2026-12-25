@@ -39,7 +39,7 @@ python compare.py --manifest diagnostic-manifest.json --atomic atomic-diag.jsonl
 
 ## Каталог D00–D29: превратить каждую строку в конкретный manifest case
 
-| ID | конкретизация обязательных inputs | наблюдения | 
+| ID | конкретизация обязательных inputs | наблюдения |
 |---|---|---|
 | D00 | обе exact versions, boot settings | edition/version/build metadata (сверяются как setup, не одинаковый build) |
 | D01 | закрытый новый world, copied read-only | member names, bytes/magic, hash per member |

@@ -40,12 +40,38 @@ class Exact17Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             root=Path(root);env={'GITHUB_ACTIONS':'true','RUNNER_TEMP':str(root)}
             target=root/'history-17'/NAME
-            self.assertEqual(checked_output(target,env),target)
+            # The Windows runner's TEMP can contain an 8.3 name. The production
+            # helper returns the canonical path. Verify both its exact location
+            # and what a new exclusive write through it actually reaches.
+            actual = checked_output(target, env)
+            self.assertEqual(actual, root.resolve(strict=True) / 'history-17' / NAME)
+            self.assertFalse(target.exists())
+            actual.parent.mkdir()
+            with actual.open('xb') as f:
+                f.write(self.pe)
+            self.assertTrue(target.samefile(actual))
+            self.assertEqual(target.read_bytes(), self.pe)
+            self.assertEqual(checked_output(target, env), actual)
+            with self.assertRaises(FileExistsError):
+                actual.open('xb')
+            actual.unlink()
+            actual.parent.rmdir()
+            for wrong in (root/'history-12'/NAME, root/'history-17'/'another.exe',
+                          root/'history-17'/'nested'/NAME, root/'sibling'/'history-17'/NAME):
+                with self.subTest(path=wrong), self.assertRaises(ValueError):
+                    checked_output(wrong, env)
             with self.assertRaises(ValueError):checked_output(root/NAME,env)
             with self.assertRaises(ValueError):checked_output(target,{})
             # Unix tests exercise a real symlink. Windows CI need not have
             # privilege to create one; the native witness rejects reparse attrs.
             if os.name!='nt':
+                # Exercise a genuine alternate spelling even on Linux.
+                alias = root / 'runner-alias'
+                alias.symlink_to(root, target_is_directory=True)
+                supplied = alias / 'history-17' / NAME
+                self.assertNotEqual(supplied, actual)
+                self.assertEqual(checked_output(supplied, dict(env, RUNNER_TEMP=str(alias))), actual)
+                alias.unlink()
                 outside=root/'elsewhere';outside.mkdir();(root/'history-17').symlink_to(outside,target_is_directory=True)
                 with self.assertRaises(ValueError):checked_output(target,env)
     def test_archive_byte_mismatch(self):
