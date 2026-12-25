@@ -98,12 +98,12 @@ creative+survival	minecraft:white_wool	all_6	block/white_wool.png	Own	6911d318c3
 creative	minecraft:yellow_concrete	all_6	block/yellow_concrete.png	Own	2e78cb103c369288eb71569faab50872621a787b463fee3ed234888bb01a93c5
 creative	minecraft:yellow_terracotta	all_6	block/yellow_terracotta.png	Own	0237328142535e9839e209d7aba4ba0b92d1de44fff717fe97b5a1c6fa196527
 creative+survival	minecraft:yellow_wool	all_6	block/yellow_wool.png	Own	9f45a732494d95868829f5ec07fa71cbaca80c72d88fbc478578db96683d3476
-legacy	atomic:grass	[1, 0, 0]	block/grass_block_side.png	Own	0d979476ae181b507efb94cedf58ce50192e4a03d3eddc50573c94b36a0d2ed3
-legacy	atomic:grass	[-1, 0, 0]	block/grass_block_side.png	Own	0d979476ae181b507efb94cedf58ce50192e4a03d3eddc50573c94b36a0d2ed3
-legacy	atomic:grass	[0, 1, 0]	block/grass_block_top.png	Own	0d1b5180fdd0a9adfba57af69000100264a59398124bd4132058037e17ddb00d
+legacy	atomic:grass	[1, 0, 0]	block/grass_block_side.png	Own	13b7dad485990252e6aa5ce92e0da2bcc05dc6f574327aff5e271a74ef1f71a3
+legacy	atomic:grass	[-1, 0, 0]	block/grass_block_side.png	Own	13b7dad485990252e6aa5ce92e0da2bcc05dc6f574327aff5e271a74ef1f71a3
+legacy	atomic:grass	[0, 1, 0]	block/grass_block_top.png	Own	73cc8d96d61921ad2c086b862f628c5501068b9f71307e824b3978f24cff98d3
 legacy	atomic:grass	[0, -1, 0]	block/dirt.png	Own	809265a0f24dbe06dbcb03db433b779470ffb5078a31561d0bcf29cdf672abbe
-legacy	atomic:grass	[0, 0, 1]	block/grass_block_side.png	Own	0d979476ae181b507efb94cedf58ce50192e4a03d3eddc50573c94b36a0d2ed3
-legacy	atomic:grass	[0, 0, -1]	block/grass_block_side.png	Own	0d979476ae181b507efb94cedf58ce50192e4a03d3eddc50573c94b36a0d2ed3
+legacy	atomic:grass	[0, 0, 1]	block/grass_block_side.png	Own	13b7dad485990252e6aa5ce92e0da2bcc05dc6f574327aff5e271a74ef1f71a3
+legacy	atomic:grass	[0, 0, -1]	block/grass_block_side.png	Own	13b7dad485990252e6aa5ce92e0da2bcc05dc6f574327aff5e271a74ef1f71a3
 legacy	atomic:dirt	[1, 0, 0]	block/dirt.png	Own	809265a0f24dbe06dbcb03db433b779470ffb5078a31561d0bcf29cdf672abbe
 legacy	atomic:dirt	[-1, 0, 0]	block/dirt.png	Own	809265a0f24dbe06dbcb03db433b779470ffb5078a31561d0bcf29cdf672abbe
 legacy	atomic:dirt	[0, 1, 0]	block/dirt.png	Own	809265a0f24dbe06dbcb03db433b779470ffb5078a31561d0bcf29cdf672abbe

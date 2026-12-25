@@ -28,9 +28,9 @@ def build(k):
   p=b+0.38*s(x,y); inset=(-10 if .61<p<.80 else (12 if p>=.8 else 0))
   return tone(d,9*a+7*b+3*s(x,y)+inset,-a*2)
  def grass(x,y):
-  a=n(x,y); b=v(x,y); d=blend(col('547747'),col('809454'),.46+.47*a)
+  a=n(x,y); b=v(x,y); d=blend(col('5e7b49'),col('778c53'),.49+.30*a)
   blade=s(x,y+1)*.65+v(x+y*.17,y)*.35
-  return tone(d,a*7+b*6+max(0,blade-.2)*19+fine(x,y)*2)
+  return tone(d,a*3.4+b*4+max(0,blade-.18)*15+fine(x,y)*1.6)
  def wood(base,mode='board'):
   def pixel(x,y):
    if mode=='bark':
@@ -260,7 +260,7 @@ def run():
  atlas.save(dest/'items.png',optimize=True); (dest/'items.txt').write_text(''.join(f'item/{k}.png\n' for k in sprites))
  print(len(sprites),'original equipment silhouettes')
  print(len(keys),'original 32px surfaces, unique pixels',len({hashlib.sha256(relief(build(k),k).tobytes()).digest() for k in keys}))
-def export64(folder):
+def export64(folder, raw32=False):
  # Small, controlled comparison of the same original materials. Edges gain
  # a split-pixel chamfer and wood gains fine grain. Never fetch any input PNG.
  # Read our freshly committed source atlas only. This is intentionally a *variant*,
@@ -269,6 +269,8 @@ def export64(folder):
  dest=Path(folder);dest.mkdir(exist_ok=True,parents=True)
  for i,path in enumerate(keys):
   name=Path(path).stem;im=atlas.crop((i%12*32,i//12*32,i%12*32+32,i//12*32+32)).convert('RGB')
+  if raw32:
+   im.save(dest/Path(path).name);continue
   out=Image.new('RGB',(64,64)); pix=im.load();dst=out.load();r=random.Random(seed('subpixel:'+name))
   def lum(p):return sum(c*w for c,w in zip(p,(.21,.72,.07)))
   for y in range(32):
@@ -282,6 +284,7 @@ def export64(folder):
       dst[x*2+bx,y*2+by]=tone(current,chamfer+fiber+r.choice((-1,0,0,1)))
   out.save(dest/Path(path).name)
 if __name__=='__main__':
- arg=argparse.ArgumentParser();arg.add_argument('--compare64',type=Path);cfg=arg.parse_args()
+ arg=argparse.ArgumentParser();arg.add_argument('--compare64',type=Path);arg.add_argument('--compare32',type=Path);cfg=arg.parse_args()
  if cfg.compare64:export64(cfg.compare64)
+ elif cfg.compare32:export64(cfg.compare32,True)
  else:run()

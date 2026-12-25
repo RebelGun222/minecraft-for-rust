@@ -75,10 +75,20 @@ def click(win, x, y):
 
 def frame(out, win, label):
     target = out / (label + ".png")
-    command("import", "-silent", "-window", win, "-depth", 8, "PNG24:" + str(target))
-    size = command("identify", "-format", "%w %h %k", target).decode()
-    width, height, colors = map(int, size.split())
-    check(width >= 500 and height >= 300 and colors > 16, "blank captured window " + label)
+    # X11 mapping and GL presentation are distinct. A visible/focused window
+    # can still be black at first readback on a loaded software renderer.
+    # Retry the actual image, never accept a blank, retain it on failure.
+    last = []
+    def ready():
+        command("import", "-silent", "-window", win, "-depth", 8, "PNG24:" + str(target))
+        size = command("identify", "-format", "%w %h %k", target).decode()
+        width, height, colors = map(int, size.split())
+        last[:] = [size]
+        return size if width >= 500 and height >= 300 and colors > 16 else None
+    try:
+        size = wait_for(ready, "blank captured window " + label, seconds=12)
+    except RuntimeError as err:
+        raise RuntimeError(f"{err}: last geometry/colors={last}") from err
     print(label, size, "SHA-256", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
     return target
 

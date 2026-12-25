@@ -49,9 +49,10 @@ def capture(exe,out,w,h,mode,rev,probe=False,tiles=None):
     gui.wait_for(lambda: log.read_text(errors='replace').count('Atomic native frame sample: count=64')>=start+3,
                  'three settled native frame timing batches not reached',65)
     matches=re.findall(r'Atomic native frame sample: count=64 p50_us=(\d+) p95_us=(\d+)',log.read_text(errors='replace'))
-    if tiles:assert re.search(r'Atomic game texture: block/oak_log.png / 64x64 / Own',log.read_text(errors='replace')), '64px override did not reach actual uploaded texture'
+    size=64 if out.name.endswith('-64') else 32
+    assert f'Atomic game texture: block/oak_log.png / {size}x{size} / Own' in log.read_text(errors='replace'), 'comparison override did not reach the actual texture upload'
     photo(win,'04-distance')
-    (out/'native-frame-timings.json').write_text(json.dumps({'w':w,'h':h,'blocks':64 if tiles else 32,'renderer':'Linux Mesa llvmpipe requested via LIBGL_ALWAYS_SOFTWARE', 'batches_64_frames_p50_p95_us':matches[-3:]},indent=2))
+    (out/'native-frame-timings.json').write_text(json.dumps({'w':w,'h':h,'blocks':size,'renderer':'Linux Mesa llvmpipe requested via LIBGL_ALWAYS_SOFTWARE', 'batches_64_frames_p50_p95_us':matches[-3:]},indent=2))
     return
    photo(win,'03-spawn')
    # The historic spawn faces a block. Back away normally and capture the environment at playing distance.
@@ -65,13 +66,14 @@ def capture(exe,out,w,h,mode,rev,probe=False,tiles=None):
    except ProcessLookupError:pass
    child.wait(timeout=12)
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('exe',type=Path);ap.add_argument('out',type=Path);ap.add_argument('rev');ap.add_argument('--compare64',type=Path);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('exe',type=Path);ap.add_argument('out',type=Path);ap.add_argument('rev');ap.add_argument('--compare64',type=Path);ap.add_argument('--compare32',type=Path);a=ap.parse_args()
  assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Linux'
  a.exe=a.exe.resolve(strict=True);a.out.mkdir(parents=True,exist_ok=True)
  for w,h in [(1280,720),(1920,1080)]:
   for mode in ('survival','creative'):capture(a.exe,a.out,w,h,mode,a.rev)
  if a.compare64:
-  for name,tiles in [('32',None),('64',a.compare64)]:
+  assert a.compare32
+  for name,tiles in [('32',a.compare32),('64',a.compare64)]:
    sub=a.out/('surface-probe-'+name);sub.mkdir()
    capture(a.exe,sub,1280,720,'survival',a.rev,True,tiles)
  rows={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(a.out.glob('*.png'))}

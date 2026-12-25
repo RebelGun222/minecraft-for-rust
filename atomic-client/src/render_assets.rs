@@ -399,6 +399,7 @@ pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
 }
 
 pub(crate) struct GpuArt {
+    pub(crate) vary_stock_grass: bool,
     blocks: Vec<(Texture2D, Source)>,
     icons: HashMap<Key, (Texture2D, Source)>,
     equipment: HashMap<&'static str, Texture2D>,
@@ -431,6 +432,7 @@ impl GpuArt {
         Self {
             blocks,
             icons,
+            vary_stock_grass: legacy.is_none() && own(art, Key::GrassTop).is_none(),
             equipment: crate::atelier264::ICONS.lines().filter_map(|path|{
                 let id=path.strip_prefix("item/")?.strip_suffix(".png")?;
                 let rgba=art.root.as_deref().and_then(|r|crate::resource_packs::read_owned_atelier_sprite(r,path)).or_else(||crate::atelier264::pixels(path))?;

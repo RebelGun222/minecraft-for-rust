@@ -39,7 +39,8 @@ jobs:
           extra=()
           if [ "${{ matrix.version }}" = after ]; then
             /usr/bin/python3 capture/tools/atomic-surface264/generate.py --compare64 "$RUNNER_TEMP/Atomic-64-variant"
-            extra=(--compare64 "$RUNNER_TEMP/Atomic-64-variant")
+            /usr/bin/python3 capture/tools/atomic-surface264/generate.py --compare32 "$RUNNER_TEMP/Atomic-32-variant"
+            extra=(--compare64 "$RUNNER_TEMP/Atomic-64-variant" --compare32 "$RUNNER_TEMP/Atomic-32-variant")
           fi
           xvfb-run -a -s '-screen 0 2048x1200x24 -nolisten tcp +extension GLX' python3 -B capture/.github/atomic-viewports.py game/rebel-launcher/target/release/Atomic frames "$(git -C game rev-parse HEAD)" "${extra[@]}"
       - uses: actions/upload-artifact@v4

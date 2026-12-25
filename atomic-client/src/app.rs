@@ -179,6 +179,7 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
                     (i, tex, [1.; 3])
                 }
             };
+            let vary_grass=textures.vary_stock_grass && dir==[0,1,0] && matches!(block,BlockAt::Legacy(crate::Material::Grass));
             let turn_bark =
                 axis != crate::Axis::Y && dir[along] == 0 && corners[0][along] != corners[1][along];
             for [low, high] in spans.into_iter().flatten() {
@@ -195,10 +196,14 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
                     let position = vec3(x as f32 + p[0], y as f32 + local_y, z as f32 + p[2]);
                     let v = if dir[1] == 0 { 1. - local_y } else { uv.1 };
                     let uv = if turn_bark { (v, uv.0) } else { (uv.0, v) };
+                    let (uv, [r,g,b])=if vary_grass {
+                        (crate::atelier264::grass_uv([x,y,z],uv),
+                         crate::atelier264::grass_colour(x+p[0] as i32,z+p[2] as i32))
+                    } else {(uv,[1.;3])};
                     m.vertices.push(Vertex::new2(
                         position,
                         vec2(uv.0, uv.1),
-                        Color::new(light * red, light * green, light * blue, 1.),
+                        Color::new(light * red*r, light * green*g, light * blue*b, 1.),
                     ));
                 }
                 m.indices
