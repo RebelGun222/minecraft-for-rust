@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "baseline": "6d599cb1492a126af00c4c399b946e8474d2235f",
+  "comparison_target": "Java 26.4 (no paired run)",
+  "units_note": "Each row has its own unit. Probe results refer to disposable projects only.",
+  "features": [
+    {
+      "feature": "kernel_component_probes",
+      "unit": "independent Linux scenarios",
+      "available_count": 2,
+      "admitted_count": 2,
+      "executable_count": 2,
+      "java_equal_count": 0,
+      "scope": "tools/kernel_probes, no donor runtime in launcher"
+    },
+    {
+      "feature": "production_kernel",
+      "unit": "installed standalone Atomic kernels",
+      "available_count": 1,
+      "admitted_count": 1,
+      "executable_count": 0,
+      "java_equal_count": 0,
+      "scope": "production CLI replay pending"
+    }
+  ],
+  "verification": {
+    "linux": {
+      "client": 222,
+      "launcher": 28,
+      "python": 103,
+      "ignored_launcher_child": 1
+    },
+    "windows": {
+      "cross_build": "passed",
+      "native_cli": "not_run",
+      "native_gui": "not_run",
+      "hardware_gpu": "not_run"
+    },
+    "java": "not_run"
+  }
+}

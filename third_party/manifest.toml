@@ -1,0 +1,56 @@
+schema = 1
+# Checksums in each candidate refer to its upstream Cargo.toml.
+# probe-closure.json contains the exact resolved package checksums and licenses.
+baseline = "6d599cb1492a126af00c4c399b946e8474d2235f"
+rust = "1.101.0"
+
+[[candidate]]
+name = "rc-world"
+repo = "https://github.com/neotoxicfr/rustcraft"
+revision = "df6fcaf9f8bcbece87a9753be82a955343674b46"
+path = "crates/rc-world"
+license = "MIT OR Apache-2.0"
+sha256 = "ab857e5fa24f1ee2d6468eeea655e67d3ce447b7223a253abc4b99ce5835aa8e"
+features = []
+adapter = "tools/kernel_probes/rc.rs"
+verification = "tools/kernel_probes/probe.rs"
+decision = "admit independent sections and palette container under MIT"
+
+[[candidate]]
+name = "rc-physics"
+repo = "https://github.com/neotoxicfr/rustcraft"
+revision = "df6fcaf9f8bcbece87a9753be82a955343674b46"
+path = "crates/rc-physics"
+license = "MIT OR Apache-2.0"
+sha256 = "1ee711d593211d62af0efdd76181e9bc8fd2b47b1543568517a6d365d1e76f2c"
+features = []
+adapter = "tools/kernel_probes/rc.rs"
+verification = "tools/kernel_probes/probe.rs"
+decision = "admit isolated collision functions under MIT, exclude rc-data"
+
+[[candidate]]
+name = "rc-sim"
+repo = "https://github.com/neotoxicfr/rustcraft"
+revision = "df6fcaf9f8bcbece87a9753be82a955343674b46"
+path = "crates/rc-sim"
+license = "MIT OR Apache-2.0"
+sha256 = "dd7cdc12ef2a3558caa773c8c939034b5f2558bb6b0ecfd6583d870042ec2417"
+features = []
+adapter = "tools/kernel_probes/rc.rs"
+verification = "tools/kernel_probes/probe.rs"
+decision = "probe only, requires v777, client, network and version data"
+imported_files = []
+
+[[candidate]]
+name = "voxelcraft"
+repo = "https://github.com/BrendanH18/VoxelCraft"
+revision = "af4618ba05e64ba59d168053767733027af32488"
+path = "."
+license = "MIT OR Apache-2.0"
+sha256 = "a95cb67dee4599c181535096bed7146444313223c4d93791ce4f63e3f3a00813"
+default_features = false
+features = []
+adapter = "tools/kernel_probes/vc.rs"
+verification = "tools/kernel_probes/probe.rs"
+decision = "probe only, unconditional resource and external fixture build, different inventory and world"
+imported_files = []
