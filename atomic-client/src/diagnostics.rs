@@ -138,9 +138,35 @@ pub fn verify() -> Result<Value, Failure> {
         reloaded.push(count);
         s.save(&w, &path)?;
     }
+    // A real, previously unavailable recipe. Use the GUI editor operations, not a fixture item.
+    let before=std::fs::read(&path)?;
+    let (w,mut s)=Survival::open(&path)?;
+    let where_=s.slots.iter().position(|v|v.is_some_and(|x|x.item==Item::Planks)).map(Slot::Hot)
+        .or_else(||s.storage.iter().position(|v|v.is_some_and(|x|x.item==Item::Planks)).map(Slot::Bag)).ok_or("missing saved planks")?;
+    let button=crate::catalog::catalog().item_from_java("minecraft:oak_button").ok_or("missing button")?;
+    let mut c=Crafting::new(&s, Station::Hands);
+    c.click(where_,Mouse::Left)?;
+    c.click(Slot::Ingredient(4),Mouse::Right)?;
+    c.click(where_,Mouse::Left)?;
+    require(c.preview().is_some_and(|x|x.item==button && x.count==1),"button preview")?;
+    c.quick_move(Slot::Output)?;
+    c.close(&mut s)?;
+    require(s.count(button)==1 && s.count(Item::Planks)==7,"button transaction")?;
+    s.save(&w,&path)?;
+    let mut button_reloads=vec![];
+    for _ in 0..2 {
+        let (w,s)=Survival::open(&path)?;
+        require(s.count(button)==1 && s.count(Item::Planks)==7,"versioned inventory roundtrip")?;
+        button_reloads.push(s.count(button));
+        s.save(&w,&path)?;
+    }
+    let backup=std::fs::read(sandbox.path().join("survival.pre-registry-v8.json"))?;
+    require(backup==before,"registry save rollback mismatch")?;
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
+        "recipes_26_4": crate::recipe_index264::index().counts(),
+        "new_craft": {"key":"minecraft:oak_button","remaining_planks":7,"reopens":button_reloads,"rollback":backup==before},
         "registry_26_4": crate::registry264::registry().counts(),
         "wall_z": stopped.z,
         "blocked_x": blocked_x,

@@ -2,40 +2,61 @@ use crate::{Axis, Material, Tile};
 use serde::Deserialize;
 use std::{collections::HashSet, sync::OnceLock};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum Item {
-    #[serde(rename = "atomic:wood")]
     Log,
-    #[serde(rename = "atomic:planks")]
     Planks,
-    #[serde(rename = "atomic:stick")]
     Stick,
-    #[serde(rename = "atomic:crafting_table")]
     Workbench,
-    #[serde(rename = "atomic:wooden_pickaxe")]
     WoodenPickaxe,
-    #[serde(rename = "atomic:cobblestone")]
     Cobblestone,
-    #[serde(rename = "atomic:cobblestone_slab")]
     CobblestoneSlab,
-    #[serde(rename = "atomic:stone_pickaxe")]
     StonePickaxe,
-    #[serde(rename = "atomic:coal")]
     Coal,
-    #[serde(rename = "atomic:raw_iron")]
     RawIron,
-    #[serde(rename = "atomic:furnace")]
     Furnace,
-    #[serde(rename = "atomic:iron_ingot")]
     IronIngot,
-    #[serde(rename = "atomic:oak_fence_gate")]
     OakFenceGate,
-    #[serde(rename = "atomic:coal_block")]
     CoalBlock,
-    #[serde(rename = "atomic:iron_block")]
     IronBlock,
-    #[serde(rename = "atomic:raw_iron_block")]
     RawIronBlock,
+    Named(&'static str),
+}
+const LEGACY_KEYS: &[(&str, Item, &str)] = &[
+    ("atomic:wood", Item::Log, "minecraft:oak_log"),
+    ("atomic:planks", Item::Planks, "minecraft:oak_planks"),
+    ("atomic:stick", Item::Stick, "minecraft:stick"),
+    ("atomic:crafting_table", Item::Workbench, "minecraft:crafting_table"),
+    ("atomic:wooden_pickaxe", Item::WoodenPickaxe, "minecraft:wooden_pickaxe"),
+    ("atomic:cobblestone", Item::Cobblestone, "minecraft:cobblestone"),
+    ("atomic:cobblestone_slab", Item::CobblestoneSlab, "minecraft:cobblestone_slab"),
+    ("atomic:stone_pickaxe", Item::StonePickaxe, "minecraft:stone_pickaxe"),
+    ("atomic:coal", Item::Coal, "minecraft:coal"),
+    ("atomic:raw_iron", Item::RawIron, "minecraft:raw_iron"),
+    ("atomic:furnace", Item::Furnace, "minecraft:furnace"),
+    ("atomic:iron_ingot", Item::IronIngot, "minecraft:iron_ingot"),
+    ("atomic:oak_fence_gate", Item::OakFenceGate, "minecraft:oak_fence_gate"),
+    ("atomic:coal_block", Item::CoalBlock, "minecraft:coal_block"),
+    ("atomic:iron_block", Item::IronBlock, "minecraft:iron_block"),
+    ("atomic:raw_iron_block", Item::RawIronBlock, "minecraft:raw_iron_block"),
+];
+impl serde::Serialize for Item {
+    fn serialize<S: serde::Serializer>(&self, serializer:S)->Result<S::Ok,S::Error> {
+        let key = match self { Self::Named(k)=>*k, _=>LEGACY_KEYS.iter().find(|r| r.1==*self)
+            .expect("all legacy items").0 };
+        serializer.serialize_str(key)
+    }
+}
+impl<'de> serde::Deserialize<'de> for Item {
+    fn deserialize<D: serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{
+        let key=String::deserialize(d)?;
+        if let Some((_,item,_))=LEGACY_KEYS.iter().find(|r|r.0==key){return Ok(*item)}
+        if key=="minecraft:air" || LEGACY_KEYS.iter().any(|r|r.2==key){
+            return Err(serde::de::Error::custom("empty item or noncanonical saved alias"))
+        }
+        let row=crate::registry264::registry().item(&key).ok_or_else(||serde::de::Error::custom("unknown versioned item"))?;
+        Ok(Self::Named(row.key))
+    }
 }
 impl Item {
     pub fn label(self) -> &'static str {
@@ -56,6 +77,7 @@ impl Item {
             Self::CoalBlock => "Coal block",
             Self::IronBlock => "Iron block",
             Self::RawIronBlock => "Raw iron block",
+            Self::Named(key) => key.strip_prefix("minecraft:").unwrap_or(key),
         }
     }
 
@@ -138,6 +160,8 @@ pub(crate) struct Catalog {
     pub version: u8,
     pub blocks: Vec<BlockDef>,
     pub items: Vec<ItemDef>,
+    #[serde(skip)]
+    extras: std::collections::BTreeMap<&'static str, ItemDef>,
     pub recipes: Vec<RecipeDef>,
 }
 
@@ -152,6 +176,12 @@ impl Catalog {
                 .expect("every admitted legacy item maps to a 26.4 key");
             item.stack_limit = facts.stack_size;
             item.durability = facts.max_damage;
+        }
+        for key in crate::registry264::registry().item_keys() {
+            if key=="minecraft:air" || LEGACY_KEYS.iter().any(|r|r.2==key) { continue }
+            let facts=crate::registry264::registry().item(key).unwrap();
+            c.extras.insert(key,ItemDef{id:Item::Named(key),java_key:key.to_owned(),pick_tier:None,
+                mining_speed_reference:None,stack_limit:facts.stack_size,durability:facts.max_damage,place:None});
         }
         c
     }
@@ -304,9 +334,10 @@ impl Catalog {
         })
     }
     pub fn item_from_java(&self, id: &str) -> Option<Item> {
-        self.items.iter().find(|f| f.java_key == id).map(|f| f.id)
+        self.extras.get(id).or_else(||self.items.iter().find(|f| f.java_key == id)).map(|f| f.id)
     }
     pub fn item(&self, id: Item) -> &ItemDef {
+        if let Item::Named(k)=id { return &self.extras[k]; }
         self.items
             .iter()
             .find(|i| i.id == id)

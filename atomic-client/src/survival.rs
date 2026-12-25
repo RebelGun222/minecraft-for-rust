@@ -107,6 +107,7 @@ pub(crate) struct Survival {
     storage_format: bool,
     mineral_format: bool,
     slab_format: bool,
+    registry_format: bool,
 }
 
 impl Survival {
@@ -124,6 +125,7 @@ impl Survival {
             storage_format: false,
             mineral_format: false,
             slab_format: false,
+            registry_format: false,
         }
     }
 
@@ -775,8 +777,11 @@ impl Survival {
         if slabs && self.practice {
             return Err("Ordinary Survival slabs must not be written into Mine".into());
         }
+        let registry_items = self.registry_format || self.slots.iter().chain(&self.storage).flatten()
+            .any(|s|matches!(s.item,Item::Named(_))) || self.drops.iter().any(|d|matches!(d.item,Item::Named(_)));
+        if registry_items && self.practice { return Err("26.4 inventory cannot be written into an older practice world".into()); }
         let mut next = Save {
-            version: if slabs {
+            version: if registry_items { 8 } else if slabs {
                 7
             } else if minerals {
                 6
@@ -820,7 +825,11 @@ impl Survival {
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
             let upgrading_slabs = previous_format < 7 && next.version == 7;
-            if previous_format == 7 {
+            if previous_format == 8 {
+                next.version = 8;
+            } else if next.version == 8 {
+                preserve_save_copy(path, &bytes, "pre-registry-v8")?;
+            } else if previous_format == 7 {
                 next.version = 7;
             } else if upgrading_slabs {
                 preserve_save_copy(path, &bytes, "pre-slab-v7")?;
@@ -844,7 +853,7 @@ impl Survival {
             // The checked outer v4 migration owns the gate rollback copy.
             // Do not save an already v4 inventory under a rollback filename
             // when the first placed gate later upgrades only the inner world.
-            if upgrading_slabs
+            if next.version == 8 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
                 || upgrading_minerals
@@ -898,13 +907,14 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7)
+            matches!(d.version, 1 | 7 | 8)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let slab_format = d.version == 7 && !practice;
+        let registry_format = d.version == 8 && !practice;
+        let slab_format = matches!(d.version, 7|8) && !practice;
         if !valid_version
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
@@ -913,7 +923,7 @@ impl Survival {
             || (d.furnaces.len() > MAX_FURNACES || !processing && !d.furnaces.is_empty())
             || d.slots.iter().chain(d.storage.iter()).flatten().any(|s| {
                 let i = catalog().item(s.item);
-                (!practice && matches!(s.item, Item::Coal | Item::RawIron))
+                (!registry_format && matches!(s.item,Item::Named(_))) || (!practice && matches!(s.item, Item::Coal | Item::RawIron))
                     || !processing && Self::processing_item(s.item)
                     || !gate_format && s.item == Item::OakFenceGate
                     || !storage_format && s.item.is_compacted()
@@ -925,7 +935,7 @@ impl Survival {
             })
             || d.drops.len() > MAX_DROPS
             || d.drops.iter().any(|d| {
-                !allowed(d.cell)
+                (!registry_format && matches!(d.item,Item::Named(_))) || !allowed(d.cell)
                     || d.age > PICKUP_DELAY
                     || d.count == 0
                     || if d.item == Item::CobblestoneSlab {
@@ -992,6 +1002,7 @@ impl Survival {
                 storage_format,
                 mineral_format,
                 slab_format,
+                registry_format,
             },
         ))
     }

@@ -51,11 +51,17 @@ jobs:
           if (($record.registry_26_4 -join ',') -ne '1686,1311,37840,163,241,318') {
             throw 'Unexpected identities in packaged build'
           }
+          if (($record.recipes_26_4 -join ',') -ne '2107,1206,498,17,386' -or
+              $record.new_craft.key -ne 'minecraft:oak_button' -or ($record.new_craft.reopens -join ',') -ne '1,1' -or
+              $record.new_craft.remaining_planks -ne 7 -or !$record.new_craft.rollback) {
+            throw 'The packaged 26.4 crafting path or protected save upgrade did not survive replay'
+          }
           Get-Content $out -Raw
       - name: Native Windows launcher, menus, gameplay and persistence
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $env:ATOMIC_VERIFY_REGISTRY264 = '1'
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic.exe).Path
           $env:EXPECTED_HASH = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
           ./.github/live.ps1

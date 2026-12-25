@@ -61,6 +61,7 @@ pub mod crate_practice;
 mod creative_palette;
 pub mod diagnostics;
 pub mod registry264;
+pub mod recipe_index264;
 mod furnace;
 mod gate;
 pub mod geometry;

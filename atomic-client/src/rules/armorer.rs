@@ -67,6 +67,7 @@ pub(crate) fn practice_rules() -> &'static RuleSet {
                 .collect(),
         };
         let rules = RuleSet {
+            occupancy_index: Default::default(),
             schema: 1,
             target: "26.3".into(),
             provenance: "atomic_armorer_practice_26.3: facts extracted from pinned mcmeta 538b2b167248c648b2198f2c0d56eced10dfc0cf; no raw table or Java code".into(),
@@ -86,7 +87,7 @@ pub(crate) fn practice_rules() -> &'static RuleSet {
                 },
             )]),
         };
-        rules.validate().expect("validated Atomic practice container profile");
+        rules.validate("26.3").expect("validated Atomic practice container profile");
         rules
     })
 }

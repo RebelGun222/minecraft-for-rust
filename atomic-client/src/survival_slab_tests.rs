@@ -463,3 +463,35 @@ fn every_embedded_normal_recipe_output_and_obtainable_drop_survives_save() {
         );
     }
 }
+
+#[test]
+fn v8_accepts_registry_items_only_in_ordinary_survival_and_keeps_old_bytes_on_each_failure(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("survival.json");
+    let (w,mut s)=Survival::open(&path).unwrap();
+    s.add(Item::Stick,1);
+    s.save(&w,&path).unwrap();
+    let v1=std::fs::read(&path).unwrap();
+    let item=catalog().item_from_java("minecraft:iron_axe").unwrap();
+    s.add(item,1);
+    s.slots.iter_mut().flatten().find(|q|q.item==item).unwrap().wear=7;
+    s.save(&w,&path).unwrap();
+    let v8=std::fs::read(&path).unwrap();
+    let old=dir.path().join("survival.pre-registry-v8.json");
+    assert_eq!(std::fs::read(&old).unwrap(),v1);
+    for _ in 0..2 {
+        let (w,s)=Survival::open(&path).unwrap(); assert_eq!(s.count(item),1);
+        assert!(s.slots.iter().flatten().any(|q|q.item==item && q.wear==7));
+        s.save(&w,&path).unwrap(); assert_eq!(std::fs::read(&path).unwrap(),v8);
+    }
+    assert!(Survival::open_mode(&path,true,None).is_err());
+    let original:serde_json::Value=serde_json::from_slice(&v8).unwrap();
+    assert_eq!(original["version"],8);
+    for (version,key,qty,wear) in [(7,"minecraft:iron_axe",1,7),(8,"minecraft:air",1,0),(8,"minecraft:nonexistent",1,0),
+                                   (8,"minecraft:iron_axe",2,7),(8,"minecraft:iron_axe",1,250),(8,"minecraft:oak_log",1,0)]{
+        let mut doc=original.clone();doc["version"]=version.into();doc["slots"][1]=serde_json::json!({"item":key,"count":qty,"wear":wear});
+        let invalid=serde_json::to_vec(&doc).unwrap();std::fs::write(&path,&invalid).unwrap();
+        assert!(Survival::open(&path).is_err(),"{doc}");
+        assert!(s.save(&w,&path).is_err());assert_eq!(std::fs::read(&path).unwrap(),invalid);assert_eq!(std::fs::read(&old).unwrap(),v1);
+    }
+}

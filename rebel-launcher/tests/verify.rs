@@ -20,6 +20,8 @@ fn verify_uses_a_disposable_world_and_the_normal_gameplay_path() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["schema"], 1);
     assert_eq!(report["registry_26_4"], serde_json::json!([1686,1311,37840,163,241,318]));
+    assert_eq!(report["recipes_26_4"],serde_json::json!([2107,1206,498,17,386]));
+    assert_eq!(report["new_craft"],serde_json::json!({"key":"minecraft:oak_button","remaining_planks":7,"reopens":[1,1],"rollback":true}));
     assert_eq!(report["reloaded_planks"], serde_json::json!([8, 8]));
     assert_eq!(report["logs_used"], 2);
     assert_eq!(report["placed"], serde_json::json!([1, 1, 4]));

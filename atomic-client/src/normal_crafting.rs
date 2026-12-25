@@ -125,6 +125,7 @@ impl Crafting {
             preview_cache: Cell::new(None),
         }
     }
+    #[cfg(test)]
     pub(crate) fn with_rules(
         state: &Survival,
         station: Station,
@@ -148,7 +149,9 @@ impl Crafting {
         {
             return Ok(Some(result));
         }
-        self.product_from(RuleSet::embedded_normal_survival(), true)
+        let result=self.product_from(RuleSet::recipes264(),true)?;
+        Ok(result.filter(|tx|catalog().item_from_java(&tx.output.item).is_some_and(|id|
+            !matches!(id,Item::Coal|Item::RawIron|Item::Furnace|Item::IronIngot|Item::OakFenceGate|Item::CoalBlock|Item::IronBlock|Item::RawIronBlock))))
     }
 
     fn product_from(

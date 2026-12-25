@@ -168,6 +168,15 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
         let q = side * 0.43;
         let wood = Color::from_rgba(161, 110, 65, 255);
         match stack.item {
+            Item::Named(key) => {
+                let name = key.strip_prefix("minecraft:").unwrap_or(key);
+                let mut initial=name.split('_').filter_map(|s|s.chars().next()).take(2).collect::<String>().to_uppercase();
+                if initial.len()==1 { initial.push_str(&name.chars().skip(1).take(1).collect::<String>().to_uppercase()); }
+                draw_rectangle(center.x-q,center.y-q*0.8,2.*q,1.6*q,Color::from_rgba(84,69,105,255));
+                let font=side*0.45;
+                let measured=measure_text(&initial,None,font as u16,1.);
+                draw_text(&initial,center.x-measured.width/2.,center.y+font*0.32,font,WHITE);
+            }
             Item::IronIngot => {
                 let x = center.x - q;
                 let y = center.y - q * 0.4;
@@ -898,7 +907,7 @@ pub async fn play_with_art(
     view: crate::ClientView,
     art: ArtInput,
 ) {
-    let normal_rules = if practice { None } else { rules.clone() };
+    // The ordinary world is locked to its 26.4 rules, not an optional 26.3 teaching file.
     let opening = if practice {
         Survival::open_mode(&path, true, rules)
     } else {
@@ -1049,11 +1058,7 @@ pub async fn play_with_art(
             None
         };
         if let Some(station) = normal_station {
-            editor = Some(NormalCraft::with_rules(
-                &state,
-                station,
-                normal_rules.clone(),
-            ));
+            editor = Some(NormalCraft::new(&state, station));
             menu = Some((Overlay::NormalInventory, captured));
             captured = false;
             capture(false);

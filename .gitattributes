@@ -5,3 +5,5 @@ atomic-client/src/geometry/resolve.rs text eol=lf
 
 # The factual tables are checked byte-for-byte on the Windows runner as well.
 atomic-client/assets/registry-26.4.json text eol=lf
+atomic-client/assets/recipe-index-26.4.json text eol=lf
+atomic-client/assets/recipe-rules-26.4.json text eol=lf

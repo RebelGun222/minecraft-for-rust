@@ -1718,6 +1718,10 @@ try {
         }
         Test-NormalStoneSave $launcher
         Test-NormalSurvivalSlabs $launcher
+        if ($env:ATOMIC_VERIFY_REGISTRY264 -eq '1') {
+            . "$PSScriptRoot/atomic-registry264.ps1"
+            Test-Registry264Craft $launcher
+        }
         Test-MineralPractice $launcher $candidateMine
         Test-StoragePractice $launcher $candidateMine
         $game=Start-Client $launcher

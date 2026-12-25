@@ -808,15 +808,20 @@ pub struct RuleSet {
     #[serde(default)]
     instrument_ids: Choices,
     recipes: BTreeMap<String, Recipe>,
+    #[serde(skip)]
+    occupancy_index: OnceLock<[Vec<String>; 10]>,
     loot: BTreeMap<String, Table>,
 }
 impl RuleSet {
     pub fn parse(b: &[u8]) -> Check<Self> {
+        Self::parse_target(b, "26.3")
+    }
+    fn parse_target(b: &[u8], target: &str) -> Check<Self> {
         require(b.len() as u64 <= MAX_FILE, || "rule file too large".into())?;
         let strict::Strict(raw) =
             serde_json::from_slice(b).map_err(|e| format!("Invalid rules: {e}"))?;
         let rules: Self = serde_json::from_value(raw).map_err(|e| format!("Invalid rules: {e}"))?;
-        rules.validate()?;
+        rules.validate(target)?;
         Ok(rules)
     }
     pub fn load_path(path: &Path) -> Check<Self> {
@@ -850,6 +855,12 @@ impl RuleSet {
         })
     }
 
+    /// One shared transactional engine; the 26.3 teaching rule files stay version-gated.
+    pub fn recipes264() -> &'static Self {
+        static RULES: OnceLock<RuleSet> = OnceLock::new();
+        RULES.get_or_init(|| Self::parse_target(include_bytes!("../../assets/recipe-rules-26.4.json"), "26.4")
+            .expect("pinned cross-checked 26.4 recipes"))
+    }
     pub(crate) fn embedded_minerals() -> &'static Self {
         static RULES: OnceLock<RuleSet> = OnceLock::new();
         RULES.get_or_init(|| {
@@ -903,8 +914,8 @@ impl RuleSet {
         }
         Ok(())
     }
-    fn validate(&self) -> Check<()> {
-        require(self.target == "26.3" && self.schema == 1, || {
+    fn validate(&self, target: &str) -> Check<()> {
+        require(self.target == target && self.schema == 1, || {
             "unsupported rule schema or target version".into()
         })?;
         require(
@@ -1569,3 +1580,6 @@ impl Random {
 
 #[cfg(test)]
 mod instrument_rule_tests;
+
+#[cfg(test)]
+mod recipes264_tests;

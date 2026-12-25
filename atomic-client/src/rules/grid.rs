@@ -31,9 +31,14 @@ impl RuleSet {
         if occupied == 0 {
             return Ok(matches);
         }
-        for (id, rule) in &self.recipes {
+        let candidates=self.occupancy_index.get_or_init(|| {
+            let mut buckets:[Vec<String>;10]=std::array::from_fn(|_|Vec::new());
+            for (id,r) in &self.recipes { if r.grid_allowed(true) { buckets[r.parts().len()].push(id.clone()); } }
+            buckets
+        });
+        for id in &candidates[occupied] {
+            let rule=&self.recipes[id];
             if rule.grid_allowed(workbench)
-                && rule.parts().len() == occupied
                 && self.matches(id, workbench, grid)?.is_some()
             {
                 matches.push(id.as_str());
@@ -94,7 +99,7 @@ impl RuleSet {
         id: &str,
         limit: &impl Fn(&str) -> Option<u16>,
     ) -> Check<u16> {
-        require(self.items.iter().any(|key| key == id), || {
+        require(if self.target=="26.4" {crate::registry264::registry().item(id).is_some() && id!="minecraft:air"} else {self.items.iter().any(|key| key == id)}, || {
             format!("unknown grid item {id}")
         })?;
         limit(id)

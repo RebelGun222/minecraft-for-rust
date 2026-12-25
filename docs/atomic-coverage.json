@@ -66,13 +66,49 @@
       "executable_count": 0,
       "java_equal_count": 0,
       "scope": "Dimensions only. No new entities are spawned by this registry."
+    },
+    {
+      "feature": "recipes264_index",
+      "unit": "versioned recipe identities",
+      "available_count": 2107,
+      "admitted_count": 2107,
+      "executable_count": null,
+      "java_equal_count": 0,
+      "scope": "All 22 types, including 386 specialized and 17 component-bearing recipes still deferred. Named does not imply usable in-game."
+    },
+    {
+      "feature": "recipes264_plain_grid",
+      "unit": "shaped and shapeless grids",
+      "available_count": 1223,
+      "admitted_count": 1206,
+      "executable_count": 1206,
+      "java_equal_count": 0,
+      "scope": "One canonical ingredient combination per supported recipe; actual automatic ID selection, mirrored/offset shape or reverse shapeless order, withdrawals and residues. One representative per recipe is not every possible stack or a Java side-by-side test."
+    },
+    {
+      "feature": "recipes264_processing_plans",
+      "unit": "furnace, blast furnace, smoker, campfire and stonecutter processor definitions",
+      "available_count": 498,
+      "admitted_count": 498,
+      "executable_count": 498,
+      "java_equal_count": 0,
+      "scope": "Correct station/input -> product/count, recipe ticks and XP; unrelated station rejected. Plans, not 498 interactive GUI or processing-tick tests."
+    },
+    {
+      "feature": "ordinary_crafting_264_replay",
+      "unit": "new recipe rendered via ordinary hand-crafting inventory",
+      "available_count": 1,
+      "admitted_count": 1,
+      "executable_count": 1,
+      "java_equal_count": 0,
+      "scope": "Ordinary crafting now supports registry-key stacks: obtained timber -> eight planks -> one oak button + seven planks, save v8, reopen twice, byte-exact previous world. Windows click is separately gated in CI. The button item is not yet a functional redstone object."
     }
   ],
   "verification": {
     "linux": {
-      "client": 228,
+      "client": 234,
       "launcher": 30,
-      "python": 107,
+      "python": 113,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
