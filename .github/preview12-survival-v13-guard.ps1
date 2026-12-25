@@ -30,6 +30,27 @@ function New-Preview12NegativeControl([string]$healthyRaw) {
     if (($negative | ConvertFrom-Json).version -ne 13) {throw 'Negative version mutation failed'}
     return $negative
 }
+# Only an actively owned, empty, exactly named lock is represented by its
+# metadata during a live Windows handle. No save/other .lock is exempt from
+# opening and hashing. On process exit the same witness is read from disk;
+# the complete directory snapshot must match (including the lock mtime).
+function Get-Preview12GuardFileWitness([string]$Path,[string]$ExpectedEngineLock,[bool]$EngineAlive) {
+    $f=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Expected regular file witness'}
+    $size=$f.Length;$stamp=$f.LastWriteTimeUtc.Ticks;$attrs=[int]$f.Attributes
+    $isLock=[string]::Equals($f.FullName,[IO.Path]::GetFullPath($ExpectedEngineLock),[StringComparison]::OrdinalIgnoreCase)
+    if ($isLock -and (!$f.Name.Equals('survival.lock',[StringComparison]::OrdinalIgnoreCase) -or $size -ne 0)) {throw 'Invalid named empty engine lock'}
+    if ($isLock -and $EngineAlive) {
+        # The SHA-256 of exactly zero bytes is fixed. Do not retry opening
+        # Win32's live exclusive file with different permissions or sharing.
+        $hash='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    } else {
+        $hash=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    }
+    $f.Refresh()
+    if (!$f.Exists -or $f.Length -ne $size -or $f.LastWriteTimeUtc.Ticks -ne $stamp -or [int]$f.Attributes -ne $attrs) {throw 'File changed during historical guard hash'}
+    return "$size|$stamp|$attrs|$hash"
+}
 function Test-Preview12SurvivalV13Guard {
     param(
         [Parameter(Mandatory)]$Launcher,
@@ -98,7 +119,15 @@ function Test-Preview12SurvivalV13Guard {
         $lines=foreach($base in @((Join-Path $Root 'local'),(Join-Path $Root 'roaming'),(Join-Path $Root '.atomic-standalone-updates'))) {
             foreach($f in @(Get-ChildItem -LiteralPath $base -Recurse -Force)) {
                 V13Guard-NoReparse $f.FullName
-                if ($f.PSIsContainer) {continue} # launcher may create an empty resource directory; protect every file, not directory mtimes
+                if ($f.PSIsContainer) {
+                    # The stock historical client prepares this exact initially absent
+                    # empty resources directory on Play; it must never gain children.
+                    $resources=Join-Path $env:LOCALAPPDATA 'AtomicIntegration26.4/standalone/resources'
+                    if ($f.FullName -eq $resources) {
+                        if (@(Get-ChildItem -LiteralPath $resources -Force).Count) {throw 'Unexpected files in the exact empty historical resource root'}
+                    } else { "$($f.FullName)|directory|$([int]$f.Attributes)" }
+                    continue # directory mtime reflects a normal F5 atomic file replacement
+                }
                 if ($WithoutSave -and $f.FullName -eq $save) {continue}
                 "$($f.FullName)|$(V13Guard-FileWitness $f.FullName)"
             }
@@ -107,17 +136,13 @@ function Test-Preview12SurvivalV13Guard {
     }
     function V13Guard-FileWitness([string]$p) {
         V13Guard-NoReparse $p
-        $f=Get-Item -LiteralPath $p -Force
-        if ($f.PSIsContainer) {throw 'Expected regular file witness'}
-        $size=$f.Length;$stamp=$f.LastWriteTimeUtc.Ticks;$hash=Digest $p
-        $f.Refresh()
-        if (!$f.Exists -or $f.Length -ne $size -or $f.LastWriteTimeUtc.Ticks -ne $stamp) {throw 'File changed during historical guard hash'}
-        return "$size|$stamp|$hash"
+        $activeHistorical=($null -ne $client -and !$client.HasExited -and $client.Path -ceq $HistoricalPath)
+        return (Get-Preview12GuardFileWitness $p $lock $activeHistorical)
     }
+    $client=$null # prevent inherited outer Play process from authorizing a transient lock witness
     $sourceA=V13Guard-FileWitness $V13Fixture
     $sourceB=V13Guard-FileWitness $PreV13Fixture
     $before=V13Guard-Snapshot
-    $client=$null
     $ownSave=$false; $ownBackup=$false
     function V13Guard-Count([string]$m) {return [regex]::Matches([string](Get-Content -LiteralPath $Log -Raw),[regex]::Escape($m)).Count}
     function V13Guard-MenuClick([IntPtr]$w,[double]$X,[double]$Y) {
@@ -336,6 +361,52 @@ try {
         Close-Native $client;$client=$null;Wait-Log $Log $ready ($readyBefore+1)
         V13Guard-Verify
         Write-Host 'Historical Preview #12 F5 round-tripped the real healthy v12, then visibly refused actual v13 writer output; F5, Esc and normal close preserved v13/pre-v13 copies and all neighboring file bytes and timestamps.'
+        if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
+            # Reuse the already attested exact historical PE, actual client,
+            # healthy and unsupported-version pixel control (same old error).
+            # No additional update activation, network or historical binary.
+            if (!$env:ATOMIC_V15_GUARD_DIR) {throw 'Actual fresh v15 native writer export absent; old #12 downgrade not verified'}
+            $v15Dir=[IO.Path]::GetFullPath($env:ATOMIC_V15_GUARD_DIR)
+            if ((Split-Path $v15Dir -Parent) -ne $runner.TrimEnd('\') -or (Split-Path $v15Dir -Leaf) -notmatch '^preview12-geology-v15-guard-input-[0-9a-f]{32}$') {throw 'Unexpected v15 synthetic export path'}
+            $v15=Join-Path $v15Dir 'survival.json'
+            V13Guard-NoReparse $v15Dir;V13Guard-NoReparse $v15
+            function V15Guard-ExportWitness {
+                $members=@(Get-ChildItem -LiteralPath $v15Dir -Force)
+                if ($members.Count -ne 1 -or $members[0].PSIsContainer -or $members[0].FullName -cne $v15 -or $members[0].Length -gt 2MB) {throw 'Unexpected v15 export roster or bounded acceptance size'}
+                return (V13Guard-FileWitness $v15)
+            }
+            $v15Source=V15Guard-ExportWitness
+            . "$PSScriptRoot/atomic-fresh-geology264.ps1"
+            $r=Get-FreshGeologyRoster264 (Get-Content -LiteralPath $v15 -Raw | ConvertFrom-Json) -Excavated
+            if ($r.ContainsKey('0,0,5') -or $r.ContainsKey('0,-1,5') -or !$r.TryAdd('0,0,5','atomic:grass') -or !$r.TryAdd('0,-1,5','atomic:stone')) {throw 'Expected actual post-excavation v15 writer output'}
+            Assert-InitialGeologyRoster264 $r
+            V13Guard-Verify
+            $neighbors=V13Guard-Snapshot -WithoutSave
+            # Only replace our own disposable previously verified v13 copy.
+            # Its independently exported source and v12 rollback stay guarded.
+            Remove-Item -LiteralPath $save
+            [IO.File]::Copy($v15,$save,$false)
+            if ((Digest $save) -cne (Digest $v15) -or (V13Guard-Snapshot -WithoutSave) -cne $neighbors) {throw 'v15 copy changed a neighbor'}
+            $installed=V13Guard-Snapshot
+            function V15Guard-Verify {
+                V13Guard-Verify
+                if ((V15Guard-ExportWitness) -cne $v15Source) {throw 'Historical #12 changed actual v15 writer export'}
+            }
+            V15Guard-Verify
+            $returnedBefore=V13Guard-Count $returned;$titleBefore=V13Guard-Count $title;$readyBefore=V13Guard-Count $ready
+            V13Guard-Open;Start-Sleep -Milliseconds 500
+            $geo=V13Guard-ReadScreen $client.MainWindowHandle 'actual-v15-opened';V15Guard-Verify
+            if ($geo.Signature -ceq $healthyScreen.Signature -or (!$geo.Ocr -and $geo.Signature -cne $controlScreen.Signature)) {throw 'Actual v15 refusal not independently witnessed'}
+            V13Guard-Key $client.MainWindowHandle 116 0x3f
+            $geoAfter=V13Guard-ReadScreen $client.MainWindowHandle 'actual-v15-after-f5';V15Guard-Verify
+            if ($geoAfter.Signature -cne $geo.Signature -or (V13Guard-Count $returned) -ne $returnedBefore) {throw 'Actual v15 refusal changed after F5'}
+            V13Guard-Key $client.MainWindowHandle 27 0x01
+            Wait-Log $Log $returned ($returnedBefore+1);Wait-Log $Log $title ($titleBefore+2)
+            V15Guard-Verify
+            Close-Native $client;$client=$null;Wait-Log $Log $ready ($readyBefore+1)
+            V15Guard-Verify
+            Write-Host 'Historical Preview #12 visibly refused the actual native fresh v15/world12 excavation save; F5/Esc/exit preserved its source/copy and all neighboring files, including actual v12 backup and v13 source exports.'
+        }
     } finally {
         if ($client -and !$client.HasExited) {Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue;$null=$client.WaitForExit(10000)}
         foreach($p in @($(if($ownSave){$save}),$(if($ownBackup){$backup}),$lock)) {

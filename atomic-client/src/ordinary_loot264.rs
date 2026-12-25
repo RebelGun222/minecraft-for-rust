@@ -25,6 +25,7 @@ pub(crate) fn ordinary_block(
     let material = world.material(cell)?;
     let slab = world.slab(cell);
     if slab.is_none()
+        && !crate::ordinary_surface264::enabled(world, material, practice)
         && !matches!(
             material,
             Material::Wood
@@ -90,6 +91,10 @@ fn resolve(
             "minecraft:cobblestone_slab",
             &[("type", kind), ("waterlogged", "false")],
         )
+    } else if material == Material::Grass {
+        // Atomic grass has only dry, non-snowy state. Do not select the other
+        // Java state by assuming a propertyless default.
+        registry().state_id("minecraft:grass_block", &[("snowy", "false")])
     } else if material == Material::Wood {
         let axis = match world.wood_axis(cell).ok_or("Missing oak log axis")? {
             Axis::X => "x",
@@ -367,7 +372,7 @@ mod tests {
     fn ordinary_iron_uses_same_program_for_no_drop_and_raw_iron_save_cycle() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("survival.json");
-        let (w, mut s) = Survival::new_ordinary();
+        let (w, mut s) = Survival::new_ordinary_legacy();
         assert_eq!(s.add(Item::WoodenPickaxe, 1), 0);
         assert_eq!(s.add(Item::StonePickaxe, 1), 0);
         let denied = [6, 1, 1];

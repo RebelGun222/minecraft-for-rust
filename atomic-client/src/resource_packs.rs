@@ -38,6 +38,17 @@ pub enum Key {
     Stick,
     Coal,
     RawIron,
+    IronIngot,
+    GoldIngot,
+    CopperIngot,
+    RawGold,
+    RawCopper,
+    Diamond,
+    Emerald,
+    LapisLazuli,
+    AmethystShard,
+    Redstone,
+    Charcoal,
     WoodenPickaxe,
     StonePickaxe,
     CoalBlock,
@@ -62,6 +73,13 @@ impl Key {
     /// These additional cubes must not lower the prior core pack coverage.
     pub const SUPPLEMENTAL_FROM_PACK: [Self; 3] =
         [Self::CoalBlock, Self::IronBlock, Self::RawIronBlock];
+    /// Optional mineral icons do not alter the historic 12 core and 3
+    /// supplemental-block coverage counters. Existing coal/raw iron are core.
+    pub(crate) const ADDITIONAL_ITEM_FROM_PACK: [Self; 11] = [
+        Self::IronIngot, Self::GoldIngot, Self::CopperIngot,
+        Self::RawGold, Self::RawCopper, Self::Diamond, Self::Emerald,
+        Self::LapisLazuli, Self::AmethystShard, Self::Redstone, Self::Charcoal,
+    ];
 
     pub const fn relative_path(self) -> &'static str {
         match self {
@@ -81,6 +99,17 @@ impl Key {
             Self::Stick => "item/stick.png",
             Self::Coal => "item/coal.png",
             Self::RawIron => "item/raw_iron.png",
+            Self::IronIngot => "item/iron_ingot.png",
+            Self::GoldIngot => "item/gold_ingot.png",
+            Self::CopperIngot => "item/copper_ingot.png",
+            Self::RawGold => "item/raw_gold.png",
+            Self::RawCopper => "item/raw_copper.png",
+            Self::Diamond => "item/diamond.png",
+            Self::Emerald => "item/emerald.png",
+            Self::LapisLazuli => "item/lapis_lazuli.png",
+            Self::AmethystShard => "item/amethyst_shard.png",
+            Self::Redstone => "item/redstone.png",
+            Self::Charcoal => "item/charcoal.png",
             Self::WoodenPickaxe => "item/wooden_pickaxe.png",
             Self::StonePickaxe => "item/stone_pickaxe.png",
             Self::CoalBlock => "block/coal_block.png",
@@ -106,6 +135,7 @@ pub(crate) fn shared_texture_keys() -> &'static BTreeSet<&'static str> {
         CubeRegistry::embedded()
             .entries()
             .flat_map(|entry| FACES.map(|face| entry.texture(face)))
+            .chain(crate::ore_visual264::texture_keys())
             .collect()
     })
 }
@@ -386,7 +416,7 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
         return Err(Problem::Metadata);
     }
     let mut images =
-        HashMap::with_capacity(Key::SUPPORTED_FROM_PACK.len() + Key::SUPPLEMENTAL_FROM_PACK.len());
+        HashMap::with_capacity(Key::SUPPORTED_FROM_PACK.len() + Key::SUPPLEMENTAL_FROM_PACK.len() + Key::ADDITIONAL_ITEM_FROM_PACK.len());
     let mut rejected = 0;
     for key in Key::SUPPORTED_FROM_PACK
         .into_iter()
@@ -404,13 +434,22 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
             Err(_) => rejected += 1,
         }
     }
+    // These are optional named icon paths; malformed/missing optional files
+    // cannot degrade or inflate the established 12+3 pack accounting.
+    for key in Key::ADDITIONAL_ITEM_FROM_PACK {
+        let name=format!("assets/minecraft/textures/{}",key.relative_path());
+        if let Ok(Some(bytes))=read_member(&mut zip,&name,MAX_PNG_BYTES)
+            && let Some(image)=decode_png(&bytes) {
+            images.insert(key,image);
+        }
+    }
     let mut shared = HashMap::with_capacity(shared_texture_keys().len());
     for &key in shared_texture_keys() {
         let local = key
             .strip_prefix("block/")
             .and_then(|k| k.strip_suffix(".png"))
             .expect("validated cube art key");
-        if CubeRegistry::embedded()
+        if !crate::ore_visual264::has_texture(key) && CubeRegistry::embedded()
             .by_atomic(&format!("atomic:{local}"))
             .is_some_and(|r| r.creative_version() >= 8)
         {

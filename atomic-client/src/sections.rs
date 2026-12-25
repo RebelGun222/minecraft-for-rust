@@ -27,6 +27,7 @@ pub(crate) struct Sections {
     names: Vec<BlockAt>,
     shared: usize,
     minerals: usize,
+    encoded_charge:usize,
 }
 
 impl Sections {
@@ -53,6 +54,19 @@ impl Sections {
         self.code(cell) != AIR
     }
 
+    /// Conservative v15 compact world JSON charge. Coordinate array plus
+    /// comma at most 14 bytes; reserve full companion worst case for
+    /// wood axis/cobble slab even when not yet used, and enough for names.
+    pub(crate) fn charge_for(cell:Cell,block:Option<BlockAt>)->usize{
+        14+match block {
+            None if cell[1]>=0=>0,
+            Some(BlockAt::Legacy(Material::Stone)) if cell[1]<0=>0,
+            Some(BlockAt::Legacy(Material::Wood|Material::Cobblestone))=>64,
+            Some(BlockAt::Shared(c))=>24+c.atomic_key().len(),
+            _=>40,
+        }
+    }
+    pub(crate) fn encoded_charge(&self)->usize{self.encoded_charge}
     pub(crate) fn shared_count(&self) -> usize {
         self.shared
     }
@@ -82,6 +96,7 @@ impl Sections {
         if self.occupied(cell) {
             return false;
         }
+        self.encoded_charge+=Self::charge_for(cell,block);
         let code = match block {
             None => GROUND,
             Some(value) => {
@@ -103,8 +118,10 @@ impl Sections {
     }
 
     pub(crate) fn remove(&mut self, cell: Cell) -> bool {
-        match self.get(cell) {
-            None => return false,
+        let Some(old)=self.get(cell) else{return false;};
+        self.encoded_charge-=Self::charge_for(cell,if self.code(cell)==GROUND{None}else{Some(old)});
+        match Some(old) {
+            None => unreachable!(),
             Some(BlockAt::Shared(_)) => self.shared -= 1,
             Some(BlockAt::Legacy(m)) if m.is_mineral_cube() => self.minerals -= 1,
             _ => {}

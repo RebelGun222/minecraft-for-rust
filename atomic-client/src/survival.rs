@@ -171,7 +171,7 @@ impl Survival {
 
     /// Atomic starter template only; not a claim of Java terrain generation.
     /// No existing world is retrofitted with this resource layout.
-    pub(crate) fn new_ordinary() -> (World, Self) {
+    pub(crate) fn new_ordinary_legacy() -> (World, Self) {
         let mut world = Self::starter_world();
         for z in 2..=4 {
             let at = [5, 0, z];
@@ -196,6 +196,19 @@ impl Survival {
         )
     }
 
+    pub(crate) fn new_ordinary_v14() -> Result<(World, Self), Failure> {
+        let (mut world,mut state)=Self::new_ordinary_legacy();
+        crate::ordinary_geology264::populate(&mut world)?;
+        state.shared_format=true;
+        state.shared_extended_format=true;
+        Ok((world,state))
+    }
+
+    pub(crate) fn new_ordinary()->Result<(World,Self),Failure>{
+        let (mut world,state)=Self::new_ordinary_v14()?;
+        crate::ore_geology264::populate(&mut world)?;
+        Ok((world,state))
+    }
     fn terrain_base() -> World {
         let mut world = World::starter();
         let stone = [0, 0, 2];
@@ -631,10 +644,34 @@ impl Survival {
         let key = catalog().item(s.item).java_key.as_str();
         // Stone returned from ordinary smelting is a registered Named item.
         // Its placement cannot open new teaching/practice actions.
+        if key == "minecraft:dirt"
+            && (!crate::ordinary_surface264::enabled(world, Material::Dirt, self.practice)
+                || s.count == 0 || s.count > catalog().item(s.item).stack_limit || s.wear != 0)
+        {
+            return false;
+        }
         if self.practice && key == "minecraft:stone" {
             return false;
         }
-        if let Some(cube) = crate::ordinary_shared264::cube(key) {
+        if let Some(ore) = match key {
+            "minecraft:coal_ore" => Some(Material::CoalOre),
+            "minecraft:iron_ore" => Some(Material::IronOre),
+            _ => None,
+        } {
+            // No plain mining route gives the block item. A legitimately
+            // represented ore-block inventory item may be placed only in v15.
+            if self.practice || !world.ore_geology || !crate::ordinary_ores264::admitted(key)
+                || s.count == 0 || s.count > catalog().item(s.item).stack_limit || s.wear != 0
+                || !world.place_against(cell, against, ore) {
+                return false;
+            }
+            s.count -= 1;
+            if s.count == 0 { *slot = None; }
+            return true;
+        }
+        if let Some(cube) = crate::ordinary_shared264::cube(key).or_else(|| {
+            world.ore_geology.then(||crate::ordinary_ores264::cube(key)).flatten()
+        }) {
             if self.practice || s.count == 0 || s.count > catalog().item(s.item).stack_limit || s.wear != 0
                 || !world.place_shared_against(cell, against, cube)
             {
@@ -755,8 +792,21 @@ impl Survival {
             .state(block.catalog_id(), world.state_id(cell))
             .expect("registered world material");
         let stack = self.slots.get(slot).copied().flatten();
-        let verified = if !self.practice
-            && (block == Material::IronOre
+        let surface = crate::ordinary_surface264::enabled(world, block, self.practice);
+        let verified = if surface {
+            if !grounded || slot >= SLOT_COUNT {
+                self.progress = None;
+                return Mining::Failed("Unsupported dry surface harvest context".into());
+            }
+            match crate::ordinary_surface264::plan(block, stack) {
+                Ok(plan) => Some(plan),
+                Err(message) => {
+                    self.progress = None;
+                    return Mining::Failed(message);
+                }
+            }
+        } else if !self.practice
+            && (ordinary_iron264::ore(block)
                 || ordinary_station
                 || ordinary_iron264::named_pick(item))
         {
@@ -764,17 +814,24 @@ impl Survival {
                 self.progress = None;
                 return Mining::Failed("26.4 dry mining plan requires grounded player".into());
             }
-            if block == Material::IronOre && !self.iron_format {
-                return Mining::Failed("Iron ore requires an ordinary v10 world".into());
+            if block == Material::CoalOre && !world.ore_geology {
+                self.progress = None;
+                return Mining::Failed("Coal ore requires an ordinary v15 world".into());
             }
-            match ordinary_iron264::plan(
+            if ordinary_iron264::ore(block) && !self.iron_format {
+                return Mining::Failed("Ore requires an ordinary verified world".into());
+            }
+            let plan = if ordinary_iron264::ore(block) {
+                crate::ordinary_ores264::plan(def.java_key.as_str(),stack)
+            } else { ordinary_iron264::plan(
                 if work.slab.is_some() {
                     SLAB_JAVA
                 } else {
                     def.java_key.as_str()
                 },
                 stack,
-            ) {
+            ) };
+            match plan {
                 Ok(plan) => Some(plan),
                 Err(message) => {
                     self.progress = None;
@@ -831,7 +888,15 @@ impl Survival {
             crate::loot264::HarvestEligibility::ConfirmedIneligible
         };
         let mut loot_receipt = None;
-        let drop = if let Some(result) = crate::ordinary_loot264::ordinary_block(
+        let drop = if !self.practice && ordinary_iron264::ore(block) {
+            match crate::ordinary_ores264::drop(def.java_key.as_str(), verified.as_ref().expect("verified ore plan"), stack, &mut loot_receipt) {
+                Ok(drop) => drop,
+                Err(message) => {
+                    self.progress = prior_progress;
+                    return Mining::Failed(message);
+                }
+            }
+        } else if let Some(result) = crate::ordinary_loot264::ordinary_block(
             world,
             cell,
             self.practice,
@@ -988,7 +1053,7 @@ impl Survival {
                     self.slots[slot] = None;
                 }
             }
-            if block == Material::IronOre
+            if ordinary_iron264::ore(block)
                 || block.fast_station()
                 || ordinary_iron264::named_pick(item)
             {
@@ -1030,7 +1095,13 @@ impl Survival {
             return Mining::Failed("Invalid ordinary shared tool stack".into());
         }
         let key = stack.map(|x| catalog().item(x.item).java_key.as_str());
-        let plan = match ordinary_shared264::plan(cube, key, stack.map_or(0, |x| x.wear)) {
+        let ore=crate::ordinary_ores264::cube(cube.java_key()).is_some();
+        if ore && !world.ore_geology {
+            self.progress=None;
+            return Mining::Failed("Ordinary ore requires v15 world".into());
+        }
+        let verified_plan=if ore {crate::ordinary_ores264::plan(cube.java_key(),stack)} else {ordinary_shared264::plan(cube,key,stack.map_or(0,|x|x.wear))};
+        let plan = match verified_plan {
             Ok(p) => p,
             Err(e) => {
                 self.progress = None;
@@ -1060,7 +1131,8 @@ impl Survival {
             return Mining::Progress(now, required);
         }
         let mut loot_receipt = None;
-        let drop = match ordinary_shared264::drop(cube, &plan, stack, &mut loot_receipt) {
+        let resolved=if ore {crate::ordinary_ores264::drop(cube.java_key(),&plan,stack,&mut loot_receipt)}else{ordinary_shared264::drop(cube,&plan,stack,&mut loot_receipt)};
+        let drop = match resolved {
             Ok(x) => x,
             Err(e) => { self.progress=prior_progress; return Mining::Failed(e); }
         };
@@ -1174,7 +1246,9 @@ impl Survival {
                     .any(|s| s.item == Item::Furnace)
                 || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if self.shared_extended_format && !self.practice {
+            version: if world.ore_geology&&!self.practice{15}else if world.deep_geology && !self.practice {
+                14
+            } else if self.shared_extended_format && !self.practice {
                 13
             } else if self.shared_format && !self.practice {
                 12
@@ -1236,7 +1310,13 @@ impl Survival {
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
             let upgrading_slabs = previous_format < 7 && next.version == 7;
-            if previous_format == 13 {
+            if (previous_format>=14||next.version>=14)&&previous_format!=next.version {
+                return Err("Geology worlds cannot replace or upgrade another world".into());
+            }
+            if matches!(previous_format,14|15) {
+                next.version=previous_format;
+                next.world=world.document_shared_survival(true);
+            } else if previous_format == 13 {
                 next.version = 13;
                 next.world = world.document_shared_survival(true);
             } else if next.version == 13 {
@@ -1295,7 +1375,7 @@ impl Survival {
                 // Keep the older exact inner-format rollback contract too;
                 // the outer pre-iron copy is only for a real outer upgrade.
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
-            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12 | 13)
+            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15)
                 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
@@ -1313,6 +1393,11 @@ impl Survival {
         if (next.version, next.world.version) != checked_version {
             Self::decode(next.clone(), self.practice, None)?;
         }
+        if next.version==15 {
+            let bytes=serde_json::to_vec(&next)?;
+            if bytes.len() as u64>SAVE_LIMIT{return Err("Ordinary ore world exceeds save byte limit".into());}
+            return crate::write_save_bytes(path,&bytes);
+        }
         write_save(path, &next)
     }
 
@@ -1327,7 +1412,7 @@ impl Survival {
     ) -> Result<(World, Self), Failure> {
         match read_existing_save(path, SAVE_LIMIT)? {
             Some(data) => Self::decode(serde_json::from_slice(&data)?, practice, rules),
-            None if !practice => Ok(Self::new_ordinary()),
+            None if !practice => Self::new_ordinary(),
             None => Ok((
                 Self::practice_world(),
                 Self {
@@ -1347,19 +1432,21 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12 | 13)
+            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12 | 13) && !practice;
-        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12 | 13) && !practice;
-        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12 | 13) && !practice;
-        let iron_format = matches!(d.version, 10 | 11 | 12 | 13) && !practice;
-        let stations_format = matches!(d.version, 11 | 12 | 13) && !practice;
-        let shared_format = matches!(d.version,12|13) && !practice;
-        let shared_extended_format=d.version==13&&!practice;
+        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15) && !practice;
+        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12 | 13 | 14 | 15) && !practice;
+        let iron_format = matches!(d.version, 10 | 11 | 12 | 13 | 14 | 15) && !practice;
+        let stations_format = matches!(d.version, 11 | 12 | 13 | 14 | 15) && !practice;
+        let shared_format = matches!(d.version,12|13|14|15) && !practice;
+        let shared_extended_format=matches!(d.version,13|14|15)&&!practice;
+        let ore_geology=d.version==15&&!practice;
+        let geology=matches!(d.version,14|15)&&!practice;
         if !valid_version
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
@@ -1387,7 +1474,7 @@ impl Survival {
             || d.drops.len() > MAX_DROPS
             || d.drops.iter().any(|d| {
                 (!registry_format && matches!(d.item, Item::Named(_)))
-                    || !allowed(d.cell)
+                    || !World::allowed_for(d.cell,geology,ore_geology)
                     || d.age > PICKUP_DELAY
                     || d.count == 0
                     || if d.item == Item::CobblestoneSlab {
@@ -1404,7 +1491,7 @@ impl Survival {
             })
             || (!practice
                 && d.world.materials.iter().any(|(_, m)| {
-                    *m == Material::CoalOre || (*m == Material::IronOre && !iron_format)
+                    (*m == Material::CoalOre&&!ore_geology) || (*m == Material::IronOre && !iron_format)
                 }))
         {
             return Err("Unsupported survival save version or inventory".into());
@@ -1412,7 +1499,7 @@ impl Survival {
         let mut world = if practice {
             World::from_mine_document(d.world)?
         } else if shared_format {
-            World::from_shared_survival_document(d.world,shared_extended_format)?
+            World::from_shared_survival_document(d.world,shared_extended_format,geology,ore_geology)?
         } else if stations_format {
             World::from_station_document(d.world)?
         } else {

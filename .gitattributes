@@ -38,3 +38,7 @@ atomic-client/assets/ordinary-shared-26.4.json text eol=lf
 docs/ordinary-shared-admission-26.4.tsv text eol=lf
 atomic-client/assets/shared-cubes-26.3.json text eol=lf
 tools/loot-nonblock264/report.json text eol=lf
+.github/fixtures/frozen-v10-starter-65046de0.json text eol=lf
+tools/ore-visual264/reference.tsv text eol=lf
+tools/worldgen-probe264/admission-matrix.json text eol=lf
+tools/ore-admission264/ore-family.tsv text eol=lf

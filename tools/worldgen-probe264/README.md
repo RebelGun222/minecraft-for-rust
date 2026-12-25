@@ -25,3 +25,31 @@ Dependencies: fastnoise-lite1.1.1 MIT, glam0.33.0 and rustc-hash2.1.2 MIT/Apache
 ## Result and refusal to ship
 
 Each fixed seed produces 98,304 cells including air. Seed42 has 92,410 preliminary supported default states and 5,894 unsupported; seed43 90,865 and 7,439. `candidate_supported` is a narrow semantic count for air/grass/dirt/stone/default coal and iron ore, not proof of real gameplay. Generic Wood, Leaves, water, other stone variants, unsupported plants, and all unknown state bytes are excluded. Both samples have zero iron ore within the fixed slices. The complete crop cannot fit Atomic's existing ordinary bounds, so no profile/world is created. Do not select resource-rich seeds after inspecting results, synthesize resources, map unknown blocks to air or stone, or infer Java seed identity. `game_admission:false` is intentional, including when all proof tests pass. No default runtime, launch, save system, user world or updater is touched.
+
+## Named admission matrix (dev-only)
+
+`admission-matrix.json` is the exhaustive **host-policy snapshot at e6e1667b** for the same six actual chunks (three coordinates × seeds 42/43), not a new generator or a statement of Java world parity. `admission_matrix.py` first checks the six full raw chunk SHA-256s, lengths, exact original per-seed histograms, 20 numeric source IDs and byte state zero against pinned MIT `block.rs`. It resolves candidate named Java 26.4 keys against the existing Atomic registry, exact property domains/defaults and eligible mapped states, sampled outline/collision and evidence, harvest facts/exclusions, source loot SHA and admitted loot-program SHA, stable ordinary/shared representation, and original embedded vs procedural placeholder pixels. Unresolved state is `null`, never silently converted to default; ambiguous donor Tall Grass has both Java candidates noted, neither admitted. Asset digests make changed inputs fail and require an explicit review of the prior host snapshot.
+
+```sh
+python tools/worldgen-probe264/run.py --source ../worldgen-source --admission-matrix
+# Or check six already generated disposable raw samples from the exact pinned probe:
+python tools/worldgen-probe264/admission_matrix.py --source ../worldgen-source --samples /path/to/six/sample-*.bin
+(cd tools/worldgen-probe264 && PYTHONDONTWRITEBYTECODE=1 python -m unittest -v)
+```
+
+Full matrix denominator: **196,608 cells / 20 distinct donor ID-state pairs** (all state byte zero, no observed iron ore). `candidate_supported` in the historical `expected.json` stays unchanged; it was a narrower preliminary encoding count, not the new runtime policy.
+
+| Current group | ID pairs / cells | Admission scope |
+|---|---:|---|
+| Empty | 1 / 71,830 | Air absence only, never unknown-to-air |
+| Dry rock | 4 / 102,470 | Stone, granite, diorite, andesite; ordinary plain representation + table facts; three shared rocks use original procedural **Placeholder** visuals, not installed texture files |
+| Generic trunk | 1 / 299 | Conditional oak-like tree trunk, proven state byte zero axis Y; ordinary oak log route exists, no full donor tree admission |
+| Surface | 2 / 16,326 | Dirt/grass render and save but old ordinary drop is null; keep blocked until correct item/loot/behavior |
+| Falling cubes | 2 / 888 | Sand/gravel need gravity, correct loot, own art and actual ordinary codec |
+| Generic leaves | 1 / 4,247 | Missing Java state, decay, shears and loot |
+| Fluids | 1 / 4 | No verified Java level/simulation |
+| Ores | 2 / 194 | Coal ordinary save refusal at this source snapshot; copper ordinary material and variable loot unsupported. No ore shortcuts. Later separate ore work may change this receipt. |
+| Plants | 5 / 333 | Poppy/dandelion/grass/cane/pumpkin: missing actual ordinary models/state/biology/instant break or item path |
+| Attachments | 1 / 17 | Glow lichen: missing Java face flags, support, lighting and loot. |
+
+Status totals: host empty 71,830; host plain 102,470; conditional host 299; blocked runtime 17,549; blocked state 4,460. No full sample is admitted: `game_admission:false`. A compiled loot program and an existing named item alone are not connected gameplay; static shape facts are not a model or dynamic simulation. This audit does not claim the separately scoped lower geology or ore changes are already shipped, nor duplicate those changes. No game code, profile, world, data pack, texture asset, external binary or generated raw chunk is added by this matrix.

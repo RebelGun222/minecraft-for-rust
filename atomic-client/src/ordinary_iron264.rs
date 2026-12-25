@@ -1,13 +1,18 @@
-//! Narrow ordinary iron-ore / verified pickaxe admission, not generic worldgen.
-//! Iron ore table mcmeta 7161196877ca83314bf2ebf209f4def73fe0456f,
+//! Narrow ordinary coal/iron ore and verified pickaxe admission, not generic worldgen.
+//! Coal and iron ore tables mcmeta 7161196877ca83314bf2ebf209f4def73fe0456f,
 //! Minestom 26.4-rv1 (whole block-table structural equality, atomic264_loot.py).
 //! The ordinary shared 26.4 program resolves the whole iron loot table.
 //! This module supplies only the verified plain/dry harvest plan.
 use crate::{
+    Material,
     catalog::{Item, catalog},
     harvest264::{HarvestPlan, dry_plan},
     survival::Stack,
 };
+
+pub(super) fn ore(block: Material) -> bool {
+    matches!(block, Material::CoalOre | Material::IronOre)
+}
 
 pub(super) fn named_pick(item: Option<Item>) -> bool {
     matches!(
@@ -28,7 +33,7 @@ pub(super) fn plan(block: &str, held: Option<Stack>) -> Result<HarvestPlan, Stri
     if held.is_some_and(|s| {
         !matches!(s.item, Item::WoodenPickaxe | Item::StonePickaxe) && !named_pick(Some(s.item))
     }) {
-        return Err("Ordinary iron harvest: held item/tool context is unsupported".into());
+        return Err("Ordinary ore harvest: held item/tool context is unsupported".into());
     }
     let held_key = held.map(|s| catalog().item(s.item).java_key.as_str());
     dry_plan(block, held_key, held.map_or(0, |s| s.wear))
@@ -99,7 +104,7 @@ mod tests {
 
     #[test]
     fn airborne_exact_iron_harvest_fails_without_edit_or_wear_and_resets_progress() {
-        let (mut w, mut s) = Survival::new_ordinary();
+        let (mut w, mut s) = Survival::new_ordinary_legacy();
         let cell = [6, 1, 1];
         s.add(Item::StonePickaxe, 1);
         assert_eq!(
@@ -170,7 +175,7 @@ mod tests {
     fn v10_first_log_axis_backup_is_exact_and_retains_new_ore() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("survival.json");
-        let (mut w, mut s) = Survival::open(&p).unwrap();
+        let (mut w, mut s) = Survival::new_ordinary_legacy();
         assert_eq!(s.mine(&mut w, Some([0, 2, 4]), true, 8, 60), Mining::Broken);
         assert_eq!(s.pickup([0.5, 1.0, 5.5], 10), 1);
         s.save(&w, &p).unwrap();
@@ -191,7 +196,7 @@ mod tests {
     fn new_normal_ore_schema_cannot_be_read_as_old_or_mine() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("survival.json");
-        let (w, s) = Survival::open(&p).unwrap();
+        let (w, s) = Survival::new_ordinary_legacy();
         assert_eq!(w.material([6, 1, 2]), Some(Material::IronOre));
         s.save(&w, &p).unwrap();
         let old = std::fs::read(&p).unwrap();

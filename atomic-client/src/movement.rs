@@ -18,7 +18,7 @@ impl Player {
         let floor = world
             .cells()
             .filter(|&cell| world.gate(cell).is_none_or(|gate| !gate.open))
-            .min_by_key(|&[x, y, z]| (x * x + (z - 5).pow(2), -y));
+            .min_by_key(|&[x, y, z]| (world.deep_geology && y<0, x * x + (z - 5).pow(2), -y));
         let feet = match floor {
             Some(cell @ [x, y, z]) => {
                 let top = if world.gate(cell).is_some() {
@@ -187,7 +187,7 @@ impl Player {
             if self.resolve(world, delta, half_step).y != delta.y {
                 self.speed_y = 0.;
             }
-            if self.feet.y < -12. {
+            if self.feet.y < world.void_y() {
                 *self = Self::spawn(world);
                 break;
             }
@@ -202,6 +202,22 @@ mod tests {
         for _ in 0..n {
             p.tick(w, dir, false, 0.05);
         }
+    }
+    #[test]
+    fn temporary_geology_player_falls_below_old_void_and_respawns_only_at_new_void() {
+        let (mut w,_)=crate::survival::Survival::new_ordinary_v14().unwrap();
+        let mut p=Player::spawn(&w);
+        assert_eq!(p.feet,vec3(0.5,1.0,5.5));
+        for y in -20..=0 { assert!(w.set([0,y,5],false)); }
+        run(&mut p,&w,Vec3::ZERO,70);
+        assert!(p.feet.y< -12. && p.feet.y>=-20.);
+        assert!(!p.flying);
+        for y in -32..-20 { assert!(w.set([0,y,5],false)); }
+        run(&mut p,&w,Vec3::ZERO,80);
+        assert_eq!(p.feet,Player::spawn(&w).feet);
+        assert!(p.feet.y>=1.);
+        assert!(!p.flying);
+        assert_ne!([p.feet.x,p.feet.z],[0.5,5.5]);
     }
     #[test]
     fn walk_has_constant_diagonal_speed_and_ignores_vertical_input() {

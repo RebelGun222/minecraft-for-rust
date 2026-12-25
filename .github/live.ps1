@@ -324,7 +324,7 @@ function Test-LocalPacks($Game,$Launcher) {
     $bw=$bad.MainWindowHandle
     Wait-UpdateLog "$root/start.log" 'Atomic resources: Invalid 0/12' ($n+1)
     Select-World $bw 1
-    Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 16x16 / Placeholder'
+    Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 16x16 / LicensedDonor'
     if ((Get-FileHash $canonical).Hash -ne $badHash -or (Get-FileHash $world).Hash -ne $worldBefore) {
         throw 'Invalid package blocked play or changed existing files'
     }
@@ -453,14 +453,21 @@ function Test-NewMenu($Game,$Launcher) {
     Send-Key $mw 13 0x1c # accept name
     Send-MenuClick $mw 344 92 115 # actual Survival mode
     $namedRoot=Join-Path (Split-Path $world) 'created/world-0001'
+    $namedGeoReady=Get-MarkerCount 'Atomic GUI ordinary frame ready: geology v15'
     Send-MenuClick $mw 136 232 115 # Create
     Wait-UpdateLog "$root/start.log" 'Atomic client camera FOV: 50'
     Wait-UpdateLog "$root/start.log" 'Atomic client world: Survival'
     $meta=Get-Content -Raw (Join-Path $namedRoot 'meta.json')|ConvertFrom-Json
     if ($meta.name -ne 'Menu Sample' -or $meta.mode -ne 'survival') {throw ("Name/mode was not applied to the separate created world: found name '{0}', mode '{1}'" -f $meta.name,$meta.mode)}
+    if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
+        Wait-UpdateLog "$root/start.log" 'Atomic GUI ordinary frame ready: geology v15' ($namedGeoReady+1)
+    }
     $namedPath=Join-Path $namedRoot 'world.json'
     $stamp=(Save-And-Read $mw $namedPath)
     if (!$stamp.world -or $stamp.slots.Count -ne 9) {throw 'Named survival world not playable'}
+    if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
+        Assert-InitialGeologyRoster264 (Get-FreshGeologyRoster264 $stamp)
+    }
     Send-Key $mw 27 0x01
     Wait-UpdateLog "$root/start.log" 'Atomic client pause screen: Pause'
     Send-MenuClick $mw 344 92 115 # World Options entry under Pause
@@ -482,8 +489,12 @@ function Test-NewMenu($Game,$Launcher) {
     Wait-UpdateLog "$root/start.log" 'Atomic client menu prefs: En 50 115' 2
     Open-MenuPage $rw 240 163 'Solo' 115
     $n=Get-MarkerCount 'Atomic client world: Survival'
+    $namedGeoReady=Get-MarkerCount 'Atomic GUI ordinary frame ready: geology v15'
     Send-MenuClick $rw 136 162 115 # first created world, not a template
     Wait-UpdateLog "$root/start.log" 'Atomic client world: Survival' ($n+1)
+    if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
+        Wait-UpdateLog "$root/start.log" 'Atomic GUI ordinary frame ready: geology v15' ($namedGeoReady+1)
+    }
     $null=Save-And-Read $rw $namedPath
     if ((Get-FileHash $namedPath).Hash -ne $namedHash) {throw 'Named world did not reopen unchanged'}
     Send-Key $rw 27 0x01
@@ -1777,6 +1788,12 @@ try {
                 if (Test-Path -LiteralPath $file) {Remove-Item -LiteralPath $file}
             }
         }
+        if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
+            . "$PSScriptRoot/atomic-loot-program264.ps1"
+            . "$PSScriptRoot/atomic-independent-fixture264.ps1"
+            . "$PSScriptRoot/atomic-fresh-geology264.ps1"
+            Test-NormalFreshGeology264 $launcher
+        }
         Test-NormalStoneSave $launcher
         if ($env:ATOMIC_VERIFY_LOOT264 -eq '1') {
             . "$PSScriptRoot/atomic-loot-program264.ps1"
@@ -1946,9 +1963,22 @@ try {
         Write-Host 'Creative mode placed a Z log from a face click, saved it, and reopened it. Pre-v3 file bytes match.'
         $oldWorld = (Get-FileHash $world).Hash
         Start-Sleep 1
+        $survivalPath = Join-Path (Split-Path $world) 'survival.json'
+        $frozenV10Hash=$null
+        if ($env:ATOMIC_VERIFY_FRESH_GEOLOGY264 -eq '1') {
+            # The separate actual fresh v15 scenario checked the old 800ms
+            # short-hit behavior against the new generated world. Preserve
+            # the entire existing v10→inner-v3 rollback route using a real
+            # prior Atomic writer's exact output, not reinterpret v15 as v10.
+            if (Test-Path -LiteralPath $survivalPath) {throw 'Expected empty synthetic legacy survival location'}
+            $frozen=Join-Path $PSScriptRoot 'fixtures/frozen-v10-starter-65046de0.json'
+            $frozenV10Hash='B2E8943F7BD5726CB05E79EDA7AB577F249BC0FEBE8F9E7B4D717A3561E0B2A7'
+            if ((Get-FileHash -LiteralPath $frozen).Hash -cne $frozenV10Hash) {throw 'Frozen v10 original writer fixture changed'}
+            [IO.File]::WriteAllBytes($survivalPath,[IO.File]::ReadAllBytes($frozen))
+        }
         $survival = Start-Client $launcher
         Select-World $survival.MainWindowHandle 2
-        $survivalPath = Join-Path (Split-Path $world) 'survival.json'
+        if ($frozenV10Hash -and (Get-FileHash -LiteralPath $survivalPath).Hash -cne $frozenV10Hash) {throw 'Opening legacy v10 changed original writer bytes'}
         $sw = $survival.MainWindowHandle
         Start-Sleep 2
         Send-Key $sw 13 0x1c
@@ -1957,6 +1987,7 @@ try {
         # a new side log nor a dropped (but uncollected) item can hide a regression.
         $baseline = Save-And-Read $sw $survivalPath
         $baselineHash = (Get-FileHash -LiteralPath $survivalPath).Hash
+        if ($frozenV10Hash -and $baselineHash -cne $frozenV10Hash) {throw 'F5 silently rewrote unchanged frozen v10 before the rollback test'}
         $expectedLogs = '0,1,2;0,1,3;0,2,4;4,1,1;5,1,1'
         $orderedLogs = @($baseline.world.materials | Where-Object { $_[1] -eq 'wood' } |
             ForEach-Object { $_[0] -join ',' } | Sort-Object) -join ';'

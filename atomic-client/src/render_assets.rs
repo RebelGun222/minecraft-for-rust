@@ -2,7 +2,7 @@
 //! inventory IDs. Source selection changes pixels, never mechanics/save data.
 use crate::{
     Axis, Cell, Material, Tile, app,
-    catalog::Item,
+    catalog::{Item, catalog},
     resource_packs::{Key, LocalPack, read_exact_owned, read_exact_shared, shared_texture_keys},
 };
 use image::RgbaImage;
@@ -39,6 +39,8 @@ const ICONS: [Key; 5] = [
 pub enum Source {
     Own,
     LocalPack,
+    /// Original licensed procedural source (not a user pack or an Atomic-authored swatch).
+    LicensedDonor,
     Placeholder,
 }
 #[derive(Clone, Default)]
@@ -124,6 +126,11 @@ pub fn block_pixels(art: &ArtInput, legacy: Option<&RgbaImage>, key: Key) -> Pix
     if let Some(exact) = own(art, key) {
         return exact;
     }
+    if crate::ore_visual264::has_texture(key.relative_path()) {
+        if let Some(rgba)=art.root.as_deref().and_then(|root| crate::resource_packs::read_owned_atomic_surface(root,key.relative_path())) {
+            return Pixels { rgba, source: Source::Own };
+        }
+    }
     if key == Key::GrassTop
         && let Some(rgba) = legacy
     {
@@ -138,6 +145,9 @@ pub fn block_pixels(art: &ArtInput, legacy: Option<&RgbaImage>, key: Key) -> Pix
     {
         return pixels;
     }
+    if let Some(rgba) = crate::ore_visual264::texture_pixels(key.relative_path()) {
+        return Pixels { rgba, source: Source::LicensedDonor };
+    }
     let (tile, source) =
         built_in.map_or((fallback(key), Source::Placeholder), |t| (t, Source::Own));
     Pixels {
@@ -148,14 +158,67 @@ pub fn block_pixels(art: &ArtInput, legacy: Option<&RgbaImage>, key: Key) -> Pix
     }
 }
 pub fn icon_pixels(art: &ArtInput, key: Key) -> Option<Pixels> {
-    if !ICONS.contains(&key) {
+    if !ICONS.contains(&key) && !Key::ADDITIONAL_ITEM_FROM_PACK.contains(&key) {
         return None;
     }
-    own(art, key).or_else(|| external(art, key))
+    own(art, key).or_else(|| external(art, key)).or_else(|| {
+        crate::mineral_icon264::texture_pixels(key.relative_path()).map(|rgba|Pixels {
+            rgba, source:Source::LicensedDonor,
+        })
+    })
+}
+
+// Deliberately exact full registry IDs, never prefixes or a name inferred
+// from initials. Legacy aliases resolve through catalog().item first.
+fn sprite_key(java_key:&str)->Option<Key> {
+    Some(match java_key {
+        "minecraft:stick"=>Key::Stick,
+        "minecraft:coal"=>Key::Coal,
+        "minecraft:raw_iron"=>Key::RawIron,
+        "minecraft:wooden_pickaxe"=>Key::WoodenPickaxe,
+        "minecraft:stone_pickaxe"=>Key::StonePickaxe,
+        "minecraft:iron_ingot"=>Key::IronIngot,
+        "minecraft:gold_ingot"=>Key::GoldIngot,
+        "minecraft:copper_ingot"=>Key::CopperIngot,
+        "minecraft:raw_gold"=>Key::RawGold,
+        "minecraft:raw_copper"=>Key::RawCopper,
+        "minecraft:diamond"=>Key::Diamond,
+        "minecraft:emerald"=>Key::Emerald,
+        "minecraft:lapis_lazuli"=>Key::LapisLazuli,
+        "minecraft:amethyst_shard"=>Key::AmethystShard,
+        "minecraft:redstone"=>Key::Redstone,
+        "minecraft:charcoal"=>Key::Charcoal,
+        _=>return None,
+    })
+}
+enum ItemVisual {
+    Sprite(Key),
+    LegacyOre(Material),
+    SharedOre(&'static crate::shared_cubes::CubeEntry),
+}
+fn item_visual(java_key:&str)->Option<ItemVisual> {
+    if let Some(key)=sprite_key(java_key) {return Some(ItemVisual::Sprite(key));}
+    match java_key {
+        "minecraft:coal_ore"=>Some(ItemVisual::LegacyOre(Material::CoalOre)),
+        "minecraft:iron_ore"=>Some(ItemVisual::LegacyOre(Material::IronOre)),
+        key=>crate::ordinary_ores264::cube(key).map(ItemVisual::SharedOre),
+    }
+}
+fn mineral_backdrop(key:Key,source:Source)->Option<[u8;3]> {
+    if source!=Source::LicensedDonor {return None;}
+    // Measured against the selected inventory cell #53576b. Preserve the
+    // exact cutout and separate its darkest/brightest opaque texels from UI.
+    match key {
+        Key::Coal|Key::Charcoal=>Some([157,165,179]),
+        Key::LapisLazuli=>Some([220,224,230]),
+        Key::CopperIngot|Key::Emerald|Key::AmethystShard|Key::Redstone|
+        Key::RawIron|Key::RawGold|Key::RawCopper=>Some([6,8,12]),
+        _=>None,
+    }
 }
 fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
     let path = key.strip_prefix("block/")?.strip_suffix(".png")?;
-    if crate::shared_cubes::CubeRegistry::embedded()
+    if !crate::ore_visual264::has_texture(key) && crate::shared_cubes::CubeRegistry::embedded()
         .by_atomic(&format!("atomic:{path}"))
         .is_some_and(|r| r.creative_version() >= 8)
     {
@@ -177,9 +240,16 @@ fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
             source: Source::Own,
         });
     }
-    Some(Pixels {
-        rgba: art.pack.shared_image(key)?.clone(),
-        source: Source::LocalPack,
+    if crate::ore_visual264::has_texture(key) {
+        if let Some(rgba)=art.root.as_deref().and_then(|root| crate::resource_packs::read_owned_atomic_surface(root,key)) {
+            return Some(Pixels { rgba, source: Source::Own });
+        }
+    }
+    if let Some(rgba)=art.pack.shared_image(key) {
+        return Some(Pixels { rgba: rgba.clone(), source: Source::LocalPack });
+    }
+    crate::ore_visual264::texture_pixels(key).map(|rgba|Pixels {
+        rgba, source: Source::LicensedDonor,
     })
 }
 
@@ -303,7 +373,8 @@ fn expansion_placeholder(key: &str) -> Option<RgbaImage> {
 /// ordinary family. Named user-authorized artwork keeps existing precedence
 /// at actual upload; this does not read or alter any user's resource pack.
 pub(crate) fn has_original_shared_surface(entry:&crate::shared_cubes::CubeEntry)->bool{
-    expansion_placeholder(entry.texture(crate::shared_cubes::Face::PositiveY)).is_some()
+    crate::ore_visual264::has_surface(entry.java_key()) ||
+        expansion_placeholder(entry.texture(crate::shared_cubes::Face::PositiveY)).is_some()
 }
 pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
     if source == Source::Placeholder {
@@ -315,7 +386,7 @@ pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
 
 pub(crate) struct GpuArt {
     blocks: Vec<(Texture2D, Source)>,
-    icons: HashMap<Key, Texture2D>,
+    icons: HashMap<Key, (Texture2D, Source)>,
     shared: HashMap<&'static str, usize>,
 }
 impl GpuArt {
@@ -339,7 +410,8 @@ impl GpuArt {
             .collect();
         let icons = ICONS
             .into_iter()
-            .filter_map(|k| icon_pixels(art, k).map(|p| (k, upload(k, p).0)))
+            .chain(Key::ADDITIONAL_ITEM_FROM_PACK)
+            .filter_map(|k| icon_pixels(art, k).map(|p| (k, upload(k, p))))
             .collect();
         Self {
             blocks,
@@ -355,6 +427,7 @@ impl GpuArt {
     }
     pub fn new_with_ordinary_shared(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
         Self::new_shared_subset(art, legacy, |key| {
+            crate::ore_visual264::has_texture(key) ||
             key.strip_prefix("block/").and_then(|k| k.strip_suffix(".png"))
                 .is_some_and(|k| crate::ordinary_shared264::cube(&format!("minecraft:{k}")).is_some())
         })
@@ -421,15 +494,21 @@ impl GpuArt {
         let (t, source) = &self.blocks[index];
         (index, t, *source)
     }
+    /// A contrasting neutral UI backing only for selected licensed donor
+    /// cutouts. Actual RGBA and all existing user/own art are unchanged.
+    pub(crate) fn item_backdrop(&self,item:Item)->Option<[u8;3]> {
+        let key=sprite_key(catalog().item(item).java_key.as_str())?;
+        let (_,source)=self.icons.get(&key)?;
+        mineral_backdrop(key,*source)
+    }
     pub fn item(&self, item: Item) -> Option<&Texture2D> {
-        self.icons.get(&match item {
-            Item::Stick => Key::Stick,
-            Item::Coal => Key::Coal,
-            Item::RawIron => Key::RawIron,
-            Item::WoodenPickaxe => Key::WoodenPickaxe,
-            Item::StonePickaxe => Key::StonePickaxe,
-            _ => return None,
-        })
+        // Existing admitted ore-block item representations only; no extra
+        // ore block gains placement/loot just because a visual exists.
+        match item_visual(catalog().item(item).java_key.as_str())? {
+            ItemVisual::Sprite(key)=>self.icons.get(&key).map(|(tex,_)|tex),
+            ItemVisual::LegacyOre(material)=>Some(self.face(material,[0,1,0],Axis::Y).1),
+            ItemVisual::SharedOre(cube)=>self.shared_face(cube.texture(crate::shared_cubes::Face::PositiveY)).map(|(_,tex,_)|tex),
+        }
     }
 }
 
@@ -448,6 +527,157 @@ mod shared_tests {
         let mut bytes = Cursor::new(Vec::new());
         image.write_to(&mut bytes, ImageOutputFormat::Png).unwrap();
         bytes.into_inner()
+    }
+
+    #[test]
+    fn mineral_items_use_exact_catalog_ids_and_admitted_ore_face_bindings() {
+        let source=include_str!("../../tools/ore-visual264/reference-items.tsv");
+        for line in source.lines() {
+            let leaf=line.split('\t').next().unwrap();
+            let java=format!("minecraft:{leaf}");
+            let i=catalog().item_from_java(&java).unwrap();
+            let Some(ItemVisual::Sprite(key))=item_visual(&catalog().item(i).java_key) else {panic!("missing sprite {java}")};
+            assert_eq!(key.relative_path(),format!("item/{leaf}.png"));
+            assert!(icon_pixels(&ArtInput::default(),key).is_some());
+        }
+        for (java,kind) in [("minecraft:coal_ore",Material::CoalOre),("minecraft:iron_ore",Material::IronOre)] {
+            let i=catalog().item_from_java(java).unwrap();
+            assert!(matches!(item_visual(&catalog().item(i).java_key),Some(ItemVisual::LegacyOre(k)) if k==kind));
+        }
+        for java in ["minecraft:gold_ore","minecraft:diamond_ore","minecraft:emerald_ore","minecraft:deepslate_coal_ore","minecraft:deepslate_iron_ore","minecraft:deepslate_gold_ore","minecraft:deepslate_diamond_ore","minecraft:deepslate_emerald_ore"] {
+            let i=catalog().item_from_java(java).unwrap();
+            let Some(ItemVisual::SharedOre(cube))=item_visual(&catalog().item(i).java_key) else {panic!("missing shared ore {java}")};
+            assert_eq!(cube.java_key(),java);
+            let key=cube.texture(crate::shared_cubes::Face::PositiveY);
+            assert!(shared_texture_keys().contains(key));
+            assert_eq!(shared_block_pixels(&ArtInput::default(),key).unwrap().source,Source::LicensedDonor);
+        }
+        for java in ["minecraft:diamond_sword","minecraft:copper_ore","atomic:coal","minecraft:coal_ore_fake"] {assert!(item_visual(java).is_none());}
+    }
+    #[test]
+    fn mineral_icon_own_pack_donor_precedence_and_coverage_unchanged() {
+        let home=tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join("textures/item")).unwrap();
+        let pack_path=home.path().join(crate::resource_packs::ARCHIVE_NAME);
+        let keys=Key::SUPPORTED_FROM_PACK.into_iter().chain(Key::SUPPLEMENTAL_FROM_PACK).chain(Key::ADDITIONAL_ITEM_FROM_PACK);
+        let mut zip=ZipWriter::new(fs::File::create(&pack_path).unwrap());
+        zip.start_file("pack.mcmeta",SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        for key in keys {
+            zip.start_file(format!("assets/minecraft/textures/{}",key.relative_path()),SimpleFileOptions::default()).unwrap();
+            zip.write_all(&rgba_png(77)).unwrap();
+        }
+        zip.finish().unwrap();
+        let art=ArtInput{root:Some(home.path().to_path_buf()),pack:Arc::new(LocalPack::scan(home.path()))};
+        assert_eq!(art.pack.status,crate::resource_packs::PackStatus::Active);
+        assert_eq!(art.pack.loaded(),12);
+        assert_eq!(art.pack.supplemental_loaded(),3);
+        assert_eq!(art.pack.rejected,0);
+        for key in [Key::Coal,Key::RawIron].into_iter().chain(Key::ADDITIONAL_ITEM_FROM_PACK) {
+            let file=home.path().join("textures").join(key.relative_path());
+            fs::write(&file,rgba_png(211)).unwrap();
+            let own=icon_pixels(&art,key).unwrap();
+            assert_eq!(own.source,Source::Own);
+            assert_eq!(*own.rgba.get_pixel(0,0),Rgba([211,37,91,255]));
+            fs::remove_file(file).unwrap();
+            let local=icon_pixels(&art,key).unwrap();
+            assert_eq!(local.source,Source::LocalPack);
+            assert_eq!(*local.rgba.get_pixel(0,0),Rgba([77,37,91,255]));
+            let donor=icon_pixels(&ArtInput::default(),key).unwrap();
+            assert_eq!(donor.source,Source::LicensedDonor);
+            assert_eq!(donor.rgba,crate::mineral_icon264::texture_pixels(key.relative_path()).unwrap());
+        }
+        for key in [Key::Stick,Key::WoodenPickaxe,Key::StonePickaxe] {assert!(icon_pixels(&ArtInput::default(),key).is_none());}
+        assert!(icon_pixels(&ArtInput::default(),Key::Stone).is_none());
+        let invalid=tempfile::tempdir().unwrap();
+        let mut zip=ZipWriter::new(fs::File::create(invalid.path().join(crate::resource_packs::ARCHIVE_NAME)).unwrap());
+        zip.start_file("pack.mcmeta",SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        for key in Key::SUPPORTED_FROM_PACK.into_iter().chain(Key::SUPPLEMENTAL_FROM_PACK) {
+            zip.start_file(format!("assets/minecraft/textures/{}",key.relative_path()),SimpleFileOptions::default()).unwrap();
+            zip.write_all(&rgba_png(77)).unwrap();
+        }
+        zip.start_file("assets/minecraft/textures/item/redstone.png",SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"not a PNG").unwrap();
+        zip.finish().unwrap();
+        let art=ArtInput{root:None,pack:Arc::new(LocalPack::scan(invalid.path()))};
+        assert_eq!(art.pack.status,crate::resource_packs::PackStatus::Active);
+        assert_eq!((art.pack.loaded(),art.pack.supplemental_loaded(),art.pack.rejected),(12,3,0));
+        assert_eq!(icon_pixels(&art,Key::Redstone).unwrap().source,Source::LicensedDonor);
+    }
+    #[test]
+    fn mineral_donor_backdrops_have_measurable_contrast_without_touching_user_pixels() {
+        fn lum(c:[u8;3])->f32 {
+            let [r,g,b]=c.map(|v| {let v=f32::from(v)/255.;if v<=0.04045 {v/12.92}else{((v+0.055)/1.055).powf(2.4)}});
+            0.2126*r+0.7152*g+0.0722*b
+        }
+        for key in [Key::Coal,Key::RawIron].into_iter().chain(Key::ADDITIONAL_ITEM_FROM_PACK) {
+            for source in [Source::Own,Source::LocalPack,Source::Placeholder] {assert!(mineral_backdrop(key,source).is_none());}
+            let background=lum(mineral_backdrop(key,Source::LicensedDonor).unwrap_or([83,87,107]));
+            let rgba=crate::mineral_icon264::texture_pixels(key.relative_path()).unwrap();
+            let min=rgba.pixels().filter(|p|p[3]==255).map(|p|{
+                let fg=lum([p[0],p[1],p[2]]);
+                (fg.max(background)+0.05)/(fg.min(background)+0.05)
+            }).fold(f32::INFINITY,f32::min);
+            eprintln!("Original mineral icon {} minimum foreground contrast on rendered backing/selected slot: {min:.2}:1",key.relative_path());
+            assert!(min>3.,"donor mineral icon contrast");
+        }
+        for key in [Key::Diamond,Key::IronIngot,Key::GoldIngot] {assert!(mineral_backdrop(key,Source::LicensedDonor).is_none());}
+    }
+
+    #[test]
+    fn all_ore_donor_faces_preserve_explicit_own_and_local_precedence() {
+        let home = tempfile::tempdir().unwrap();
+        let pack_path=home.path().join(crate::resource_packs::ARCHIVE_NAME);
+        fs::create_dir_all(home.path().join("textures/block")).unwrap();
+        fs::create_dir_all(home.path().join("assets/atomic/textures/block")).unwrap();
+        let mut zip=ZipWriter::new(fs::File::create(&pack_path).unwrap());
+        zip.start_file("pack.mcmeta",SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        for key in crate::ore_visual264::texture_keys() {
+            assert!(shared_texture_keys().contains(key));
+            zip.start_file(format!("assets/minecraft/textures/{key}"),SimpleFileOptions::default()).unwrap();
+            zip.write_all(&rgba_png(77)).unwrap();
+            fs::write(home.path().join("textures").join(key),rgba_png(211)).unwrap();
+            fs::write(home.path().join("assets/atomic/textures").join(key),rgba_png(166)).unwrap();
+        }
+        zip.finish().unwrap();
+        let art=ArtInput{root:Some(home.path().to_path_buf()),pack:Arc::new(LocalPack::scan(home.path()))};
+        assert_eq!(art.pack.loaded(),2); // pre-existing core denominator is unchanged
+        assert_eq!(art.pack.supplemental_loaded(),0);
+        let empty=ArtInput::default();
+        for key in crate::ore_visual264::texture_keys() {
+            let donor=shared_block_pixels(&empty,key).unwrap();
+            assert_eq!(donor.source,Source::LicensedDonor);
+            assert_eq!(donor.rgba,crate::ore_visual264::texture_pixels(key).unwrap());
+            let legacy=match key {
+                "block/coal_ore.png"=>Some((Key::CoalOre,Material::CoalOre)),
+                "block/iron_ore.png"=>Some((Key::IronOre,Material::IronOre)),
+                _=>None,
+            };
+            let check=|art:&ArtInput,source:Source,pixel:u8| {
+                let found=shared_block_pixels(art,key).unwrap();
+                assert_eq!(found.source,source);
+                if source!=Source::LicensedDonor {assert_eq!(*found.rgba.get_pixel(0,0),Rgba([pixel,37,91,255]));}
+                if let Some((id,material))=legacy {
+                    let direct=block_pixels(art,None,id);
+                    assert_eq!(direct.source,source);
+                    assert_eq!(direct.rgba,found.rgba);
+                    assert_eq!(face_tint(material,source),[1.;3]);
+                }
+            };
+            check(&art,Source::Own,211);
+            fs::remove_file(home.path().join("textures").join(key)).unwrap();
+            check(&art,Source::Own,166);
+            fs::remove_file(home.path().join("assets/atomic/textures").join(key)).unwrap();
+            check(&art,Source::LocalPack,77);
+            check(&empty,Source::LicensedDonor,0);
+        }
+        assert_eq!(block_pixels(&empty,None,Key::Stone).source,Source::Own);
+        assert_eq!(block_pixels(&empty,None,Key::CoalBlock).source,Source::Placeholder);
+        assert_ne!(face_tint(Material::CoalOre,Source::Placeholder),[1.;3]);
+        assert!(shared_block_pixels(&empty,"block/../coal_ore.png").is_none());
+        assert!(shared_block_pixels(&empty,"block/ancient_debris.png").is_none());
     }
 
     #[test]

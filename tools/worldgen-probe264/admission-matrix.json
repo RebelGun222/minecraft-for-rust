@@ -1,0 +1,1809 @@
+{
+  "asset_sha256": {
+    "block-shapes-26.4.json": "5bc16049502231ccd506f635f52114c37335dc8ece1aede0e059f7280775a972",
+    "catalog-v1.json": "e032017c3456a11e367db89c3abb75136d6ffb7b9f24ae4091801f8cafbf3218",
+    "creative-masonry-26.4.json": "5b778c2e427b3fd869dadb2260568659339779ee00348013dccea68d086ea5df",
+    "harvest-26.4.json": "e1cbba1d89a7bf17120e2af5cc1236e0445092d17a471f6a981baed406f252db",
+    "loot-index-26.4.json": "4a1fcf56b401069d5a9cc3c059da877c1d995ae59f4296a9040cdeeae0aaf85d",
+    "loot-programs-26.4.json": "69a9978523012d0b6ecc65744390ceed56c1434c44440cca4ac4136f5fd8b9ab",
+    "ordinary-shared-26.4.json": "ff7081aac97406e8b6bed7b5d7129623014b62f3e169735a3b8b8c83bb967cd1",
+    "registry-26.4.json": "f98ccfa256aeed700da6585dd883d98a990502c2c81621df02b53354052c42c5"
+  },
+  "block_source_sha256": "9021898f43c104cd5ef601785229e4083071ab73654aa695625e121012252231",
+  "cells": 196608,
+  "chunks": {
+    "sample-42--1-3-0.bin": {
+      "cells": 32768,
+      "counts": {
+        "0:0": 19037,
+        "18:0": 143,
+        "1:0": 7907,
+        "28:0": 22,
+        "29:0": 16,
+        "2:0": 3013,
+        "30:0": 39,
+        "35:0": 11,
+        "36:0": 6,
+        "3:0": 985,
+        "4:0": 25,
+        "5:0": 78,
+        "6:0": 1166,
+        "72:0": 4,
+        "74:0": 312,
+        "94:0": 1,
+        "9:0": 3
+      },
+      "seed": "42",
+      "sha256": "d2607fc6f71a27876fa80baa056d6d05defe50707d44ab94d67517ad6fe28e33"
+    },
+    "sample-42-0-2-0.bin": {
+      "cells": 32768,
+      "counts": {
+        "0:0": 572,
+        "18:0": 252,
+        "1:0": 29654,
+        "2:0": 363,
+        "3:0": 4,
+        "4:0": 118,
+        "72:0": 822,
+        "74:0": 590,
+        "76:0": 378,
+        "7:0": 4,
+        "94:0": 7,
+        "9:0": 4
+      },
+      "seed": "42",
+      "sha256": "790ce450928ea34b150481a641be91ebd9e68ec4d448f95e6dd2afc2f76334be"
+    },
+    "sample-42-0-3-0.bin": {
+      "cells": 32768,
+      "counts": {
+        "0:0": 17388,
+        "18:0": 13,
+        "1:0": 9486,
+        "28:0": 20,
+        "29:0": 15,
+        "2:0": 2894,
+        "30:0": 36,
+        "35:0": 1,
+        "36:0": 6,
+        "3:0": 983,
+        "4:0": 27,
+        "5:0": 72,
+        "6:0": 1095,
+        "72:0": 352,
+        "74:0": 1,
+        "76:0": 261,
+        "94:0": 1,
+        "9:0": 117
+      },
+      "seed": "42",
+      "sha256": "c7b75168f4af53d1bcd614ddc1efc4f5a9a8d96fca27627e91f616f01491cb55"
+    },
+    "sample-43--1-3-0.bin": {
+      "cells": 32768,
+      "counts": {
+        "0:0": 19413,
+        "18:0": 2,
+        "1:0": 7406,
+        "28:0": 10,
+        "29:0": 13,
+        "2:0": 2747,
+        "30:0": 49,
+        "35:0": 5,
+        "36:0": 5,
+        "3:0": 968,
+        "4:0": 23,
+        "5:0": 95,
+        "6:0": 1231,
+        "72:0": 561,
+        "76:0": 240
+      },
+      "seed": "43",
+      "sha256": "a24c417fafa9d61a555599fa48dcebf7b3ed4bb38cc0e74b10c37d6893795ac0"
+    },
+    "sample-43-0-2-0.bin": {
+      "cells": 32768,
+      "counts": {
+        "0:0": 2514,
+        "18:0": 279,
+        "1:0": 26816,
+        "2:0": 225,
+        "49:0": 4,
+        "72:0": 491,
+        "74:0": 759,
+        "76:0": 1641,
+        "94:0": 6,
+        "9:0": 33
+      },
+      "seed": "43",
+      "sha256": "9ff6b49187b445dd8712e93711a21c1f47725b1093b581ee090efeda8aee6d6c"
+    },
+    "sample-43-0-3-0.bin": {
+      "cells": 32768,
+      "counts": {
+        "0:0": 12906,
+        "18:0": 6,
+        "1:0": 13660,
+        "28:0": 14,
+        "29:0": 13,
+        "2:0": 3120,
+        "30:0": 51,
+        "36:0": 1,
+        "3:0": 1024,
+        "5:0": 54,
+        "6:0": 755,
+        "72:0": 659,
+        "74:0": 172,
+        "76:0": 298,
+        "94:0": 2,
+        "9:0": 33
+      },
+      "seed": "43",
+      "sha256": "b6d1d0299dca93372f07ada95f8f1d88a89f2168999b89dae2daf1efabde332d"
+    }
+  },
+  "donor_pin": "4ac206015d13bf7475ecbd3648a648ca767d7bae",
+  "family_cells": {
+    "attachment": 17,
+    "empty": 71830,
+    "falling": 888,
+    "fluid": 4,
+    "ore": 194,
+    "plants": 333,
+    "rocks": 102470,
+    "surface": 16326,
+    "tree": 4546
+  },
+  "game_admission": false,
+  "host_policy_snapshot": "e6e1667b9ddc7aefead4ac81709bca513aecaee2",
+  "rows": [
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 0,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {},
+          "harvest": null,
+          "harvest_excluded": "instant",
+          "item_id": 0,
+          "item_stack": 64,
+          "java_key": "minecraft:air",
+          "loot_index": null,
+          "mapped_properties": {},
+          "mapped_state": 0,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 0,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "not_rendered"
+          }
+        }
+      ],
+      "cells": 71830,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 19037,
+        "sample-42-0-2-0.bin": 572,
+        "sample-42-0-3-0.bin": 17388,
+        "sample-43--1-3-0.bin": 19413,
+        "sample-43-0-2-0.bin": 2514,
+        "sample-43-0-3-0.bin": 12906
+      },
+      "donor_id": 0,
+      "donor_name": "AIR",
+      "donor_state": 0,
+      "explanation": "No stored block; registry item 0 is an empty sentinel, no obtainable item/loot. Keep absence, never unknown-to-air.",
+      "family": "empty",
+      "host_status": "host_empty",
+      "seed_cells": {
+        "42": 36997,
+        "43": 34833
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": {
+            "id": "atomic:stone",
+            "legacy_drop": "atomic:cobblestone",
+            "visual_keys": [
+              "stone",
+              "stone",
+              "stone"
+            ]
+          },
+          "atomic_shared_admission": null,
+          "block_id": 1,
+          "compiled_loot_program_sha256": "5debe1f9b49a5f95946cbbe21ac23200990ab68d7da010cbcf1d316cab8946f5",
+          "default_properties": {},
+          "harvest": [
+            1.5,
+            true
+          ],
+          "harvest_excluded": null,
+          "item_id": 1,
+          "item_stack": 64,
+          "java_key": "minecraft:stone",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools[0]",
+            "sha256": "5debe1f9b49a5f95946cbbe21ac23200990ab68d7da010cbcf1d316cab8946f5"
+          },
+          "mapped_properties": {},
+          "mapped_state": 1,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 1,
+          "state_domains": {},
+          "visual": {
+            "files": {
+              "stone.png": "63f772b8d09015a96a9e1cbb0d8a77ec78e54cb34f349427122b3458267f4b7f"
+            },
+            "kind": "embedded_atomic_own_pixels"
+          }
+        }
+      ],
+      "cells": 94929,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 7907,
+        "sample-42-0-2-0.bin": 29654,
+        "sample-42-0-3-0.bin": 9486,
+        "sample-43--1-3-0.bin": 7406,
+        "sample-43-0-2-0.bin": 26816,
+        "sample-43-0-3-0.bin": 13660
+      },
+      "donor_id": 1,
+      "donor_name": "STONE",
+      "donor_state": 0,
+      "explanation": "Existing Material::Stone; own pixels, plain loot/placement/save. Generated column/world admission remains separate.",
+      "family": "rocks",
+      "host_status": "host_plain",
+      "seed_cells": {
+        "42": 47047,
+        "43": 47882
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": {
+            "id": "atomic:dirt",
+            "legacy_drop": null,
+            "visual_keys": [
+              "dirt",
+              "dirt",
+              "dirt"
+            ]
+          },
+          "atomic_shared_admission": null,
+          "block_id": 9,
+          "compiled_loot_program_sha256": "1ed9d21723d4992ad750c88b64439cb2b358a884e7ada50398572e9c28ef52f7",
+          "default_properties": {},
+          "harvest": [
+            0.5,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 67,
+          "item_stack": 64,
+          "java_key": "minecraft:dirt",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "1ed9d21723d4992ad750c88b64439cb2b358a884e7ada50398572e9c28ef52f7"
+          },
+          "mapped_properties": {},
+          "mapped_state": 10,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 10,
+          "state_domains": {},
+          "visual": {
+            "files": {
+              "dirt.png": "87b0d9521d3cfb0f7284b9c66e88ec03360912e659cc3000ac8b2d0c36336d32"
+            },
+            "kind": "embedded_atomic_own_pixels"
+          }
+        }
+      ],
+      "cells": 12362,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 3013,
+        "sample-42-0-2-0.bin": 363,
+        "sample-42-0-3-0.bin": 2894,
+        "sample-43--1-3-0.bin": 2747,
+        "sample-43-0-2-0.bin": 225,
+        "sample-43-0-3-0.bin": 3120
+      },
+      "donor_id": 2,
+      "donor_name": "DIRT",
+      "donor_state": 0,
+      "explanation": "Existing legacy Dirt renders and saves, but ordinary drop is null; connect exact plain self loot, placeable item/route and tested behavior.",
+      "family": "surface",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 6270,
+        "43": 6092
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": {
+            "id": "atomic:grass",
+            "legacy_drop": null,
+            "visual_keys": [
+              "grass-top",
+              "grass-side",
+              "dirt"
+            ]
+          },
+          "atomic_shared_admission": null,
+          "block_id": 8,
+          "compiled_loot_program_sha256": "7d490f8a2f9699fd0c33b2e8e28bc697d82dc5999ad6c321cc8da74e3fea463a",
+          "default_properties": {
+            "snowy": "false"
+          },
+          "harvest": [
+            0.6,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 66,
+          "item_stack": 64,
+          "java_key": "minecraft:grass_block",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools[0]",
+            "sha256": "7d490f8a2f9699fd0c33b2e8e28bc697d82dc5999ad6c321cc8da74e3fea463a"
+          },
+          "mapped_properties": {
+            "snowy": "false"
+          },
+          "mapped_state": 9,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 9,
+          "state_domains": {
+            "snowy": [
+              "true",
+              "false"
+            ]
+          },
+          "visual": {
+            "files": {
+              "dirt.png": "87b0d9521d3cfb0f7284b9c66e88ec03360912e659cc3000ac8b2d0c36336d32",
+              "grass-side.png": "fe17ef4d7c7a9816f40827c53d65454609bd77c565b528e36d5e34940afb0678",
+              "grass-top.png": "6a14b9f89aa176b87608c6c23b3275ba113bb3ea93c4c07bfcfaf24f5fd8e5a5"
+            },
+            "kind": "embedded_atomic_own_pixels"
+          }
+        }
+      ],
+      "cells": 3964,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 985,
+        "sample-42-0-2-0.bin": 4,
+        "sample-42-0-3-0.bin": 983,
+        "sample-43--1-3-0.bin": 968,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 1024
+      },
+      "donor_id": 3,
+      "donor_name": "GRASS",
+      "donor_state": 0,
+      "explanation": "Existing legacy Grass visual/occupancy and null drop; nonsnowy candidate only, full snow/grass-spread/tool behavior not admitted.",
+      "family": "surface",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 1972,
+        "43": 1992
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 39,
+          "compiled_loot_program_sha256": "51d91873adf116f3dcf49d182205828fd5c31891a1fa30ce4900790ece209e89",
+          "default_properties": {},
+          "harvest": [
+            0.5,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 100,
+          "item_stack": 64,
+          "java_key": "minecraft:sand",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "51d91873adf116f3dcf49d182205828fd5c31891a1fa30ce4900790ece209e89"
+          },
+          "mapped_properties": {},
+          "mapped_state": 121,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 121,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 193,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 25,
+        "sample-42-0-2-0.bin": 118,
+        "sample-42-0-3-0.bin": 27,
+        "sample-43--1-3-0.bin": 23,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 0
+      },
+      "donor_id": 4,
+      "donor_name": "SAND",
+      "donor_state": 0,
+      "explanation": "Plain loot/shape facts exist; need own visual, ordinary ID/item and gravity/update behavior, not a static cube.",
+      "family": "falling",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 170,
+        "43": 23
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": {
+            "id": "atomic:wood",
+            "legacy_drop": "atomic:wood",
+            "visual_keys": [
+              "wood-end",
+              "bark",
+              "wood-end"
+            ]
+          },
+          "atomic_shared_admission": null,
+          "block_id": 51,
+          "compiled_loot_program_sha256": "f9d5edf2c000c3d93a865c8bb112487ed1d1319ed4417f9d127d14084b39a505",
+          "default_properties": {
+            "axis": "y"
+          },
+          "harvest": [
+            2.0,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 175,
+          "item_stack": 64,
+          "java_key": "minecraft:oak_log",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "f9d5edf2c000c3d93a865c8bb112487ed1d1319ed4417f9d127d14084b39a505"
+          },
+          "mapped_properties": {
+            "axis": "y"
+          },
+          "mapped_state": 140,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 140,
+          "state_domains": {
+            "axis": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "visual": {
+            "files": {
+              "bark.png": "cf3f615017ddcc47ba7eb5be2a9d0a2be0aec8e000d019f9ffaa42ec19ddab2b",
+              "wood-end.png": "3d38f20a7f14c0d56c736c9a8b13b8108f13c831b2ddbe2fb2f9be8207eda3ef"
+            },
+            "kind": "embedded_atomic_own_pixels"
+          }
+        }
+      ],
+      "cells": 299,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 78,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 72,
+        "sample-43--1-3-0.bin": 95,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 54
+      },
+      "donor_id": 5,
+      "donor_name": "WOOD",
+      "donor_state": 0,
+      "explanation": "Pinned stamp_tree explicitly oak-like and trunk vertical; donor generic Wood is not a species tag. Existing Atomic oak log axis/loot/own art can host this narrow mapping, not a verified entire tree.",
+      "family": "tree",
+      "host_status": "conditional_host",
+      "seed_cells": {
+        "42": 150,
+        "43": 149
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 94,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {
+            "distance": "7",
+            "persistent": "false",
+            "waterlogged": "false"
+          },
+          "harvest": [
+            0.2,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 227,
+          "item_stack": 64,
+          "java_key": "minecraft:oak_leaves",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools",
+            "sha256": "20915fab943af7e7783a5c28403e7682e842c95f2cabe39935ebc2ad4dd57c5c"
+          },
+          "mapped_properties": null,
+          "mapped_state": null,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 294,
+          "state_domains": {
+            "distance": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7"
+            ],
+            "persistent": [
+              "true",
+              "false"
+            ],
+            "waterlogged": [
+              "true",
+              "false"
+            ]
+          },
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 4247,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 1166,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 1095,
+        "sample-43--1-3-0.bin": 1231,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 755
+      },
+      "donor_id": 6,
+      "donor_name": "LEAVES",
+      "donor_state": 0,
+      "explanation": "Oak-like canopy is a candidate, but donor generic Leaves has no mapped distance/persistent/waterlogged, decay or shears/drop logic.",
+      "family": "tree",
+      "host_status": "blocked_state",
+      "seed_cells": {
+        "42": 2261,
+        "43": 1986
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 37,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {
+            "level": "0"
+          },
+          "harvest": null,
+          "harvest_excluded": "fluid_or_default_waterlogged",
+          "item_id": null,
+          "item_stack": null,
+          "java_key": "minecraft:water",
+          "loot_index": null,
+          "mapped_properties": null,
+          "mapped_state": null,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 89,
+          "state_domains": {
+            "level": [
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12",
+              "13",
+              "14",
+              "15"
+            ]
+          },
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 4,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 0,
+        "sample-42-0-2-0.bin": 4,
+        "sample-42-0-3-0.bin": 0,
+        "sample-43--1-3-0.bin": 0,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 0
+      },
+      "donor_id": 7,
+      "donor_name": "WATER",
+      "donor_state": 0,
+      "explanation": "Donor default byte is not a verified Java fluid level; flowing source, shape/update/collision and own art missing.",
+      "family": "fluid",
+      "host_status": "blocked_state",
+      "seed_cells": {
+        "42": 4,
+        "43": 0
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": {
+            "id": "atomic:coal_ore",
+            "legacy_drop": null,
+            "visual_keys": [
+              "stone",
+              "stone",
+              "stone"
+            ]
+          },
+          "atomic_shared_admission": null,
+          "block_id": 48,
+          "compiled_loot_program_sha256": "f7a421f7496598e8480a06ec6bd9d699dade4ab075fde979abfa35094fc286e3",
+          "default_properties": {},
+          "harvest": [
+            3.0,
+            true
+          ],
+          "harvest_excluded": null,
+          "item_id": 105,
+          "item_stack": 64,
+          "java_key": "minecraft:coal_ore",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools[0]",
+            "sha256": "f7a421f7496598e8480a06ec6bd9d699dade4ab075fde979abfa35094fc286e3"
+          },
+          "mapped_properties": {},
+          "mapped_state": 136,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 136,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "legacy_stone_placeholder_or_authorized_local_pack"
+          }
+        }
+      ],
+      "cells": 190,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 3,
+        "sample-42-0-2-0.bin": 4,
+        "sample-42-0-3-0.bin": 117,
+        "sample-43--1-3-0.bin": 0,
+        "sample-43-0-2-0.bin": 33,
+        "sample-43-0-3-0.bin": 33
+      },
+      "donor_id": 9,
+      "donor_name": "COAL_ORE",
+      "donor_state": 0,
+      "explanation": "Atomic legacy Ore visual key (fallback when no pack); ordinary save decode explicitly excludes CoalOre in this host revision. Actual plain adapter and ordinary acquisition/persistence/XP required.",
+      "family": "ore",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 124,
+        "43": 66
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 42,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {},
+          "harvest": [
+            0.6,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 104,
+          "item_stack": 64,
+          "java_key": "minecraft:gravel",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools[0]",
+            "sha256": "13aaba01451fdb2ff45c9a294045d08039d3f0b76b53d57a2f4455bd551ed9c2"
+          },
+          "mapped_properties": {},
+          "mapped_state": 127,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 127,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 695,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 143,
+        "sample-42-0-2-0.bin": 252,
+        "sample-42-0-3-0.bin": 13,
+        "sample-43--1-3-0.bin": 2,
+        "sample-43-0-2-0.bin": 279,
+        "sample-43-0-3-0.bin": 6
+      },
+      "donor_id": 18,
+      "donor_name": "GRAVEL",
+      "donor_state": 0,
+      "explanation": "Gravity/update behavior, stochastic flint loot, own visual and ordinary block/item/codec needed; no plain self drop shortcut.",
+      "family": "falling",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 408,
+        "43": 287
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 203,
+          "compiled_loot_program_sha256": "ccb8be4d9c0389a28f0834de7a9e597d771aeb4c43f8864b1c81768bc5afb071",
+          "default_properties": {},
+          "harvest": null,
+          "harvest_excluded": "instant",
+          "item_id": 314,
+          "item_stack": 64,
+          "java_key": "minecraft:poppy",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "ccb8be4d9c0389a28f0834de7a9e597d771aeb4c43f8864b1c81768bc5afb071"
+          },
+          "mapped_properties": {},
+          "mapped_state": 3816,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0625,
+                0.0,
+                0.0625,
+                0.4375,
+                0.625,
+                0.4375
+              ]
+            ],
+            "outline_evidence": "needs_world_context"
+          },
+          "state_default": 3816,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 66,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 22,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 20,
+        "sample-43--1-3-0.bin": 10,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 14
+      },
+      "donor_id": 28,
+      "donor_name": "POPPY",
+      "donor_state": 0,
+      "explanation": "Self loot table exists; no ordinary plant attachment/instant break/cross model/own art.",
+      "family": "plants",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 42,
+        "43": 24
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 200,
+          "compiled_loot_program_sha256": "6ca9504dfb26acd11084a4c987c9d9b9984ef44649ea236ae18ced57557909e9",
+          "default_properties": {},
+          "harvest": null,
+          "harvest_excluded": "instant",
+          "item_id": 310,
+          "item_stack": 64,
+          "java_key": "minecraft:dandelion",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "6ca9504dfb26acd11084a4c987c9d9b9984ef44649ea236ae18ced57557909e9"
+          },
+          "mapped_properties": {},
+          "mapped_state": 3813,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0625,
+                0.0,
+                0.0625,
+                0.4375,
+                0.625,
+                0.4375
+              ]
+            ],
+            "outline_evidence": "needs_world_context"
+          },
+          "state_default": 3813,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 57,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 16,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 15,
+        "sample-43--1-3-0.bin": 13,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 13
+      },
+      "donor_id": 29,
+      "donor_name": "DANDELION",
+      "donor_state": 0,
+      "explanation": "Self loot table exists; no ordinary plant attachment/instant break/cross model/own art.",
+      "family": "plants",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 31,
+        "43": 26
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 140,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {},
+          "harvest": null,
+          "harvest_excluded": "instant",
+          "item_id": 250,
+          "item_stack": 64,
+          "java_key": "minecraft:short_grass",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools[0]",
+            "sha256": "f16519569e0962baa070c3bde6e9a21d8a9e5c67370e89cf2b627243e6f3928b"
+          },
+          "mapped_properties": null,
+          "mapped_state": null,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.125,
+                0.0,
+                0.125,
+                0.875,
+                0.8125,
+                0.875
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 2363,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        },
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 624,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {
+            "half": "lower"
+          },
+          "harvest": null,
+          "harvest_excluded": "instant",
+          "item_id": 625,
+          "item_stack": 64,
+          "java_key": "minecraft:tall_grass",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools",
+            "sha256": "05900b44ea9eeded46129aa10c951fe115aa4c32f22186f871002e3973f26dd7"
+          },
+          "mapped_properties": null,
+          "mapped_state": null,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 15596,
+          "state_domains": {
+            "half": [
+              "upper",
+              "lower"
+            ]
+          },
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 175,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 39,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 36,
+        "sample-43--1-3-0.bin": 49,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 51
+      },
+      "donor_id": 30,
+      "donor_name": "TALL_GRASS",
+      "donor_state": 0,
+      "explanation": "Donor name Tall Grass but one-cell crossed plant, not proven Java short_grass or paired tall_grass half. No guessed conversion or loot.",
+      "family": "plants",
+      "host_status": "blocked_state",
+      "seed_cells": {
+        "42": 75,
+        "43": 100
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 335,
+          "compiled_loot_program_sha256": "9efb2d1512e89017c9aba0864fcfc8d8a34443430414c65a03b9441aa26deaba",
+          "default_properties": {
+            "age": "0"
+          },
+          "harvest": null,
+          "harvest_excluded": "instant",
+          "item_id": 339,
+          "item_stack": 64,
+          "java_key": "minecraft:sugar_cane",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "9efb2d1512e89017c9aba0864fcfc8d8a34443430414c65a03b9441aa26deaba"
+          },
+          "mapped_properties": null,
+          "mapped_state": null,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.125,
+                0.0,
+                0.125,
+                0.875,
+                1.0,
+                0.875
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 9028,
+          "state_domains": {
+            "age": [
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12",
+              "13",
+              "14",
+              "15"
+            ]
+          },
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 17,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 11,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 1,
+        "sample-43--1-3-0.bin": 5,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 0
+      },
+      "donor_id": 35,
+      "donor_name": "SUGAR_CANE",
+      "donor_state": 0,
+      "explanation": "Donor column placement lacks a proven Java age mapping; water/support/growth and instant break/own art absent.",
+      "family": "plants",
+      "host_status": "blocked_state",
+      "seed_cells": {
+        "42": 12,
+        "43": 5
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 414,
+          "compiled_loot_program_sha256": "ebf26db3334198ee0f243ade4aed626f5dc9ef8c07d7a36b3f3b606f088d5e87",
+          "default_properties": {},
+          "harvest": [
+            1.0,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 446,
+          "item_stack": 64,
+          "java_key": "minecraft:pumpkin",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "ebf26db3334198ee0f243ade4aed626f5dc9ef8c07d7a36b3f3b606f088d5e87"
+          },
+          "mapped_properties": {},
+          "mapped_state": 10479,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 10479,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 18,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 6,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 6,
+        "sample-43--1-3-0.bin": 5,
+        "sample-43-0-2-0.bin": 0,
+        "sample-43-0-3-0.bin": 1
+      },
+      "donor_id": 36,
+      "donor_name": "PUMPKIN",
+      "donor_state": 0,
+      "explanation": "Plain cube facts and self loot exist; actual ordinary item/place/harvest and own directional face art missing.",
+      "family": "plants",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 12,
+        "43": 6
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 1156,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {},
+          "harvest": [
+            3.0,
+            true
+          ],
+          "harvest_excluded": null,
+          "item_id": 109,
+          "item_stack": 64,
+          "java_key": "minecraft:copper_ore",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools[0]",
+            "sha256": "84402c68ff44d2ac53d120428693d70327dad6bc46765bc27ee5688873b3332b"
+          },
+          "mapped_properties": {},
+          "mapped_state": 33224,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 33224,
+          "state_domains": {},
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 4,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 0,
+        "sample-42-0-2-0.bin": 0,
+        "sample-42-0-3-0.bin": 0,
+        "sample-43--1-3-0.bin": 0,
+        "sample-43-0-2-0.bin": 4,
+        "sample-43-0-3-0.bin": 0
+      },
+      "donor_id": 49,
+      "donor_name": "COPPER_ORE",
+      "donor_state": 0,
+      "explanation": "Registry/shape/harvest exist; no ordinary material, own art or plain multi-output/range copper loot adapter at this snapshot.",
+      "family": "ore",
+      "host_status": "blocked_runtime",
+      "seed_cells": {
+        "42": 0,
+        "43": 4
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": {
+            "block": 2,
+            "flammable": false,
+            "instrument": "basedrum",
+            "item": 2,
+            "java": "minecraft:granite",
+            "requires_tool": true,
+            "state": 2
+          },
+          "block_id": 2,
+          "compiled_loot_program_sha256": "dbeda39bac6863aaa2e7b2e2e1160a445c11a824602e50d820c97c99f20f99ee",
+          "default_properties": {},
+          "harvest": [
+            1.5,
+            true
+          ],
+          "harvest_excluded": null,
+          "item_id": 2,
+          "item_stack": 64,
+          "java_key": "minecraft:granite",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "dbeda39bac6863aaa2e7b2e2e1160a445c11a824602e50d820c97c99f20f99ee"
+          },
+          "mapped_properties": {},
+          "mapped_state": 2,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 2,
+          "state_domains": {},
+          "visual": {
+            "family": "granitoids",
+            "files": {},
+            "kind": "atomic_procedural_placeholder"
+          }
+        }
+      ],
+      "cells": 2889,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 4,
+        "sample-42-0-2-0.bin": 822,
+        "sample-42-0-3-0.bin": 352,
+        "sample-43--1-3-0.bin": 561,
+        "sample-43-0-2-0.bin": 491,
+        "sample-43-0-3-0.bin": 659
+      },
+      "donor_id": 72,
+      "donor_name": "GRANITE",
+      "donor_state": 0,
+      "explanation": "Ordinary shared dry full cube admitted by 26.4 static shape/harvest/self-one table; original procedural Placeholder, not an own texture file. Lower geology integration separately scoped.",
+      "family": "rocks",
+      "host_status": "host_plain",
+      "seed_cells": {
+        "42": 1178,
+        "43": 1711
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": {
+            "block": 4,
+            "flammable": false,
+            "instrument": "basedrum",
+            "item": 4,
+            "java": "minecraft:diorite",
+            "requires_tool": true,
+            "state": 4
+          },
+          "block_id": 4,
+          "compiled_loot_program_sha256": "306c53c961dc402250f3c2acd4f3f93c1572a321f5595fd913961e93f7eed65b",
+          "default_properties": {},
+          "harvest": [
+            1.5,
+            true
+          ],
+          "harvest_excluded": null,
+          "item_id": 4,
+          "item_stack": 64,
+          "java_key": "minecraft:diorite",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "306c53c961dc402250f3c2acd4f3f93c1572a321f5595fd913961e93f7eed65b"
+          },
+          "mapped_properties": {},
+          "mapped_state": 4,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 4,
+          "state_domains": {},
+          "visual": {
+            "family": "granitoids",
+            "files": {},
+            "kind": "atomic_procedural_placeholder"
+          }
+        }
+      ],
+      "cells": 1834,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 312,
+        "sample-42-0-2-0.bin": 590,
+        "sample-42-0-3-0.bin": 1,
+        "sample-43--1-3-0.bin": 0,
+        "sample-43-0-2-0.bin": 759,
+        "sample-43-0-3-0.bin": 172
+      },
+      "donor_id": 74,
+      "donor_name": "DIORITE",
+      "donor_state": 0,
+      "explanation": "Ordinary shared dry full cube admitted by 26.4 static shape/harvest/self-one table; original procedural Placeholder, not an own texture file. Lower geology integration separately scoped.",
+      "family": "rocks",
+      "host_status": "host_plain",
+      "seed_cells": {
+        "42": 903,
+        "43": 931
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": {
+            "block": 6,
+            "flammable": false,
+            "instrument": "basedrum",
+            "item": 6,
+            "java": "minecraft:andesite",
+            "requires_tool": true,
+            "state": 6
+          },
+          "block_id": 6,
+          "compiled_loot_program_sha256": "a1380029be1dacf06c7fc4c1355d192ae047e4bd1dcdfa97210eac801291ffd4",
+          "default_properties": {},
+          "harvest": [
+            1.5,
+            true
+          ],
+          "harvest_excluded": null,
+          "item_id": 6,
+          "item_stack": 64,
+          "java_key": "minecraft:andesite",
+          "loot_index": {
+            "mode": "self_one",
+            "reason": null,
+            "sha256": "a1380029be1dacf06c7fc4c1355d192ae047e4bd1dcdfa97210eac801291ffd4"
+          },
+          "mapped_properties": {},
+          "mapped_state": 6,
+          "shape_at_mapped_or_default": {
+            "collision": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 6,
+          "state_domains": {},
+          "visual": {
+            "family": "granitoids",
+            "files": {},
+            "kind": "atomic_procedural_placeholder"
+          }
+        }
+      ],
+      "cells": 2818,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 0,
+        "sample-42-0-2-0.bin": 378,
+        "sample-42-0-3-0.bin": 261,
+        "sample-43--1-3-0.bin": 240,
+        "sample-43-0-2-0.bin": 1641,
+        "sample-43-0-3-0.bin": 298
+      },
+      "donor_id": 76,
+      "donor_name": "ANDESITE",
+      "donor_state": 0,
+      "explanation": "Ordinary shared dry full cube admitted by 26.4 static shape/harvest/self-one table; original procedural Placeholder, not an own texture file. Lower geology integration separately scoped.",
+      "family": "rocks",
+      "host_status": "host_plain",
+      "seed_cells": {
+        "42": 639,
+        "43": 2179
+      }
+    },
+    {
+      "candidates": [
+        {
+          "atomic_legacy": null,
+          "atomic_shared_admission": null,
+          "block_id": 421,
+          "compiled_loot_program_sha256": null,
+          "default_properties": {
+            "down": "false",
+            "east": "false",
+            "north": "false",
+            "south": "false",
+            "up": "false",
+            "waterlogged": "false",
+            "west": "false"
+          },
+          "harvest": [
+            0.2,
+            false
+          ],
+          "harvest_excluded": null,
+          "item_id": 501,
+          "item_stack": 64,
+          "java_key": "minecraft:glow_lichen",
+          "loot_index": {
+            "mode": null,
+            "reason": "unsupported table structure at $.pools[0]",
+            "sha256": "e1ad4dac892dc9580fd2558bf762a013f343f6689da35d8dcf1463ae13cfc46c"
+          },
+          "mapped_properties": null,
+          "mapped_state": null,
+          "shape_at_mapped_or_default": {
+            "collision": [],
+            "collision_evidence": "two_static_tables",
+            "outline": [
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            ],
+            "outline_evidence": "two_static_tables"
+          },
+          "state_default": 10664,
+          "state_domains": {
+            "down": [
+              "true",
+              "false"
+            ],
+            "east": [
+              "true",
+              "false"
+            ],
+            "north": [
+              "true",
+              "false"
+            ],
+            "south": [
+              "true",
+              "false"
+            ],
+            "up": [
+              "true",
+              "false"
+            ],
+            "waterlogged": [
+              "true",
+              "false"
+            ],
+            "west": [
+              "true",
+              "false"
+            ]
+          },
+          "visual": {
+            "files": {},
+            "kind": "no_builtin_runtime_visual"
+          }
+        }
+      ],
+      "cells": 17,
+      "chunk_cells": {
+        "sample-42--1-3-0.bin": 1,
+        "sample-42-0-2-0.bin": 7,
+        "sample-42-0-3-0.bin": 1,
+        "sample-43--1-3-0.bin": 0,
+        "sample-43-0-2-0.bin": 6,
+        "sample-43-0-3-0.bin": 2
+      },
+      "donor_id": 94,
+      "donor_name": "GLOW_LICHEN",
+      "donor_state": 0,
+      "explanation": "Donor cross-decoration state zero lacks proven six Java face flags and waterlogged; attachment/support/lighting/loot/own art need implementation.",
+      "family": "attachment",
+      "host_status": "blocked_state",
+      "seed_cells": {
+        "42": 9,
+        "43": 8
+      }
+    }
+  ],
+  "status_cells": {
+    "blocked_runtime": 17549,
+    "blocked_state": 4460,
+    "conditional_host": 299,
+    "host_empty": 71830,
+    "host_plain": 102470
+  },
+  "unique_donor_id_states": 20,
+  "version": "26.4"
+}

@@ -117,7 +117,7 @@ fn all_99_admission_rows_and_66_actual_place_mine_pickup_save_roundtrips() {
 fn v13_exact_backup_forged_and_legacy_id_boundary_and_no_downgrade() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("survival.json");
-    let (mut w, mut s) = Survival::open(&path).unwrap();
+    let (mut w, mut s) = Survival::new_ordinary_legacy();
     let old_cell = [3, 1, 5];
     let old_anchor = [3, 0, 5];
     stock(&mut s, 0, "minecraft:stone_bricks", 1);

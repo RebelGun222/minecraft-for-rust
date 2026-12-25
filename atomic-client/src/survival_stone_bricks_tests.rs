@@ -180,10 +180,10 @@ fn fresh_smelting_stone_roundtrip_uses_existing_material_and_plain_loot() {
     assert_ne!(placed, before);
     let a: serde_json::Value = serde_json::from_slice(&before).unwrap();
     let b: serde_json::Value = serde_json::from_slice(&placed).unwrap();
-    assert_eq!(a["version"], 10);
+    assert_eq!(a["version"], 15);
     assert_eq!(b["version"], a["version"]);
     assert_eq!(b["world"]["version"], a["world"]["version"]);
-    assert!(b["world"].get("shared_cubes").is_none());
+    assert_eq!(b["world"]["shared_cubes"],a["world"]["shared_cubes"]);
     assert!(!d.path().join("survival.pre-shared-v12.json").exists());
     for _ in 0..2 {
         let (w, s) = Survival::open(&p).unwrap();
@@ -289,8 +289,8 @@ fn fresh_smooth_stone_is_a_real_thermal_item_but_not_an_admitted_world_cube() {
     s.save(&w, &p).unwrap();
     let bytes = std::fs::read(&p).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 10);
-    assert!(doc["world"].get("shared_cubes").is_none());
+    assert_eq!(doc["version"], 15);
+    assert_eq!(doc["world"]["shared_cubes"].as_array().unwrap().len(),3977);
     assert!(!d.path().join("survival.pre-shared-v12.json").exists());
     for _ in 0..2 {
         let (w, s) = Survival::open(&p).unwrap();
@@ -304,6 +304,9 @@ fn fresh_smooth_stone_is_a_real_thermal_item_but_not_an_admitted_world_cube() {
 fn fresh_stone_brick_route_migrates_only_on_placement() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("survival.json");
+    // Historical v10 migration fixture, not the current v14 default.
+    let (historical, state)=Survival::new_ordinary_legacy();
+    state.save(&historical,&p).unwrap();
     let (mut w, mut s, f, pick) = fresh_stone_furnace(&p);
     let stone = item("minecraft:stone");
     let bricks = item("minecraft:stone_bricks");
@@ -369,7 +372,7 @@ fn shared_save_and_mining_boundaries_are_fail_closed() {
     use crate::{BlockAt, ordinary_shared264, shared_cubes::CubeRegistry};
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("survival.json");
-    let (mut w, mut s) = Survival::open(&p).unwrap();
+    let (mut w, mut s) = Survival::new_ordinary_legacy();
     let registry = CubeRegistry::embedded();
     assert_eq!(registry.entries().count(), 99);
     for cube in registry.entries() {
@@ -554,5 +557,23 @@ fn gui_fixture_smelt_place_break_exact_existing_stone_with_default_ray() {
         assert!(s.drops.is_empty());assert!(!w.solid(cell));
         s.save(&w,&path).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(),bytes);
+    }
+}
+
+#[test]
+fn actual_historical_v10_starter_roundtrips_current_writer_without_upgrading() {
+    use sha2::{Digest,Sha256};
+    let raw=include_bytes!("../../.github/fixtures/frozen-v10-starter-65046de0.json").as_slice();
+    assert_eq!(format!("{:x}",Sha256::digest(raw)),
+        "b2e8943f7bd5726cb05e79eda7ab577f249bc0febe8f9e7b4d717a3561e0b2a7");
+    let temp=tempfile::tempdir().unwrap();
+    let save=temp.path().join("survival.json");
+    std::fs::write(&save,raw).unwrap();
+    for _ in 0..2 {
+        let (w,s)=Survival::open(&save).unwrap();
+        assert_eq!(w.cells().count(),1035);
+        assert!(s.slots.iter().all(Option::is_none) && s.drops.is_empty());
+        s.save(&w,&save).unwrap();
+        assert_eq!(std::fs::read(&save).unwrap(),raw);
     }
 }

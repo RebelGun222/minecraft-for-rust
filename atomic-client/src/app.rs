@@ -587,3 +587,45 @@ fn slab_faces_draw_only_the_exposed_span() {
     );
     assert_eq!(visible_face_spans(&w, a, [0, -1, 0]), [None, None]);
 }
+
+#[test]
+fn temporary_geology_mesh_uses_exposed_faces_not_buried_cubes() {
+    let (mut w,_)=crate::survival::Survival::new_ordinary_v14().unwrap();
+    // Exactly the production mesher's face-visibility decisions, without GPU
+    // allocations/context. Timings are local CPU traversal only.
+    let normals=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    let count=|w:&World| {
+        let t=std::time::Instant::now();
+        let mut cells=0;
+        let mut faces=0;
+        for cell in w.cells() {
+            cells+=1;
+            for n in normals {faces+=visible_face_spans(w,cell,n).into_iter().flatten().count();}
+        }
+        eprintln!("Atomic geology mesh traversal {cells} cells {faces} exposed faces {:?}",t.elapsed());
+        (cells,faces)
+    };
+    let (cells,faces)=count(&w);
+    assert_eq!(cells,33802);
+    assert!(faces < 7000);
+    // Actual edit exposes each of six hidden neighbour faces plus the floor.
+    assert!(w.set([0,-20,0],false));
+    assert_eq!(count(&w),(cells-1,faces+6));
+}
+
+#[test]
+fn v15_ore_geology_mesh_uses_exposed_faces_and_preserves_internal_occlusion(){
+    let (mut w,_)=crate::survival::Survival::new_ordinary().unwrap();
+    let normals=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    let count=|w:&World|{
+        let t=std::time::Instant::now();
+        let mut cells=0;let mut faces=0;
+        for cell in w.cells(){cells+=1;for n in normals{faces+=visible_face_spans(w,cell,n).into_iter().flatten().count();}}
+        eprintln!("Atomic v15 mesh visibility {cells} cells {faces} exposed spans {:?}",t.elapsed());(cells,faces)
+    };
+    let (cells,faces)=count(&w);
+    assert_eq!(cells,74762);
+    assert!(faces<15000);
+    assert!(w.set([-5,-70,-7],false));
+    assert_eq!(count(&w),(cells-1,faces+6));
+}

@@ -53,6 +53,7 @@ enum Family {
     StoneBricks,
     Wool,
     Masonry,
+    NaturalOre,
 }
 impl Family {
     fn name(self) -> &'static str {
@@ -63,6 +64,7 @@ impl Family {
             Self::StoneBricks => "stone_bricks",
             Self::Wool => "wool",
             Self::Masonry => "masonry",
+            Self::NaturalOre => "natural_ore",
         }
     }
     fn physical(self) -> (f32, f32) {
@@ -72,7 +74,7 @@ impl Family {
             Self::Planks => (2., 3.),
             Self::StoneBricks => (1.5, 6.),
             Self::Wool => (0.8, 0.8),
-            Self::Masonry => unreachable!("masonry physical facts come from 26.4"),
+            Self::Masonry | Self::NaturalOre => unreachable!("physical facts come from the selected 26.4 state"),
         }
     }
 }
@@ -81,6 +83,8 @@ impl Family {
 #[serde(rename_all = "lowercase")]
 pub enum MinimumTool {
     Wood,
+    Stone,
+    Iron,
     None,
 }
 
@@ -143,9 +147,12 @@ impl CubeEntry {
             Family::Planks | Family::StoneBricks | Family::Wool
         )
     }
-    /// The minimum Creative save version that understands this key.
+    /// Minimum world-format version for known readers. Ordinary-only ores
+    /// also require the specific v15 Survival marker; never a Creative entry.
     pub fn creative_version(&self) -> u8 {
-        if self.family == Family::Masonry {
+        if self.family == Family::NaturalOre {
+            12
+        } else if self.family == Family::Masonry {
             8
         } else if self.is_expansion() {
             7
@@ -590,3 +597,7 @@ impl CubeRegistry {
         self.rows.values()
     }
 }
+
+#[path = "natural_ore_cubes264.rs"]
+mod natural_ore_cubes264;
+pub(crate) use natural_ore_cubes264::natural_ore_cubes;

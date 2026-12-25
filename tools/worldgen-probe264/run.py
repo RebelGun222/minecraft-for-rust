@@ -71,6 +71,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--source", required=True, type=pathlib.Path, help="local Git clone at the pinned revision, with required blobs present")
     cli.add_argument("--cargo", default=shutil.which("cargo") or str(pathlib.Path.home()/".cargo/bin/cargo"))
+    cli.add_argument("--admission-matrix", action="store_true", help="also verify named 26.4 fact/host admission matrix from the original six sample bytes")
     args = cli.parse_args()
     expected = json.loads((ROOT / "expected.json").read_text())
     require(expected["pin"] == PIN and expected["upstream_tests"] == 12, "unexpected golden manifest metadata")
@@ -95,6 +96,12 @@ def main():
         require(reports[0] == reports[1], "same-seed mismatch")
         for a,b in zip(reports[0]["hashes"].values(),reports[2]["hashes"].values()):
             require(a != b, "different-seed chunk digest unchanged")
+        if args.admission_matrix:
+            from admission_matrix import build_matrix, donor_names, read_samples
+            original = sorted((project / "run0").glob("*.bin")) + sorted((project / "run2").glob("*.bin"))
+            matrix = build_matrix(read_samples(original, expected), donor_names(git(args.source, "cat-file", "blob", PIN + ":src/world/block.rs")))
+            require(matrix == json.loads((ROOT / "admission-matrix.json").read_text()), "named admission matrix differs; review fact or host changes")
+            print(json.dumps({"named_admission_matrix_verified":True,"unique_donor_id_states":matrix["unique_donor_id_states"],"cells":matrix["cells"],"status_cells":matrix["status_cells"],"game_admission":False},sort_keys=True))
         print(json.dumps({"pin":PIN,"upstream_tests":12,"seeds":{"42":reports[0],"43":reports[2]},"game_admission":False},sort_keys=True))
 
 if __name__ == "__main__":

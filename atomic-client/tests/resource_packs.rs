@@ -213,14 +213,22 @@ fn existing_own_exact_pixels_win_and_placeholder_alias_cannot_hide_ore() {
     assert_eq!(local.rgba, pixels(32, 32, 231));
     assert_eq!(face_tint(Material::CoalOre, local.source), [1.0; 3]);
     let fallback = block_pixels(&input, None, Key::IronOre);
-    assert_eq!(fallback.source, Source::Placeholder);
-    assert_eq!(fallback.rgba, exact.rgba);
-    assert_ne!(face_tint(Material::IronOre, fallback.source), [1.0; 3]);
+    // Blank stone is no longer a valid fallback for an unpainted iron vein.
+    // The pinned MIT reference hash is from the unmodified donor painter.
+    use sha2::{Digest, Sha256};
+    assert_eq!(fallback.source, Source::LicensedDonor);
+    assert_eq!(fallback.rgba.dimensions(), (16, 16));
+    assert_ne!(fallback.rgba, exact.rgba);
+    assert_eq!(format!("{:x}", Sha256::digest(fallback.rgba.as_raw())), "5a92fb970497b97ea11ac42f057c84ae93ff42296e1e3152313afb7541ba52f4");
+    assert_eq!(face_tint(Material::IronOre, fallback.source), [1.0; 3]);
     assert_eq!(
         icon_pixels(&input, Key::Stick).unwrap().rgba,
         pixels(32, 32, 117)
     );
-    assert!(icon_pixels(&input, Key::RawIron).is_none());
+    let raw = icon_pixels(&input, Key::RawIron).unwrap();
+    assert_eq!(raw.source, Source::LicensedDonor);
+    assert_eq!(raw.rgba.dimensions(), (16, 16));
+    assert_eq!(format!("{:x}", Sha256::digest(raw.rgba.as_raw())), "c23d94c33d270d2f1332f6b8fe60b679ec47e655692e8b121608e8dd1fe71b98");
     let own = dir
         .path()
         .join("textures")

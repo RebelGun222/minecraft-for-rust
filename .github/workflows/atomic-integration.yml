@@ -90,6 +90,17 @@ jobs:
           if ($cubes.admitted -ne 66 -or $cubes.denied -ne 33 -or $cubes.sha256 -cne 'e56bbb6660f207f6a7940aa7a66ae0b2a6ec4635e7a19d1d827a2326c043a4a5') {
             throw 'Full 99 placed/mined-or-denied matrix differs from the independently pinned catalog; this uses prepared inventory, not world generation'
           }
+          $geo = $record.fresh_ordinary_geology
+          if (!$geo.no_initial_inventory -or $geo.seed -ne 42 -or $geo.upper_cells -ne 32768 -or
+              $geo.upper_sha256 -cne 'db445d019b6b20d30aef356da0367cd0928fd56a367ad6001add7e2bd03e8a13' -or
+              ($geo.raw_upper_counts -join ',') -cne '30893,828,667,380' -or
+              ($geo.first_oak_logs_after_two_reopens -join ',') -cne '1,1') {
+            throw 'Packaged fresh-world generation or real new-player mining and save replay differs'
+          }
+          if ($geo.fresh_total_cells -ne 74762 -or ($geo.final_layers.cells -join ',') -cne '32768,32768,8192' -or
+              ($geo.final_layers.sha256 -join ',') -cne '944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983,7c5fd87ab07934ecfaa756f40097030635fbc6be2d17127e0bd3e720f11c4252,5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f') {
+            throw 'The packaged fresh world does not contain the three complete independently witnessed source volumes'
+          }
           $tp = $record.loot_named_component_absent_26_4
           if (($tp.validated_owners -join ',') -cne 'minecraft:furnace,minecraft:blast_furnace,minecraft:smoker' -or $tp.tool_contexts_per_owner -ne 2) {
             throw 'Packaged client must exercise all three real station owners, correct tool vs bare hands, and missing-owner refusal'
@@ -97,6 +108,8 @@ jobs:
           if ($record.ordinary_fast_stations_26_4 -cne 'prepared-stock synthetic replay passed; not fresh-world path') {
             throw 'Both fast stations must run through actual prepared inventory, save and XP in packaged client; no fresh-world parity claimed'
           }
+          python -B tools/ordinary_geology_reach264.py $out
+          if ($LASTEXITCODE) {throw 'Resource reachability denominator differs from the packaged gameplay witness'}
           Get-Content $out -Raw
       - name: Retrieve exact Windows Preview #5 (known playtest download)
         if: runner.os == 'Windows'
@@ -131,6 +144,7 @@ jobs:
           $env:ATOMIC_GUI_PROBE = '1'
           $env:ATOMIC_VERIFY_LOOT264 = '1'
           $env:ATOMIC_VERIFY_SHARED13_264 = '1'
+          $env:ATOMIC_VERIFY_FRESH_GEOLOGY264 = '1'
           Copy-Item rebel-launcher/target/release/Atomic.exe rebel-launcher/target/release/Atomic-26.4-Preview.exe
           $env:ATOMIC_TEST_EXE = (Resolve-Path rebel-launcher/target/release/Atomic-26.4-Preview.exe).Path
           $env:EXPECTED_HASH = (Get-FileHash $env:ATOMIC_TEST_EXE -Algorithm SHA256).Hash.ToLowerInvariant()

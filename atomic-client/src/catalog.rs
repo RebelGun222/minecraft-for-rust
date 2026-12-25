@@ -184,7 +184,11 @@ impl Catalog {
                 mining_speed_reference:None,stack_limit:facts.stack_size,durability:facts.max_damage,
                 // The smelted stone item returns to the already represented
                 // legacy stone block and its existing texture, never a new shared ID.
-                place: if key == "minecraft:stone" { Some(Material::Stone) } else { crate::ordinary_stations264::material_for_item(key) }});
+                place: match key {
+                    "minecraft:stone" => Some(Material::Stone),
+                    "minecraft:dirt" => Some(Material::Dirt),
+                    _ => crate::ordinary_stations264::material_for_item(key),
+                }});
         }
         // A fast-station block descriptor is derived from the exact published
         // harvest table, not a new manually-authored mining rule or 26.3 data.

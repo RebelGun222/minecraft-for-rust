@@ -49,6 +49,74 @@ fn take_log(
     Ok(ticks)
 }
 
+/// Exercise the user-facing creator and reader, not the old migration fixture.
+/// Keep the upper-layer witness independent of any later/lower ore pass.
+fn fresh_geology(root: &std::path::Path) -> Result<Value, Failure> {
+    use crate::BlockAt;
+    use sha2::{Digest, Sha256};
+    let path = root.join("fresh-ordinary-geology.json");
+    crate::survival_app::write_starter_world(&path)?;
+    let (mut w, mut s) = Survival::open(&path)?;
+    require(w.deep_geology && s.slots.iter().chain(s.storage.iter()).all(Option::is_none)
+            && s.drops.is_empty() && s.experience_total == 0,"fresh world must have no grants")?;
+    // Each digest uses exact named source classes (x fastest then y, z).
+    // No missing/unsupported cell is interpreted as air or as stone.
+    const CLASSES:[&str;15]=["minecraft:stone","minecraft:granite","minecraft:diorite","minecraft:andesite",
+        "minecraft:tuff","minecraft:coal_ore","minecraft:iron_ore","minecraft:gold_ore","minecraft:diamond_ore","minecraft:emerald_ore",
+        "minecraft:deepslate_coal_ore","minecraft:deepslate_iron_ore","minecraft:deepslate_gold_ore",
+        "minecraft:deepslate_diamond_ore","minecraft:deepslate_emerald_ore"];
+    let mut layers=Vec::new(); let mut underlying=Sha256::new(); let mut counts=[0u32;4];
+    for (low,width,expected) in [
+        (-32,32,"944b7cc126976cf777ea2bca92be657bf7dc3499994e09cbccd9cf64c8a57983"),
+        (-64,32,"7c5fd87ab07934ecfaa756f40097030635fbc6be2d17127e0bd3e720f11c4252"),
+        (-96,16,"5b1e1cc99af1ea9ec9ce4242492c948b8aaf1655625553e53544e95a0a974e5f")
+    ] {
+        let mut sha=Sha256::new(); let mut roster=[0u32;15];
+        for z in -16..width-16 {for y in low..low+32 {for x in -16..width-16 {
+            let at=[x,y,z]; let java=match w.block_at(at){
+                Some(BlockAt::Legacy(Material::Stone))=>"minecraft:stone",
+                Some(BlockAt::Legacy(Material::CoalOre))=>"minecraft:coal_ore",
+                Some(BlockAt::Legacy(Material::IronOre))=>"minecraft:iron_ore",
+                Some(BlockAt::Shared(c))=>c.java_key(),
+                _=>return Err(format!("missing or unexpected natural cell {at:?}").into())
+            };
+            let code=CLASSES.iter().position(|k|*k==java).ok_or_else(||format!("unreviewed natural key {java} at {at:?}"))?;
+            sha.update([code as u8]);roster[code]+=1;
+            if low==-32 {
+                // All admitted ore operations of the temporary Atomic host act
+                // only on stone. Validate both the final byte grid and its
+                // original U5 substrate; a bad ore swap cannot be hidden here.
+                let substrate=match code{0..=3=>code,5..=14=>0,_=>return Err("unknown upper-layer host".into())};
+                underlying.update([substrate as u8]);counts[substrate]+=1;
+            }
+        }}}
+        let digest=format!("{:x}",sha.finalize());
+        require(digest==expected,"packaged final geology differs from an independently run source pass")?;
+        layers.push(json!({"bottom":low,"width":width,"cells":width*width*32,"sha256":digest,"counts_by_class":roster}));
+    }
+    let fingerprint=format!("{:x}",underlying.finalize());
+    require(fingerprint == "db445d019b6b20d30aef356da0367cd0928fd56a367ad6001add7e2bd03e8a13"
+            && counts == [30893,828,667,380], "upper layer differs from the original donor-only mask")?;
+    let start_cells = w.cells().count();
+    let player = Player::spawn(&w);
+    let ticks = take_log(&mut w,&mut s,&player,[0,2,4])?;
+    s.save(&w,&path)?;
+    let after=std::fs::read(&path)?;
+    let mut kept = Vec::new();
+    for _ in 0..2 {
+        let (w,s)=Survival::open(&path)?;
+        require(w.cells().count()+1 == start_cells && !w.solid([0,2,4])
+                && s.count(Item::Log)==1 && s.drops.is_empty(),"fresh harvested edit was lost on reload")?;
+        s.save(&w,&path)?;
+        require(std::fs::read(&path)? == after, "fresh save changed after read and resave")?;
+        kept.push(s.count(Item::Log));
+    }
+    Ok(json!({"seed":42,"upper_cells":32768,"upper_sha256":fingerprint,"raw_upper_counts":counts,
+              "final_layers":layers,"classes":CLASSES,"fresh_total_cells":start_cells,"no_initial_inventory":true,"first_oak_log_ticks":ticks,
+              "first_oak_logs_after_two_reopens":kept,"saved_bytes_after_first_log":after.len(),
+              "java_seed_parity":"not claimed"}))
+}
+
 /// The same binary can be exercised without opening a display or contacting an updater.
 pub fn verify() -> Result<Value, Failure> {
     let sandbox = tempfile::tempdir()?;
@@ -200,9 +268,11 @@ pub fn verify() -> Result<Value, Failure> {
         thermal_program_keys.push(key);
     }
     let ordinary_cube_fingerprint = crate::ordinary_cube_replay264::fingerprint()?;
+    let geology = fresh_geology(sandbox.path())?;
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
+        "fresh_ordinary_geology": geology,
         "ordinary_furnace_26_4": "passed",
         "ordinary_iron_26_4": "passed",
         "ordinary_fast_stations_26_4": "prepared-stock synthetic replay passed; not fresh-world path",

@@ -599,7 +599,7 @@ mod replay {
         check!(prior.thermal.is_empty());
         Ok(())
     }
-    /// Real v10 new ordinary world. No inventory setup, injected materials, or
+    /// Real v15 new ordinary world. No inventory setup, injected materials, or
     /// arbitrary output grant: all products travel through mine/pickup/grid/furnace.
     pub(crate) fn ordinary_iron_replay(root: &std::path::Path) -> Result<(), crate::Failure> {
         let d = tempfile::tempdir_in(root)?;
@@ -607,7 +607,8 @@ mod replay {
         let (mut w, mut s) = Survival::open(&path)?;
         s.save(&w, &path)?;
         let birth: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        check_eq!(birth["version"], 10);
+        check_eq!(birth["version"], 15);
+        check_eq!(birth["world"]["version"],12);
         check!(s.slots.iter().all(Option::is_none));
         for cell in [[0, 2, 4], [0, 1, 3], [0, 1, 2], [4, 1, 1], [5, 1, 1]] {
             check_eq!(

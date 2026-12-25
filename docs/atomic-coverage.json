@@ -383,13 +383,58 @@
       "scope": "12 planks +16 wool +4 stone bricks +34 masonry; same ordinary controller for place/ray/collision/drop/pickup/persistence with prepared items. 33 generic textures not admitted, no fabricated generation. Per-ID: docs/ordinary-shared-admission-26.4.tsv."
     },
     {
-      "feature": "existing_shared_cube_acquisition_from_fresh_world",
+      "feature": "existing_shared_cube_acquisition_prior_preview15",
       "unit": "named entries in the existing Creative catalog",
       "available_count": 99,
       "admitted_count": 3,
       "executable_count": 3,
       "java_equal_count": 0,
-      "scope": "An optimistic recipe closure with three genuine world sources reaches 93 unique item keys but only the three previously demonstrated stone bricks among these 99. Native and headless routes separately labeled. This is independent of 66 placeable items; smelted ordinary stone is a distinct, preexisting legacy material."
+      "scope": "Historical shallow-start baseline only. An optimistic recipe closure with three genuine world sources reaches 93 unique item keys but only the three previously demonstrated stone bricks among these 99. Native and headless routes separately labeled. This is independent of 66 placeable items; smelted ordinary stone is a distinct, preexisting legacy material."
+    },
+    {
+      "feature": "atomic_seed42_stone_host_vs_pinned_source",
+      "unit": "actual final subterranean cells in three predeclared restricted source volumes",
+      "available_count": 73728,
+      "admitted_count": 73728,
+      "executable_count": 73728,
+      "java_equal_count": 0,
+      "scope": "Physical stored output from packaged launcher, independent source calculation and three exact grid digests. Source dry Stone host, rock pass and admitted ore passes; not vanilla seed parity. 1,034 existing surface cells are outside this denominator."
+    },
+    {
+      "feature": "ordinary_ore_identities_264",
+      "unit": "registered ore block types including ancient debris",
+      "available_count": 19,
+      "admitted_count": 10,
+      "executable_count": 10,
+      "java_equal_count": 0,
+      "scope": "Five families with both regular/deep host through one controller. Prepared real slots, placement, qualified vs wrong-tool outcomes, wear and persistence. 16 exact MIT visual surfaces; only coal/iron/gold visible naturally on seed 42. Emerald cannot occur in the admitted altitude range. No unenchanted RNG, XP or Fortune parity proof here."
+    },
+    {
+      "feature": "fresh_ordinary_surface_264",
+      "unit": "surface blocks sharing one ordinary deterministic dirt-drop plan",
+      "available_count": 2,
+      "admitted_count": 2,
+      "executable_count": 2,
+      "java_equal_count": 0,
+      "scope": "Unsnowy grass -> dirt and dirt -> dirt, real grounded harvest, qualified tool wear, pickup, placement, two reopen. Old schemas preserve their earlier behavior."
+    },
+    {
+      "feature": "shared_recipe_closure_seed42_v15",
+      "unit": "of 99 former Creative catalog items potentially obtainable under unbounded-ingredient closure",
+      "available_count": 99,
+      "admitted_count": 12,
+      "executable_count": 0,
+      "java_equal_count": 0,
+      "scope": "12 optimistic recipe/source keys vs 3 on old shallow starter; 146 vs 93 for all recipe keys. This count assumes available ingredients and does not prove acquisition, fuel or available quantities. Separate witnessed physical runs below."
+    },
+    {
+      "feature": "fresh_mining_progression_seed42_v15",
+      "unit": "end-to-end empty-inventory ordinary control routes",
+      "available_count": 4,
+      "admitted_count": 4,
+      "executable_count": 4,
+      "java_equal_count": 0,
+      "scope": "A: genuine logs -> tools -> three raw and three polished rocks, place, mine, pickup, two restarts; B: 155 sweep frames, logs -> tools -> furnace -> independently located coal vein -> 3 placed starter iron ores -> 3 ingots, pick wear and two restarts. GPU and Java not implied. C/D: independently earned iron picks down and back from natural middle-layer gold and iron, 59/58 physically mined steps, harvested raw gold/iron, two exact reopens in each."
     }
   ],
   "verification": {
@@ -463,7 +508,14 @@
       "preview13_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51824266714",
       "preview13_exe_sha256": "4188dd0e7995864a30073b92545cf506a8bc3e16c46b5f07ef7cf8b35b0a641f",
       "preview13_bytes": 7799296,
-      "preview13_result": "Native GUI and packaged CLI passed including ordinary iron ore, station UI, crafting, actual earlier #5→pre-staged preview and rollback, stable canaries; virtual Windows GPU, no Java comparison or published network update."
+      "preview13_result": "Native GUI and packaged CLI passed including ordinary iron ore, station UI, crafting, actual earlier #5→pre-staged preview and rollback, stable canaries; virtual Windows GPU, no Java comparison or published network update.",
+      "preview14_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51825466358",
+      "preview14_exe_sha256": "589cab38d4ac27a9bdce10667f099cc4ffa07c2132995e968f3203b6ec856219",
+      "preview14_bytes": 7821824,
+      "preview14_result": "Green native Windows and Linux including station component-source marker on ordinary blast furnace destruction (7 item balance, +1 tool wear and +1 XP; F5 and two reopens unchanged), three real station owners in --atomic-verify, genuine previous #5 (local activation and protected version refusal). No remotely published candidate update or paired Java run.",
+      "preview15_run": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51827978056",
+      "preview15_result": "REJECTED. Genuine native birch v12->v13 migration + axe ore/drop receipt and two reopens passed. Old #12 safety oracle could not hash the live Windows-exclusive survival.lock while running its healthy control; no artifact, no successful refusal proof. #16 adds exact-named zero-length metadata-only evidence while historical PE is active and real reread of the lock after close; saves and every other file still fully hashed.",
+      "preview16_status": "Branch candidate; native Windows and owner GPU not yet confirmed. No new public release and no stable feed switch."
     },
     "java": "not_run"
   }

@@ -67,11 +67,11 @@ async fn enter_at(
                         .await
                 }
                 Mode::Survival => {
-                    survival_app::play_with_art(paths.world, texture, back, false, local, view, art)
+                    survival_app::play_with_art_and_font(paths.world, texture, back, false, local, view, art,ui_font)
                         .await
                 }
                 Mode::MinePractice => {
-                    survival_app::play_with_art(paths.world, texture, back, true, local, view, art)
+                    survival_app::play_with_art_and_font(paths.world, texture, back, true, local, view, art,ui_font)
                         .await
                 }
                 Mode::Menu => unreachable!("select concrete world before locking"),

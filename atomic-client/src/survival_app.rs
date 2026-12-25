@@ -154,6 +154,18 @@ fn recipe_label(recipe: &RecipeDef) -> String {
     format!("{costs}  ->  {} {}", recipe.amount, recipe.output.label())
 }
 
+// Keep compact Survival hints within the existing HUD even on a narrow client.
+// The caller supplies one short fallback before shrinking text; no wrapping over the crosshair.
+fn draw_hud_line(text:&str, short:&str, y:f32, color:Color, font:Option<&Font>) {
+    let width=(screen_width()-40.).clamp(20.,610.);
+    let first=measure_text(text,font,16,1.).width;
+    let (label,measured)=if first > width && !short.is_empty() {
+        (short,measure_text(short,font,16,1.).width)
+    } else {(text,first)};
+    let scale=(width/measured.max(1.)).min(1.);
+    draw_text_ex(label,20.,y,TextParams{font,font_size:16,font_scale:scale,color,..Default::default()});
+}
+
 fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &mut Mesh) {
     if let Some(cube) = crate::ordinary_shared264::cube(
         catalog().item(stack.item).java_key.as_str(),
@@ -165,6 +177,12 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
     }) {
         crate::creative_palette::draw_texture(cube, textures, center, side);
     } else if let Some(tex) = textures.item(stack.item) {
+        if let Some([r,g,b])=textures.item_backdrop(stack.item) {
+            // This is a separate UI backing, not an edit to the donor sprite.
+            let plate=side*0.75;
+            draw_rectangle(center.x-plate*0.5,center.y-plate*0.5,plate,plate,
+                Color::from_rgba(r,g,b,255));
+        }
         draw_texture_ex(
             tex,
             center.x - side / 2.,
@@ -908,7 +926,7 @@ pub fn write_starter_world(path: &std::path::Path) -> Result<(), crate::Failure>
             std::io::Error::new(std::io::ErrorKind::AlreadyExists, "World already exists").into(),
         );
     }
-    let (world, state) = Survival::new_ordinary();
+    let (world, state) = Survival::new_ordinary()?;
     state.save(&world, path)
 }
 
@@ -963,7 +981,15 @@ pub async fn play_with_art(
     view: crate::ClientView,
     art: ArtInput,
 ) {
+    play_with_art_and_font(path,texture,return_to_client,practice,rules,view,art,None).await
+}
+
+pub async fn play_with_art_and_font(
+    path: PathBuf, texture: Option<PathBuf>, return_to_client: bool, practice: bool,
+    rules: Option<Arc<RuleSet>>, view: crate::ClientView, art: ArtInput, ui_font: Option<&Font>,
+) {
     // The ordinary world is locked to its 26.4 rules, not an optional 26.3 teaching file.
+    let opening_started = std::time::Instant::now();
     let opening = if practice {
         Survival::open_mode(&path, true, rules)
     } else {
@@ -1008,6 +1034,8 @@ pub async fn play_with_art(
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
+    let geo_world = !practice && world.deep_geology;
+    let mut report_geo_frame = gui_probe && geo_world;
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
         if return_to_client
@@ -1199,7 +1227,7 @@ pub async fn play_with_art(
         // Observe the exact pre-edit ray only in native acceptance probes.
         // The normal continuous mining controller is intentionally unchanged.
         let observed_break = if gui_probe && !practice && held {
-            target.and_then(|(cell, _)| world.material(cell).map(|m| (cell, m)))
+            target.and_then(|(cell, _)| world.block_at(cell).map(|m| (cell, crate::ordinary_hud264::target_key(m))))
         } else {
             None
         };
@@ -1214,8 +1242,8 @@ pub async fn play_with_art(
         let (edited, progress) = match work {
             Mining::Progress(a, b) => (false, f32::from(a) / f32::from(b)),
             Mining::Broken => {
-                if let Some((cell, material)) = observed_break {
-                    eprintln!("Atomic GUI ordinary broken: {} at {cell:?}", material.catalog_id());
+                if let Some((cell, key)) = observed_break {
+                    eprintln!("Atomic GUI ordinary broken: {key} at {cell:?}");
                 }
                 (true, 0.)
             },
@@ -1311,8 +1339,8 @@ pub async fn play_with_art(
                     p.x, p.y, p.z
                 );
             } else if gui_probe {
-                let aimed = target.and_then(|(cell, _)| world.material(cell))
-                    .map_or("air", |m| m.catalog_id());
+                let aimed = target.and_then(|(cell, _)| world.block_at(cell))
+                    .map_or("air", crate::ordinary_hud264::target_key);
                 eprintln!("Atomic GUI ordinary ray: {aimed} target {target:?}");
             }
             message = match state.save(&world, &path) {
@@ -1424,18 +1452,27 @@ pub async fn play_with_art(
         if let Some(crate::BlockAt::Shared(cube)) =
             target.and_then(|(cell, _)| world.block_at(cell))
         {
-            let item_key = cube.java_key();
-            draw_text(&format!("{item_key} | pickaxe"), 20., 53., 16., LIGHTGRAY);
+            let label = crate::ordinary_hud264::label(cube, view.russian && ui_font.is_some());
+            draw_hud_line(&label,"",53.,LIGHTGRAY,ui_font);
         }
         let remaining = state.slots[selected]
             .filter(|s| catalog().item(s.item).durability > 0)
             .map(|s| catalog().item(s.item).durability - s.wear);
-        let note = if message.is_empty() && state.slots.iter().all(Option::is_none) {
-            "Start with the three logs under the crosshair"
-        } else {
-            &message
-        };
-        draw_text(note, 20., 74., 16., WHITE);
+        let note = if !message.is_empty() {
+            message.as_str()
+        } else if geo_world {
+            if view.russian && ui_font.is_some() {
+                if world.ore_geology {"Недра Atomic · сид 42. Камень, руда и туф."} else {"Под землёй: гранит, диорит и андезит. Генератор Atomic, сид 42."}
+            } else {
+                if world.ore_geology {"Atomic geology · seed 42. Stone, ores and tuff underground."} else {"Underground: granite, diorite and andesite. Atomic generator, seed 42."}
+            }
+        } else if state.slots.iter().all(Option::is_none) {
+            "Collect wood: hold the left mouse button on a log."
+        } else { "" };
+        let compact=if geo_world && message.is_empty() {
+            if view.russian && ui_font.is_some() {"Геология Atomic · сид 42"} else {"Atomic geology · seed 42"}
+        } else {""};
+        draw_hud_line(note,compact,74.,WHITE,ui_font);
         if let Some(n) = remaining {
             let tool = state.slots[selected].expect("active tool").item.label();
             draw_text(&format!("{tool}: {n} uses"), 20., 107., 17., WHITE);
@@ -1550,6 +1587,13 @@ pub async fn play_with_art(
             None => {}
         }
         next_frame().await;
+        if report_geo_frame {
+            // This measures the game load and first submitted frame on the
+            // actual runner, not display scanout, player GPU speed or FPS.
+            report_geo_frame=false;
+            eprintln!("Atomic GUI ordinary frame ready: geology v{}",if world.ore_geology {15} else {14});
+            eprintln!("Atomic GUI geology host: load-through-first-frame={}ms meshes={}",opening_started.elapsed().as_millis(),geometry.len());
+        }
     }
 }
 
@@ -1557,6 +1601,35 @@ pub async fn play_with_art(
 mod tests {
     use super::*;
 
+    #[test]
+    fn actual_geology_spawn_ray_and_bare_dig_enter_new_rock_layer() {
+        let (mut w,mut s)=Survival::new_ordinary().unwrap();
+        let mut p=Player::spawn(&w);
+        let default_look=vec3(0.,(-0.55_f32).sin(),-(-0.55_f32).cos());
+        assert_eq!(crate::slab_practice::select(&w,p.eye().to_array().map(f64::from),default_look.to_array().map(f64::from),5.).map(|r|r.cell),Some([0,2,4]));
+        let look=vec3(0.,(-1.54_f32).sin(),-(-1.54_f32).cos());
+        let ray=|p:&Player,w:&crate::World|crate::slab_practice::select(w,p.eye().to_array().map(f64::from),look.to_array().map(f64::from),5.).map(|r|r.cell);
+        let cover=[0,0,5]; let stone=[0,-1,5];
+        assert_eq!(ray(&p,&w),Some(cover));
+        let grounded=dry_grounded(&p,&w); assert!(grounded);
+        assert!(matches!(s.mine_with_grounded(&mut w,Some(cover),true,0,100,grounded),Mining::Broken));
+        for _ in 0..40 { p.tick_with_half_step(&w,Vec3::ZERO,false,0.05); }
+        let grounded=dry_grounded(&p,&w);assert!(grounded);
+        assert_eq!(ray(&p,&w),Some(stone));
+        assert_eq!(w.material(stone),Some(crate::Material::Stone));
+        assert!(matches!(s.mine_with_grounded(&mut w,Some(stone),true,0,200,grounded),Mining::Broken));
+        assert!(!w.solid(cover)&&!w.solid(stone));
+        assert!(s.slots.iter().chain(s.storage.iter()).all(Option::is_none));
+        // New generated dry surface now yields one verified dirt item;
+        // bare stone must not create another drop.
+        assert_eq!(s.drops.len(),1);
+        assert_eq!((s.drops[0].cell,s.drops[0].item,s.drops[0].count),
+            (cover,crate::catalog::Item::Named("minecraft:dirt"),1));
+        assert_eq!(s.pickup(p.position().to_array(),9),0);
+        assert_eq!(s.pickup(p.position().to_array(),1),1);
+        assert_eq!(s.count(crate::catalog::Item::Named("minecraft:dirt")),1);
+        assert!(s.drops.is_empty());
+    }
     #[test]
     fn exact_dry_mining_contact_is_real_ground_not_airborne() {
         let world = crate::World::starter();
@@ -1710,3 +1783,10 @@ mod normal_inventory_hit_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "fresh_geo_controls_tests.rs"]
+mod fresh_geo_controls_tests;
+#[cfg(test)]
+#[path = "ordinary_ore_fuel_tests.rs"]
+mod ordinary_ore_fuel_tests;

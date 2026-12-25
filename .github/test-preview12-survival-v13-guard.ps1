@@ -1,4 +1,4 @@
-# Synthetic fixture shape/dry-only tests. No game/process/FileSystem/user data access.
+# Synthetic fixtures only, including an exclusive file in a new disposable directory; no game or user files.
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/preview12-survival-v13-guard.ps1"
 function Assert-True($ok,[string]$why) {if (!$ok){throw $why}}
@@ -26,3 +26,35 @@ Assert-True ($neg -ceq $preRaw.Replace('"version":12','"version":13')) 'Negative
 Assert-Fails {New-Preview12NegativeControl $newRaw} 'Existing v13 must not be used as healthy predecessor'
 Assert-Fails {New-Preview12NegativeControl $preRaw.Replace('atomic-survival-shared-v12','atomic-survival-shared-v13')} 'Wrong healthy inner marker accepted'
 Write-Host 'Historical #12 fixture contract: positive pair, 15 negative pair controls, exact negative version mutation and 2 invalid controls passed (synthetic only)'
+
+# Exact failure seen in Windows #15: Get-FileHash cannot read a healthy
+# engine's Win32-exclusive survival.lock. Positive/negative controls prove
+# that all data, other lock names, metadata and post-close evidence stay guarded.
+$root=[IO.Directory]::CreateTempSubdirectory("atomic-historical-guard-lock-").FullName
+$held=$null;$otherHeld=$null
+try {
+    $lock=Join-Path $root 'survival.lock';$other=Join-Path $root 'neighbor.lock';$data=Join-Path $root 'survival.json'
+    [IO.File]::WriteAllBytes($lock,[byte[]]@());[IO.File]::WriteAllBytes($other,[byte[]]@(1));[IO.File]::WriteAllText($data,'old save')
+    $before=Get-Preview12GuardFileWitness $lock $lock $false
+    $dataBefore=Get-Preview12GuardFileWitness $data $lock $false
+    $held=[IO.File]::Open($lock,'Open','ReadWrite','None')
+    Assert-True ((Get-Preview12GuardFileWitness $lock $lock $true) -ceq $before) 'Live empty lock metadata/digest changed'
+    $otherHeld=[IO.File]::Open($other,'Open','ReadWrite','None')
+    if ($IsWindows) {
+        Assert-Fails {Get-Preview12GuardFileWitness $lock $lock $false} 'No live owner may suppress an exclusive file access failure'
+        Assert-Fails {Get-Preview12GuardFileWitness $other $lock $true} 'An unrelated locked neighbour was not hashed'
+    }
+    $otherHeld.Dispose();$otherHeld=$null;$held.Dispose();$held=$null
+    Assert-True ((Get-Preview12GuardFileWitness $lock $lock $false) -ceq $before) 'Post-close actual digest/mtime changed'
+    [IO.File]::SetLastWriteTimeUtc($lock,[DateTime]::UtcNow.AddDays(-1))
+    Assert-True ((Get-Preview12GuardFileWitness $lock $lock $true) -cne $before) 'Lock metadata changes concealed'
+    [IO.File]::WriteAllBytes($lock,[byte[]]@(1))
+    Assert-Fails {Get-Preview12GuardFileWitness $lock $lock $true} 'Non-empty engine lock accepted'
+    Assert-Fails {Get-Preview12GuardFileWitness $other $other $true} 'Unexpected named lock exemption'
+    [IO.File]::WriteAllText($data,'bad save')
+    Assert-True ((Get-Preview12GuardFileWitness $data $lock $true) -cne $dataBefore) 'Modified save concealed'
+    Write-Host "Historical #12 exact transient lock and full post-close file guard passed; Windows sharing controls: $IsWindows"
+} finally {
+    if($null -ne $otherHeld){$otherHeld.Dispose()};if($null -ne $held){$held.Dispose()}
+    [IO.Directory]::Delete($root,$true)
+}

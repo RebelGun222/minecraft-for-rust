@@ -1,0 +1,20 @@
+java	block_id	state_range	item_id	hardness	blast	pick_tiers	sha256	compiled_plain	classification
+minecraft:gold_ore	44	132..132	111	3.0	3.0	iron,diamond,netherite	6fb5ce0e3698e45d4f66bd77bd798213211232d29a0770031c2128bad9a2154f	1	deterministic ordinary candidate
+minecraft:deepslate_gold_ore	45	133..133	112	4.5	3.0	iron,diamond,netherite	9e7fe4782a416da16988090867b5641cb9933d2702b532e8c0d3f814a8230f57	1	deterministic ordinary candidate
+minecraft:iron_ore	46	134..134	107	3.0	3.0	stone,copper,iron,diamond,netherite	5454d5a53f6ec0c1e21328454028c3ad55c5296008b1135f3e9054997c6c933c	1	deterministic ordinary candidate
+minecraft:deepslate_iron_ore	47	135..135	108	4.5	3.0	stone,copper,iron,diamond,netherite	63b0e0fd66e10832ec1e4ae5f8477c26df34d5c79f7f1601222c03a8bf077643	1	deterministic ordinary candidate
+minecraft:coal_ore	48	136..136	105	3.0	3.0	wooden,stone,copper,iron,golden,diamond,netherite	f7a421f7496598e8480a06ec6bd9d699dade4ab075fde979abfa35094fc286e3	1	deterministic ordinary candidate
+minecraft:deepslate_coal_ore	49	137..137	106	4.5	3.0	wooden,stone,copper,iron,golden,diamond,netherite	7b1b135a63030cb62697e1323d154d84715bbce24cf2be95c6a1c1ca033192f6	1	deterministic ordinary candidate
+minecraft:nether_gold_ore	50	138..138	121	3.0	3.0	wooden,stone,copper,iron,golden,diamond,netherite	fe35ac8b195118e5bebb527af84b773bd4b24463dbd9318fc95e2c505aa1fc7f	0	unsupported random count 2..6
+minecraft:lapis_ore	111	662..662	117	3.0	3.0	stone,copper,iron,diamond,netherite	70aede9672c78646a9cd14725ec449da3e86a0bd82f32480e089de3f5c64309c	0	unsupported random count 4..9
+minecraft:deepslate_lapis_ore	112	663..663	118	4.5	3.0	stone,copper,iron,diamond,netherite	4ce390546821406ea2436940e76c61043da63892a6e3f9b3551a2f5384600da4	0	unsupported random count 4..9
+minecraft:diamond_ore	247	6863..6863	119	3.0	3.0	iron,diamond,netherite	f4037561414f448fe4a415619dd92f0045ff11dbecf63cedb120104696870aa7	1	deterministic ordinary candidate
+minecraft:deepslate_diamond_ore	248	6864..6864	120	4.5	3.0	iron,diamond,netherite	4d9dc0cf4a1ca82e7132af5aa44848332cf1e559b4b3d50be96e28fd283f3fce	1	deterministic ordinary candidate
+minecraft:redstone_ore	320	8551..8552	113	3.0	3.0	iron,diamond,netherite	9d78f85799422e3f4b437bc04209207f418c956d4955ab5c4a472671b4c648d5	0	unsupported random count 4..5; stateful interaction
+minecraft:deepslate_redstone_ore	321	8553..8554	114	4.5	3.0	iron,diamond,netherite	b8a67dc3542bbc5a0c18177e5038a9fb47c84b6e25dea9e70323facb8e2476ef	0	unsupported random count 4..5; stateful interaction
+minecraft:emerald_ore	453	11728..11728	115	3.0	3.0	iron,diamond,netherite	00500f709dfc69a6da6077c29db30734fef23d50ae42974348f0fafdfe99dc8b	1	deterministic ordinary candidate
+minecraft:deepslate_emerald_ore	454	11729..11729	116	4.5	3.0	iron,diamond,netherite	cd31f517fd1402beacc5992c49c92ed2527dceabfdd485b5c74c87b58e02d2ee	1	deterministic ordinary candidate
+minecraft:nether_quartz_ore	533	13492..13492	122	3.0	3.0	wooden,stone,copper,iron,golden,diamond,netherite	b190323e8e311ff5928f0bb9a308004c2e2676ced7f9d169f2b5f26314919813	1	outside overworld visual/dimension admission
+minecraft:ancient_debris	1016	26005..26005	123	30.0	1200.0	diamond,netherite	b5b60b7d299d9819f618ce4f3ef6a25e825e44dd5f284800773685bb896d1377	1	outside overworld visual/dimension admission
+minecraft:copper_ore	1156	33224..33224	109	3.0	3.0	stone,copper,iron,diamond,netherite	84402c68ff44d2ac53d120428693d70327dad6bc46765bc27ee5688873b3332b	0	unsupported random count 2..5
+minecraft:deepslate_copper_ore	1157	33225..33225	110	4.5	3.0	stone,copper,iron,diamond,netherite	b545cc535bb096583defb0ad667cb3c7a8663845048a2f93aab94a93ac174a34	0	unsupported random count 2..5
