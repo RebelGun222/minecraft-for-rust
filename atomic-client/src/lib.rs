@@ -66,6 +66,7 @@ pub mod loot264;
 pub mod harvest264;
 mod ordinary_loot264;
 mod ordinary_stations264;
+mod ordinary_shared264;
 pub mod offsets264;
 pub mod shapes264;
 pub mod recipe_index264;
@@ -101,6 +102,8 @@ struct WorldDoc {
     version: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     creative_format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    survival_format: Option<String>,
     blocks: Vec<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     materials: Vec<(Cell, Material)>,
@@ -118,6 +121,7 @@ const MAX_SHARED_CUBES: usize = 8192;
 enum WorldFormat {
     Ordinary,
     OrdinaryStations,
+    OrdinaryShared,
     Creative,
     Mine,
 }
@@ -174,6 +178,9 @@ impl World {
     fn from_station_document(doc: WorldDoc) -> Result<Self, Failure> {
         Self::decode_document(doc, WorldFormat::OrdinaryStations)
     }
+    fn from_shared_survival_document(doc: WorldDoc) -> Result<Self, Failure> {
+        Self::decode_document(doc, WorldFormat::OrdinaryShared)
+    }
     fn from_creative_document(doc: WorldDoc) -> Result<Self, Failure> {
         Self::decode_document(doc, WorldFormat::Creative)
     }
@@ -184,9 +191,19 @@ impl World {
 
     fn decode_document(doc: WorldDoc, format: WorldFormat) -> Result<Self, Failure> {
         let mineral = format == WorldFormat::Mine && doc.version == 5;
-        let shared = format == WorldFormat::Creative && matches!(doc.version, 6..=8);
-        let supported = matches!(doc.version, 1..=4) || mineral || shared;
+        let ordinary_shared = format == WorldFormat::OrdinaryShared && doc.version == 9;
+        let shared =
+            (format == WorldFormat::Creative && matches!(doc.version, 6..=8)) || ordinary_shared;
+        let supported = if format == WorldFormat::OrdinaryShared {
+            ordinary_shared
+        } else {
+            matches!(doc.version, 1..=4) || mineral || shared
+        };
         if !supported
+            || (ordinary_shared
+                && doc.survival_format.as_deref() != Some("atomic-survival-shared-v12"))
+            || (!ordinary_shared && doc.survival_format.is_some())
+            || (ordinary_shared && !doc.gates.is_empty())
             || (doc.version == 8 && doc.creative_format.as_deref() != Some("atomic-creative-v8"))
             || (doc.version != 8 && doc.creative_format.is_some())
             || (doc.version < 3 && !doc.wood_axes.is_empty())
@@ -208,7 +225,11 @@ impl World {
         for (cell, kind) in doc.materials {
             if !blocks.contains(&cell)
                 || (!mineral && kind.is_mineral_cube())
-                || (kind.fast_station() && format != WorldFormat::OrdinaryStations)
+                || (kind.fast_station()
+                    && !matches!(
+                        format,
+                        WorldFormat::OrdinaryStations | WorldFormat::OrdinaryShared
+                    ))
                 || materials.insert(cell, kind).is_some()
             {
                 return Err("Invalid material in world save".into());
@@ -244,6 +265,7 @@ impl World {
                 .by_atomic(&id)
                 .ok_or("Unknown shared Creative block; original save was not changed")?;
             if !blocks.contains(&at)
+                || (ordinary_shared && ordinary_shared264::cube(entry.java_key()).is_none())
                 || (doc.version < entry.creative_version())
                 || materials.contains_key(&at)
                 || shared_cubes.insert(at, entry).is_some()
@@ -307,6 +329,7 @@ impl World {
                 2
             },
             creative_format: (shared_version == 8).then(|| "atomic-creative-v8".into()),
+            survival_format: None,
             wood_axes: self
                 .wood_axes
                 .iter()
@@ -319,6 +342,13 @@ impl World {
         }
     }
 
+    fn document_shared_survival(&self) -> WorldDoc {
+        let mut d = self.document();
+        d.version = 9;
+        d.creative_format = None;
+        d.survival_format = Some("atomic-survival-shared-v12".into());
+        d
+    }
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
         self.save_checked(path, WorldFormat::Ordinary)
     }

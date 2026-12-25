@@ -155,7 +155,16 @@ fn recipe_label(recipe: &RecipeDef) -> String {
 }
 
 fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &mut Mesh) {
-    if let Some(tex) = textures.item(stack.item) {
+    if let Some(cube) = crate::ordinary_shared264::cube(
+        catalog().item(stack.item).java_key.as_str(),
+    )
+    .filter(|cube| {
+        textures
+            .shared_face(cube.texture(crate::shared_cubes::Face::PositiveY))
+            .is_some()
+    }) {
+        crate::creative_palette::draw_texture(cube, textures, center, side);
+    } else if let Some(tex) = textures.item(stack.item) {
         draw_texture_ex(
             tex,
             center.x - side / 2.,
@@ -975,7 +984,11 @@ pub async fn play_with_art(
             None
         }
     });
-    let textures = GpuArt::new(&art, legacy.as_ref());
+    let textures = if practice {
+        GpuArt::new(&art, legacy.as_ref())
+    } else {
+        GpuArt::new_with_ordinary_shared(&art, legacy.as_ref())
+    };
     let mut icon = hotbar::icon_mesh();
     let mut geometry = app::mesh(&world, &textures);
     let mut player = Player::spawn(&world);
@@ -994,6 +1007,7 @@ pub async fn play_with_art(
     let mut selected = 0;
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
+    let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
         if return_to_client
@@ -1182,6 +1196,13 @@ pub async fn play_with_art(
         }
         let held = captured && !switched && is_mouse_button_down(MouseButton::Left);
         let grounded = !held || practice || dry_grounded(&player, &world);
+        // Observe the exact pre-edit ray only in native acceptance probes.
+        // The normal continuous mining controller is intentionally unchanged.
+        let observed_break = if gui_probe && !practice && held {
+            target.and_then(|(cell, _)| world.material(cell).map(|m| (cell, m)))
+        } else {
+            None
+        };
         let work = state.mine_with_grounded(
             &mut world,
             target.map(|(cell, _)| cell),
@@ -1192,7 +1213,12 @@ pub async fn play_with_art(
         );
         let (edited, progress) = match work {
             Mining::Progress(a, b) => (false, f32::from(a) / f32::from(b)),
-            Mining::Broken => (true, 0.),
+            Mining::Broken => {
+                if let Some((cell, material)) = observed_break {
+                    eprintln!("Atomic GUI ordinary broken: {} at {cell:?}", material.catalog_id());
+                }
+                (true, 0.)
+            },
             Mining::Failed(e) => {
                 message = e;
                 (false, 0.)
@@ -1267,12 +1293,15 @@ pub async fn play_with_art(
             0
         };
         if taken > 0 {
+            if gui_probe && !practice {
+                eprintln!("Atomic GUI ordinary pickup: {taken}");
+            }
             message = format!("Picked up {taken}");
         }
         if editor.is_none() && thermal_editor.is_none() && is_key_pressed(KeyCode::F5) {
             // Optional read-only native acceptance telemetry, from exactly the ray used for mining.
             // No simulation state, timing or input changes; never log names or profile paths.
-            if practice && std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1") {
+            if practice && gui_probe {
                 let p = player.position();
                 let aimed = target
                     .and_then(|(cell, _)| world.material(cell))
@@ -1281,6 +1310,10 @@ pub async fn play_with_art(
                     "Atomic GUI mine ray: {aimed} feet {:.4},{:.4},{:.4}",
                     p.x, p.y, p.z
                 );
+            } else if gui_probe {
+                let aimed = target.and_then(|(cell, _)| world.material(cell))
+                    .map_or("air", |m| m.catalog_id());
+                eprintln!("Atomic GUI ordinary ray: {aimed} target {target:?}");
             }
             message = match state.save(&world, &path) {
                 Ok(()) => {
@@ -1302,6 +1335,16 @@ pub async fn play_with_art(
         app::draw_gates(&world, &textures);
         for d in &state.drops {
             let pos = Vec3::from_array(d.cell.map(|v| v as f32 + 0.5));
+            if let Some(cube) =
+                crate::ordinary_shared264::cube(catalog().item(d.item).java_key.as_str())
+            {
+                if let Some((_, texture, _)) =
+                    textures.shared_face(cube.texture(crate::shared_cubes::Face::PositiveY))
+                {
+                    draw_cube(pos, Vec3::splat(0.23), Some(texture), WHITE);
+                    continue;
+                }
+            }
             let (material, color) = match d.item {
                 Item::Coal => (Material::Stone, Color::from_rgba(58, 65, 84, 255)),
                 Item::RawIron => (Material::Stone, Color::from_rgba(198, 133, 98, 255)),
@@ -1377,6 +1420,12 @@ pub async fn play_with_art(
                 label
             };
             draw_text(&label, 20., 53., 16., LIGHTGRAY);
+        }
+        if let Some(crate::BlockAt::Shared(cube)) =
+            target.and_then(|(cell, _)| world.block_at(cell))
+        {
+            let item_key = cube.java_key();
+            draw_text(&format!("{item_key} | pickaxe"), 20., 53., 16., LIGHTGRAY);
         }
         let remaining = state.slots[selected]
             .filter(|s| catalog().item(s.item).durability > 0)

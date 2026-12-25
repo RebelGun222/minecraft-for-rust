@@ -1,3 +1,4 @@
+. "$PSScriptRoot/atomic-observed-mine264.ps1"
 # Native filled-station break smoke; dot-source from live.ps1 ONLY.
 # Prepared v11 stock, not an ordinary starter grant or proof of acquiring it.
 function Test-NormalThermalBreak264($Launcher,[switch]$Quick) {
@@ -48,8 +49,7 @@ function Test-NormalThermalBreak264($Launcher,[switch]$Quick) {
             (Get-ItemStack $filled 'atomic:stone_pickaxe').wear -ne 5) {throw 'Physical filled station did not open with exact prepared contents'}
         foreach ($id in @('minecraft:blast_furnace','atomic:raw_iron','atomic:coal','minecraft:diamond')) {Assert-Count $filled $id 0}
         Choose-Item $w $filled 'atomic:stone_pickaxe'
-        Hold-Mine $w 2950
-        Start-Sleep -Milliseconds 1000
+        Hold-ObservedMine264 $w 'atomic:blast_furnace' '[0, 1, 2]' 7
         function Assert-FilledBreakResult264($doc) {
             if ($doc.version -ne 11 -or $doc.thermal.Count -ne 0 -or $doc.furnaces.Count -ne 0 -or
                 $doc.drops.Count -ne 0 -or [long]$doc.experience_total -ne 8 -or

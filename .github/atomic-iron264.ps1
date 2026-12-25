@@ -1,3 +1,4 @@
+. "$PSScriptRoot/atomic-observed-mine264.ps1"
 # Native ordinary v10 progression, imported by live.ps1 in a disposable profile.
 function Test-NormalIron264($Launcher,[switch]$Quick) {
     $dir=Split-Path $world
@@ -70,14 +71,22 @@ function Test-NormalIron264($Launcher,[switch]$Quick) {
         # Reclaim the emptied furnace; its location provides the same known
         # placement ray for the workbench, avoiding synthetic camera input.
         Choose-Item $w $s 'atomic:stone_pickaxe'
-        Hold-Mine $w 2950
-        Start-Sleep -Milliseconds 750
+        Hold-ObservedMine264 $w 'atomic:furnace' '[0, 0, 2]' 1
+        $ray='Atomic GUI ordinary ray: atomic:stone target Some(([0, 0, 1], Some([0, 0, 2])))';$rayBefore=Get-MarkerCount $ray
         $s=Save-And-Read $w $save
-        if ($s.thermal.Count -ne 0) {throw 'Emptied ordinary furnace did not break'}
+        Wait-UpdateLog "$root/start.log" $ray ($rayBefore+1)
+        Assert-Count $s 'atomic:furnace' 1
+        Assert-Count $s 'atomic:cobblestone' 0
+        if ($s.thermal.Count -ne 0 -or (Get-ItemStack $s 'atomic:stone_pickaxe').wear -ne 4 -or
+            (($s.world.blocks | ForEach-Object {$_ -join ','} | Sort-Object) -join ';') -ne '0,0,1;0,0,3;0,0,4;0,0,5' -or
+            @($s.world.materials | Where-Object {$_ -and ($_[0] -join ',') -eq '0,0,1' -and $_[1] -eq 'stone'}).Count -ne 1) {
+            throw 'Emptied furnace must break exactly once without spending its sole stone anchor'
+        }
         Choose-Item $w $s 'atomic:crafting_table'
         Slab-Click $w -Right
         $s=Save-And-Read $w $save
-        if (@($s.world.materials | Where-Object { $_ -and $_[1] -eq 'crafting_table' }).Count -ne 1) {throw 'Workbench placement failed'}
+        if (@($s.world.materials | Where-Object { $_ -and $_[1] -eq 'crafting_table' -and ($_[0] -join ',') -eq '0,0,2' }).Count -ne 1 -or
+            (($s.world.blocks | ForEach-Object {$_ -join ','} | Sort-Object) -join ';') -ne '0,0,1;0,0,2;0,0,3;0,0,4;0,0,5') {throw 'Workbench placement failed at the intact known anchor'}
         $marker='Atomic survival inventory: Workbench'; $n=Get-MarkerCount $marker
         Slab-Click $w -Right
         Wait-UpdateLog "$root/start.log" $marker ($n+1)
@@ -100,9 +109,12 @@ function Test-NormalIron264($Launcher,[switch]$Quick) {
         Choose-Item $w $s 'minecraft:iron_pickaxe'
         # Wrong family on the workbench: it drops itself and spends one use
         # from the real iron pick, preserving the existing mining simulation.
-        Hold-Mine $w 3850
+        Hold-ObservedMine264 $w 'atomic:crafting_table' '[0, 0, 2]' 1
         $s=Save-And-Read $w $save
-        if ((Get-ItemStack $s 'minecraft:iron_pickaxe').wear -ne 1) {throw 'Iron pick did not spend exactly one durability'}
+        Assert-Count $s 'atomic:crafting_table' 1
+        Assert-Count $s 'atomic:cobblestone' 0
+        if ((Get-ItemStack $s 'minecraft:iron_pickaxe').wear -ne 1 -or (Get-ItemStack $s 'atomic:stone_pickaxe').wear -ne 4 -or
+            (($s.world.blocks | ForEach-Object {$_ -join ','} | Sort-Object) -join ';') -ne '0,0,1;0,0,3;0,0,4;0,0,5') {throw 'Iron pick did not spend exactly one durability or damaged neighboring stone'}
         for ($i=0;$i -lt 2;$i++){
             Close-Game $w $game; $game=$null
             $game=Start-Client $Launcher; $w=$game.MainWindowHandle

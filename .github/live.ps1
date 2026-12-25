@@ -1745,6 +1745,8 @@ try {
             Test-Registry264Craft $launcher
             . "$PSScriptRoot/atomic-honey264.ps1"
             Test-NormalHoney264 $launcher -WithFullRejection
+            . "$PSScriptRoot/atomic-padded-craft264.ps1"
+            Test-NormalPaddedCraft264 $launcher
             . "$PSScriptRoot/creative-expansion264.ps1"
             Test-CreativeExpansion264 $launcher
             . "$PSScriptRoot/creative-masonry264.ps1"
@@ -1757,6 +1759,8 @@ try {
             Test-NormalFastStations264 $launcher -Quick
             . "$PSScriptRoot/atomic-thermal-break264.ps1"
             Test-NormalThermalBreak264 $launcher -Quick
+            . "$PSScriptRoot/atomic-stone-bricks264.ps1"
+            Test-NormalStoneBricks264 $launcher -Quick
         }
         Test-MineralPractice $launcher $candidateMine
         Test-StoragePractice $launcher $candidateMine

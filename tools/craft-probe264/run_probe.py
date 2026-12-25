@@ -63,13 +63,14 @@ def prepare_fixture(sources,mcmeta,summary):
     payload=(json.dumps(d,separators=(',',':'),sort_keys=True)+'\n').encode()
     require(d['stats']==summary['generator'],'independent generator count changed')
     require(digest(payload)==summary['fixture_sha256'],'independent fixture bytes changed')
-    require(set(d['padded_source_patterns'])==set(summary['rust']['padding_differences']),'padding-source roster changed')
+    require(set(d['padded_source_patterns'])==set(summary.get('padded_source_patterns',summary['rust']['padding_differences'])),'padding-source roster changed')
     return payload
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkout',type=Path,default=checkout_root())
-    parser.add_argument('--revision',default='HEAD',help='Git revision/tree to export; pinned matcher blobs must agree')
+    parser.add_argument('--revision',help='Git revision/tree to export; pinned matcher blobs must agree')
+    parser.add_argument('--historical',action='store_true',help='replay the exact prior 34-discrepancy record')
     parser.add_argument('--sources',type=Path,required=True)
     parser.add_argument('--mcmeta',type=Path,required=True)
     parser.add_argument('--smoke',action='store_true',help='source/fixture/hash check only; no Rust compilation')
@@ -78,7 +79,10 @@ def main():
     require(a.checkout is not None,'pass --checkout outside a Git project')
     checkout=a.checkout.resolve(); sources=a.sources.resolve(); mcmeta=a.mcmeta.resolve()
     summary=json.loads((HERE/'summary.json').read_text())
-    tree=verified_git(checkout,a.revision,summary)
+    prior=(HERE/summary['previous_record']['file']).read_bytes()
+    require(digest(prior)==summary['previous_record']['sha256'],'historical summary bytes differ')
+    if a.historical:summary=json.loads(prior)
+    tree=verified_git(checkout,a.revision or (summary['historical_tree'] if a.historical else 'HEAD'),summary)
     fixture=prepare_fixture(sources,mcmeta,summary)
     print('Independent source smoke verified',summary['generator']['distinct_cases'],'distinct cases, fixture SHA',summary['fixture_sha256'],flush=True)
     if a.smoke:
@@ -101,6 +105,6 @@ def main():
         subprocess.run([a.cargo,'test','--locked','--lib','raw_mcmeta_bounded_differential','--','--nocapture'],
                        cwd=root/'atomic-client',env=env,check=True)
         require(json.loads(measured.read_text())==summary['rust'],'actual matcher measurement differs')
-        print('Measured matcher exactly matches pinned unresolved-summary:',json.dumps(summary['rust'],sort_keys=True))
+        print('Measured matcher exactly matches pinned summary:',json.dumps(summary['rust'],sort_keys=True))
     print('Temporary source, fixture and build deleted; no checkout modified.')
 if __name__=='__main__':main()

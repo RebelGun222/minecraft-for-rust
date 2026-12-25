@@ -263,7 +263,7 @@
       "admitted_count": 14760,
       "executable_count": 14760,
       "java_equal_count": 0,
-      "scope": "Independent shape bounding box and shapeless bit-mask assignment predictions agreed with the 26.4 Atomic matcher in 14,726 witnesses, including 10,901 exact output/slot transactions and 3,825 no-supported matches. 34 discrepancies in seven outer-padded patterns remain unverified against the game. Not verification of all possible ingredient combinations or Java equality."
+      "scope": "Same immutable source-derived 14,760 case corpus. Historically 14,726 matches/10,901 transactions; after occupied pattern trimming 14,760 matches/10,935 output/slot transactions, 3,825 rejects, 4 overflow, 17 component-bearing recipes still guarded. Seven affected recipes, 46/46 normal controller layouts and independent pinned MIT donor source. Not an exhaustive Java behavior proof."
     },
     {
       "feature": "owned_masonry_surfaces",
@@ -300,13 +300,22 @@
       "executable_count": 0,
       "java_equal_count": 0,
       "scope": "Dev-only check, not in Atomic. Two source-audited 26.4 writers use lowercase id/properties and omit defaults in concrete cases. Independently encoded 8192 cells, gzip/zlib/raw codec probes, strict size bounds and unchanged inputs. No native Java world sample or whole-world round trip."
+    },
+    {
+      "feature": "ordinary_shared_masonry_264",
+      "unit": "ordinary placeable full-cube stone-brick variants",
+      "available_count": 3,
+      "admitted_count": 3,
+      "executable_count": 3,
+      "java_equal_count": 0,
+      "scope": "Actual fresh empty Atomic inventory; 12 natural stones in new worlds only, wooden pick, eight-cobble furnace, four stones smelted and four brick items crafted; two derivative recipes, valid and ineligible breaks, pickup and two reopens. Admission/visual data reuse Creative rather than duplicating behavior. Format v12 only on first placement and exact prior backup. No Java parity or user-PC GUI inferred."
     }
   ],
   "verification": {
     "linux": {
-      "client": 285,
+      "client": 288,
       "launcher": 32,
-      "python": 132,
+      "python": 134,
       "ignored_launcher_child": 1,
       "rc_world": 29,
       "ignored_rc_world_bench": 1,
@@ -325,7 +334,8 @@
       "worldgen_golden": "six chunk hashes; 42 duplicate and 43 distinct; admitted=false",
       "worldgen_offline_summary_tests": 2,
       "thermal_break_contexts": 24,
-      "native_feed_policy": "deterministic production decision and PowerShell event transcript; actual Home click and remote status reported only from Windows; distinct from real post-publication download"
+      "native_feed_policy": "deterministic production decision and PowerShell event transcript; actual Home click and remote status reported only from Windows; distinct from real post-publication download",
+      "craft_probe_264": "14,760/14,760 source-index cases; 10,935 complete transactions. Old 34 mismatches are retained and reproducible."
     },
     "windows": {
       "baseline_commit": "c684a5f6afe5675f77add634e73b835eac20ade2",

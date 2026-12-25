@@ -524,3 +524,48 @@ fn explicit_copy_upgrade_and_restore_never_write_back_to_the_source_world() {
     assert_eq!(std::fs::read(&restored).unwrap(),pristine);
     assert_eq!(std::fs::read_dir(stable).unwrap().count(),1);
 }
+
+#[test]
+fn ordinary_padded_264_recipes_replay_every_shifted_click_layout() {
+    use crate::normal_crafting::{Crafting, Mouse, Slot};
+    let rows: &[(&str, &[&str])] = &[
+        ("mace", &["heavy_core", "breeze_rod"]),
+        ("spyglass", &["amethyst_shard", "copper_ingot", "copper_ingot"]),
+        ("creaking_heart", &["pale_oak_log", "resin_block", "pale_oak_log"]),
+        ("waxed_chiseled_copper", &["waxed_cut_copper_slab", "waxed_cut_copper_slab"]),
+        ("waxed_exposed_chiseled_copper", &["waxed_exposed_cut_copper_slab", "waxed_exposed_cut_copper_slab"]),
+        ("waxed_weathered_chiseled_copper", &["waxed_weathered_cut_copper_slab", "waxed_weathered_cut_copper_slab"]),
+        ("waxed_oxidized_chiseled_copper", &["waxed_oxidized_cut_copper_slab", "waxed_oxidized_cut_copper_slab"]),
+    ];
+    let id = |k: &str| catalog().item_from_java(&format!("minecraft:{k}")).unwrap();
+    let mut cases = 0;
+    for (out, keys) in rows {
+        let output = id(out);
+        for (station, side) in [(Station::Hands, 2), (Station::Workbench, 3)] {
+            if keys.len() > side { continue; }
+            for y in 0..=side-keys.len() {
+                for x in 0..side {
+                    let mut s = Survival::new();
+                    for key in *keys { assert_eq!(s.add(id(key), 1), 0); }
+                    let mut edit = Crafting::new(&s, station);
+                    for (dy, key) in keys.iter().enumerate() {
+                        let item = id(key);
+                        let hot = s.slots.iter().position(|v| v.is_some_and(|v| v.item == item)).unwrap();
+                        edit.click(Slot::Hot(hot), Mouse::Left).unwrap();
+                        edit.click(Slot::Ingredient((y+dy)*3+x), Mouse::Right).unwrap();
+                        if edit.cursor().is_some() { edit.click(Slot::Hot(hot), Mouse::Left).unwrap(); }
+                    }
+                    assert_eq!(edit.preview().map(|s| s.item), Some(output), "{out}, side={side}, x={x}, y={y}");
+                    edit.click(Slot::Output, Mouse::Left).unwrap();
+                    assert!(edit.click(Slot::Output, Mouse::Left).is_err());
+                    edit.click(Slot::Hot(8), Mouse::Left).unwrap();
+                    edit.close(&mut s).unwrap();
+                    assert_eq!(s.count(output), 1);
+                    for key in *keys { assert_eq!(s.count(id(key)), 0); }
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 46);
+}

@@ -1,3 +1,4 @@
+. "$PSScriptRoot/atomic-observed-mine264.ps1"
 # Ordinary survival GUI test, imported by live.ps1 in its disposable profile.
 function Test-NormalFurnace264($Launcher,[switch]$Quick) {
     $dir=Split-Path $world
@@ -44,9 +45,12 @@ function Test-NormalFurnace264($Launcher,[switch]$Quick) {
         # The existing native test already uses the same held mining fixture, camera
         # and coordinates to clear its workbench then place on [0,0,2].
         Choose-Item $w $crafted 'atomic:wooden_pickaxe'
-        Hold-Mine $w 4480
+        Hold-ObservedMine264 $w 'atomic:crafting_table' '[0, 1, 3]' 1
         $state=Save-And-Read $w $save
-        if (@($state.world.materials | Where-Object { $_ -and $_[1] -eq 'crafting_table' }).Count -ne 0) {throw 'Workbench failed to break'}
+        Assert-Count $state 'atomic:crafting_table' 1
+        if (@($state.world.materials | Where-Object { $_ -and $_[1] -eq 'crafting_table' }).Count -ne 0 -or
+            (Get-ItemStack $state 'atomic:wooden_pickaxe').wear -ne 0 -or
+            (($state.world.blocks | ForEach-Object {$_ -join ','} | Sort-Object) -join ';') -ne '0,0,1;0,0,2;0,0,3;0,0,4;0,0,5') {throw 'Workbench did not break exactly once without harming the next ray block'}
         Choose-Item $w $state 'atomic:furnace'
         Slab-Click $w -Right
         $placed=Save-And-Read $w $save

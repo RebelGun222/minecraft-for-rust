@@ -1031,6 +1031,103 @@ mod tests {
             .unwrap()
     }
     #[test]
+    fn iron_native_empty_furnace_break_retargets_anchor_if_lmb_is_held() {
+        use crate::{Material, movement::Player, survival::Mining};
+        use crate::slab_practice::select;
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("survival.json");
+        // Byte-identical fixture from .github/atomic-iron264.ps1.
+        let fixture=br#"{"version":10,"world":{"version":2,"blocks":[[0,0,1],[0,0,2],[0,0,3],[0,0,4],[0,0,5],[0,1,2],[0,1,3]],"materials":[[[0,0,1],"stone"],[[0,0,2],"iron_ore"],[[0,1,2],"iron_ore"],[[0,1,3],"iron_ore"]]},"slots":[{"item":"atomic:stone_pickaxe","count":1,"wear":0},{"item":"atomic:furnace","count":1,"wear":0},{"item":"atomic:crafting_table","count":1,"wear":0},{"item":"atomic:planks","count":2,"wear":0},{"item":"atomic:stick","count":2,"wear":0},null,null,null,null],"drops":[]}"#;
+        std::fs::write(&path, fixture).unwrap();
+        let (mut w, mut s) = Survival::open(&path).unwrap();
+        let player = Player::spawn(&w);
+        let dir = [0., (-0.55_f64).sin(), -0.55_f64.cos()];
+        let aim = |w: &crate::World, p: &Player| select(w,p.eye().to_array().map(f64::from),dir,5.);
+        for cell in [[0,1,3],[0,1,2],[0,0,2]] {
+            assert_eq!(aim(&w,&player).unwrap().cell, cell);
+            assert_eq!(s.mine_with_grounded(&mut w,Some(cell),true,0,23,true),Mining::Broken);
+            assert_eq!(s.pickup(player.position().to_array(),10),1);
+        }
+        let cell=[0,0,2];let anchor=[0,0,1];
+        assert_eq!(aim(&w,&player).unwrap().cell,anchor);
+        assert!(s.place_against(&mut w,cell,anchor,1));
+        let mut editor=Editor::new(cell);
+        editor.click(&mut s,Slot::Hot(5),Mouse::Left).unwrap();
+        editor.click(&mut s,Slot::Input,Mouse::Left).unwrap();
+        editor.click(&mut s,Slot::Hot(3),Mouse::Left).unwrap();
+        editor.click(&mut s,Slot::Fuel,Mouse::Left).unwrap();
+        editor.close(&mut s).unwrap();
+        assert_eq!(s.tick_thermal(199),0);s.save(&w,&path).unwrap();
+        let (w,mut s)=Survival::open(&path).unwrap();
+        assert_eq!(s.tick_thermal(401),3);
+        let mut editor=Editor::new(cell);
+        editor.click_with_roll(&mut s,Slot::Output,Mouse::Left,||0.).unwrap();
+        editor.close(&mut s).unwrap();
+        assert_eq!(s.count(Item::IronIngot),3);
+        s.save(&w,&path).unwrap();
+        // Replay one or two simulation ticks per rendered frame. Unchanged
+        // hold target is recomputed every frame exactly as survival_app.
+        let plan=crate::harvest264::dry_plan("minecraft:furnace",Some("minecraft:stone_pickaxe"),3).unwrap();
+        assert_eq!(plan.ticks,27);
+        for cadence in [1u16,2] {
+            for stop_on_station_event in [false,true] {
+                let (mut w,mut s)=Survival::open(&path).unwrap();
+                let player=Player::spawn(&w);
+                let mut elapsed=0;let mut broken=vec![];
+                while elapsed<59 {
+                    let tick=cadence.min(59-elapsed);elapsed+=tick;
+                    let target=aim(&w,&player).map(|a|a.cell);
+                    if s.mine_with_grounded(&mut w,target,true,0,tick,true)==Mining::Broken {
+                        broken.push((target.unwrap(),elapsed));
+                        if stop_on_station_event {break;}
+                    }
+                    s.tick_thermal(tick);s.pickup(player.position().to_array(),tick);
+                }
+                let released=aim(&w,&player).map(|a|a.cell);assert_eq!(s.mine_with_grounded(&mut w,released,false,0,1,true),Mining::Idle);
+                s.pickup(player.position().to_array(),10);
+                eprintln!("cadence={cadence} stop={stop_on_station_event} broken={broken:?} wear={} ray={:?}",s.slots[0].unwrap().wear,aim(&w,&player).map(|a|a.cell));
+                assert!(s.thermal.is_empty());assert_eq!(s.count(Item::Furnace),1);
+                if stop_on_station_event {
+                    assert_eq!(broken.len(),1);assert_eq!(broken[0].0,cell);
+                    assert_eq!(s.slots[0].unwrap().wear,4);
+                    assert_eq!(w.material(anchor),Some(Material::Stone));
+                    let a=aim(&w,&player).unwrap();assert_eq!(a.cell,anchor);
+                    let f=a.hit.face.unwrap();let mut placed=a.cell;placed[f.axis]+=if f.positive {1}else{-1};
+                    assert_eq!(placed,cell);assert!(player.can_place(placed));
+                    assert!(s.place_against(&mut w,placed,a.cell,hot(&s,Item::Workbench)));
+                    assert_eq!(w.material(cell),Some(Material::CraftingTable));
+                } else {
+                    assert_eq!(broken.iter().map(|b|b.0).collect::<Vec<_>>(),vec![cell,anchor]);
+                    assert_eq!(s.slots[0].unwrap().wear,5);assert!(!w.solid(anchor));
+                    assert!(aim(&w,&player).is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn normal_furnace_native_bootstrap_bench_release_keeps_legacy_pick_and_floor() {
+        use crate::{Material, movement::Player, survival::Mining};
+        let d=tempfile::tempdir().unwrap();let p=d.path().join("survival.json");
+        let fixture=br#"{"version":1,"world":{"version":2,"blocks":[[0,0,1],[0,0,2],[0,0,3],[0,0,4],[0,0,5],[0,1,3]],"materials":[[[0,1,3],"crafting_table"]]},"slots":[{"item":"atomic:cobblestone","count":8,"wear":0},{"item":"atomic:wooden_pickaxe","count":1,"wear":0},{"item":"atomic:wood","count":1,"wear":0},{"item":"atomic:planks","count":1,"wear":0},null,null,null,null,null],"drops":[]}"#;
+        std::fs::write(&p,fixture).unwrap();let (mut w,mut s)=Survival::open(&p).unwrap();
+        let player=Player::spawn(&w);let dir=[0.,(-0.55_f64).sin(),-0.55_f64.cos()];
+        let aim=|w:&crate::World|crate::slab_practice::select(w,player.eye().to_array().map(f64::from),dir,5.).unwrap();
+        assert_eq!(aim(&w).cell,[0,1,3]);
+        assert_eq!(s.mine_with_grounded(&mut w,Some([0,1,3]),true,1,74,true),Mining::Progress(74,75));
+        assert_eq!(s.mine_with_grounded(&mut w,Some([0,1,3]),true,1,1,true),Mining::Broken);
+        assert_eq!(s.mine_with_grounded(&mut w,None,false,1,1,true),Mining::Idle);
+        assert_eq!(s.pickup(player.position().to_array(),10),1);
+        assert_eq!(s.count(Item::Workbench),1);
+        // Existing legacy wooden-pick versus non-pick block contract: no wear.
+        assert_eq!(s.slots[1].unwrap().wear,0);
+        assert_eq!(aim(&w).cell,[0,0,2]);
+        for z in 1..=5 {assert!(w.solid([0,0,z]));}
+        assert_eq!(w.material([0,1,3]),None);
+        assert_eq!(w.material([0,0,2]),Some(Material::Grass));
+    }
+
+    #[test]
     fn fast_stations_native_corridor_uses_exact_ordinary_ray_and_material_identity() {
         use crate::{Material, movement::Player};
         for (key, station, material) in [
@@ -1166,3 +1263,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "survival_stone_bricks_tests.rs"]
+mod survival_stone_bricks_tests;

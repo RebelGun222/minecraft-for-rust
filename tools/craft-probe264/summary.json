@@ -1,5 +1,5 @@
 {
-  "scope": "bounded dev-only differential; no Java 26.4 replay; no runtime fixture",
+  "scope": "bounded dev-only differential; independent 26.4-oriented OSS padding corroboration; no vanilla Java 26.4 replay; no runtime fixture",
   "historical_tree": "e17b0b89c954cc5a4c90b3a9f0eae73f9fbae92d",
   "source_version": "26.4",
   "mcmeta_commit": "7161196877ca83314bf2ebf209f4def73fe0456f",
@@ -20,32 +20,37 @@
     "shapeless_different_intersecting_options": 0
   },
   "rust": {
-    "equal_match_cases": 14726,
-    "differing_cases": 34,
-    "missing_matches": 34,
+    "differing_cases": 0,
+    "equal_match_cases": 14760,
+    "exact_transactions": 10935,
     "extra_matches": 0,
-    "exact_transactions": 10901,
+    "missing_matches": 0,
+    "other_differences": 0,
     "overflow_transactions": 4,
-    "pending_recipe_witnesses": 17,
-    "padding_differences": {
-      "minecraft:creaking_heart": 2,
-      "minecraft:mace": 6,
-      "minecraft:spyglass": 2,
-      "minecraft:waxed_chiseled_copper": 6,
-      "minecraft:waxed_exposed_chiseled_copper": 6,
-      "minecraft:waxed_oxidized_chiseled_copper": 6,
-      "minecraft:waxed_weathered_chiseled_copper": 6
-    },
-    "other_differences": 0
+    "padding_differences": {},
+    "pending_recipe_witnesses": 17
   },
-  "unresolved": "Seven outer-column padded raw patterns yield 34 criterion differences, not yet validated against Java 26.4; do not normalize or claim Java crafting parity.",
+  "unresolved": "No known discrepancy in the bounded fixture. Vanilla Java 26.4 replay not performed; specialized and component-bearing crafting remain outside the plain matcher.",
   "matcher_blob_sha256": {
     "atomic-client/src/rules/mod.rs": "a9af2ccd3d9cbd3f5ef77c996d7a645db0d294fd1005ba24bccbea2288d1022c",
     "atomic-client/src/rules/grid.rs": "e3cafe998f45bdcfc298b37157f262ad091f57997648b8736edcda780e5956e4",
     "atomic-client/src/registry264.rs": "3fe4ed40b610bb0f6eba7e9737e83cc344b10029291faa953ff047ca0bd9099d",
     "atomic-client/src/recipe_index264.rs": "d8cf3592c2f390f01597ab7d9ccbbd523a5e732a2cd6f5b99de56d1a99c4e056",
-    "atomic-client/assets/recipe-rules-26.4.json": "de94ea2374b477a7fd690e6061d2d949b10a2960a1ffe6c44bb7d32d7412b0b5",
+    "atomic-client/assets/recipe-rules-26.4.json": "2a15b66c37ffe1bbc38134f21ac09ba13204ef67c03cfedae447e5602489e623",
     "atomic-client/assets/recipe-index-26.4.json": "917e975a396845de67c8f69097139978cb31fef658ea65784342bce2c3bdbadb",
     "atomic-client/assets/registry-26.4.json": "f98ccfa256aeed700da6585dd883d98a990502c2c81621df02b53354052c42c5"
-  }
+  },
+  "previous_record": {
+    "file": "summary-before-padding.json",
+    "sha256": "a0c800d253228d59442afa748f9fbe69958314a0f632580745a87920b7478e65"
+  },
+  "padded_source_patterns": [
+    "minecraft:creaking_heart",
+    "minecraft:mace",
+    "minecraft:spyglass",
+    "minecraft:waxed_chiseled_copper",
+    "minecraft:waxed_exposed_chiseled_copper",
+    "minecraft:waxed_oxidized_chiseled_copper",
+    "minecraft:waxed_weathered_chiseled_copper"
+  ]
 }

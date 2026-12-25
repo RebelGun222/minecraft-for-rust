@@ -345,6 +345,21 @@ impl GpuArt {
     /// Creative opt-in: keep all old terrain indices and append named cube
     /// textures. All missing named textures share one neutral fallback slot.
     pub fn new_with_shared(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
+        Self::new_shared_subset(art, legacy, |_| true)
+    }
+    pub fn new_with_ordinary_shared(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
+        Self::new_shared_subset(art, legacy, |key| {
+            crate::ordinary_shared264::KEYS.iter().any(|k| {
+                crate::ordinary_shared264::cube(k)
+                    .is_some_and(|cube| cube.texture(crate::shared_cubes::Face::PositiveY) == key)
+            })
+        })
+    }
+    fn new_shared_subset(
+        art: &ArtInput,
+        legacy: Option<&RgbaImage>,
+        include: impl Fn(&str) -> bool,
+    ) -> Self {
         let mut gpu = Self::new(art, legacy);
         let fallback =
             image::load_from_memory_with_format(Tile::Stone.png(), image::ImageFormat::Png)
@@ -354,6 +369,9 @@ impl GpuArt {
         gpu.blocks
             .push((app::upload(&fallback), Source::Placeholder));
         for &key in shared_texture_keys() {
+            if !include(key) {
+                continue;
+            }
             let index = if let Some(pixels) = shared_block_pixels(art, key) {
                 let (w, h) = pixels.rgba.dimensions();
                 eprintln!("Atomic game texture: {key} / {w}x{h} / {:?}", pixels.source);

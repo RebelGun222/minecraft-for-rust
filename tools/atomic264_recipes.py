@@ -41,6 +41,14 @@ def go_table(text):
             require(rid not in rows,'duplicate '+rid)
             rows[rid]=(typ,result,int(ct[1]) if ct else 1,values,', Components:' in line)
     return rows
+def occupied_shape(cells, width, height):
+    # Runtime layout (VoxelCraft af4618... src/datapack/recipes.rs, Shape::Shaped
+    # parser + matches_grid). Preserve the raw matrix for the independent Go comparison.
+    occupied=[(i%width,i//width) for i,c in enumerate(cells) if c is not None]
+    require(bool(occupied), 'empty shape')
+    x0=min(x for x,y in occupied); x1=max(x for x,y in occupied)
+    y0=min(y for x,y in occupied); y1=max(y for x,y in occupied)
+    return [cells[y*width+x0:y*width+x1+1] for y in range(y0,y1+1)]
 def build(root, gofile, registry):
     reg=json.loads(registry.read_bytes(),object_pairs_hook=unique)
     require(reg['version'][:3]==['26.4',778,5136], 'wrong registry')
@@ -64,8 +72,9 @@ def build(root, gofile, registry):
             cells=[None if k==' ' else ref_list(d['key'][k]) for row in matrix for k in row]
             require(set(''.join(matrix))-{' '}==set(d['key']), 'unused ingredient')
             values=((width,height),cells); ingredients=[c for c in cells if c is not None]
-            rule.update(kind='shaped', station='workbench' if max(width,height)>2 else 'hand_or_workbench',
-                        mirror=True,shape=[cells[i:i+width] for i in range(0,len(cells),width)])
+            shape=occupied_shape(cells,width,height)
+            rule.update(kind='shaped', station='workbench' if max(len(shape),len(shape[0]))>2 else 'hand_or_workbench',
+                        mirror=True,shape=shape)
         elif typ=='crafting_shapeless':
             ingredients=sorted(ref_list(k) for k in d['ingredients']); values=(None,ingredients)
             require(1<=len(ingredients)<=9,'bad shapeless size')

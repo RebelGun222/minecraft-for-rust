@@ -81,7 +81,7 @@ pub(crate) enum Mining {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct TargetWork {
     cell: Cell,
-    block: Material,
+    block: &'static str,
     slot: usize,
     held: Option<Item>,
     slab: Option<SlabKind>,
@@ -118,6 +118,7 @@ pub(crate) struct Survival {
     thermal_format: bool,
     iron_format: bool,
     stations_format: bool,
+    shared_format: bool,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -141,6 +142,7 @@ impl Survival {
             thermal_format: false,
             iron_format: false,
             stations_format: false,
+            shared_format: false,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -183,6 +185,9 @@ impl Survival {
             assert!(world.set(at, false));
             assert!(world.place(at, Material::Stone));
         }
+        // One contiguous subsurface stone leaves four after the furnace cost.
+        // Existing saves are opened verbatim and never receive this cell.
+        assert!(world.place([4, -1, 3], Material::Stone));
         // Five ore units allow two deliberately incorrect tool breaks and
         // still leave three raw iron for the actual furnace-to-pick route.
         for z in 1..=5 {
@@ -630,6 +635,18 @@ impl Survival {
         let Some(s) = slot.as_mut() else {
             return false;
         };
+        let key = catalog().item(s.item).java_key.as_str();
+        if let Some(cube) = crate::ordinary_shared264::cube(key) {
+            if self.practice || !world.place_shared_against(cell, against, cube) {
+                return false;
+            }
+            self.shared_format = true;
+            s.count -= 1;
+            if s.count == 0 {
+                *slot = None;
+            }
+            return true;
+        }
         let Some(kind) = catalog().item(s.item).place else {
             return false;
         };
@@ -696,6 +713,11 @@ impl Survival {
         ticks: u16,
         grounded: bool,
     ) -> Mining {
+        if let Some(cell) = target.filter(|_| held) {
+            if let Some(crate::BlockAt::Shared(cube)) = world.block_at(cell) {
+                return self.mine_shared(world, cell, cube, slot, ticks, grounded);
+            }
+        }
         let Some((cell, block)) = target
             .filter(|_| held)
             .and_then(|cell| world.material(cell).map(|kind| (cell, kind)))
@@ -723,7 +745,7 @@ impl Survival {
         let item = self.slots.get(slot).copied().flatten().map(|s| s.item);
         let work = TargetWork {
             cell,
-            block,
+            block: block.catalog_id(),
             slot,
             held: item,
             slab: world.slab(cell).filter(|_| !self.practice),
@@ -982,6 +1004,85 @@ impl Survival {
         Mining::Broken
     }
 
+    fn mine_shared(
+        &mut self,
+        world: &mut World,
+        cell: Cell,
+        cube: &'static crate::shared_cubes::CubeEntry,
+        slot: usize,
+        ticks: u16,
+        grounded: bool,
+    ) -> Mining {
+        use crate::ordinary_shared264;
+        if self.practice || !self.shared_format || !grounded || slot >= SLOT_COUNT {
+            self.progress = None;
+            return Mining::Failed("Unsupported ordinary shared cube context".into());
+        }
+        let stack = self.slots[slot];
+        let key = stack.map(|x| catalog().item(x.item).java_key.as_str());
+        let plan = match ordinary_shared264::plan(cube, key, stack.map_or(0, |x| x.wear)) {
+            Ok(p) => p,
+            Err(e) => {
+                self.progress = None;
+                return Mining::Failed(e);
+            }
+        };
+        let Ok(required) = u16::try_from(plan.ticks) else {
+            self.progress = None;
+            return Mining::Failed("Unsupported shared cube timing".into());
+        };
+        let work = TargetWork {
+            cell,
+            block: cube.java_key(),
+            slot,
+            held: stack.map(|x| x.item),
+            slab: None,
+        };
+        let now = self
+            .progress
+            .filter(|(last, _)| *last == work)
+            .map_or(0, |(_, n)| n)
+            .saturating_add(ticks)
+            .min(required);
+        self.progress = Some((work, now));
+        if now < required {
+            return Mining::Progress(now, required);
+        }
+        let drop = match ordinary_shared264::drop(cube, &plan) {
+            Ok(true) => match catalog().item_from_java(cube.java_key()) {
+                Some(i) => Some(i),
+                None => return Mining::Failed("Missing ordinary shared item".into()),
+            },
+            Ok(false) => None,
+            Err(e) => return Mining::Failed(e),
+        };
+        if drop.is_some() && self.drops.len() >= MAX_DROPS {
+            return Mining::Progress(now, required);
+        }
+        // Exact drop eligibility, capacity and wear have all been checked.
+        if !world.set(cell, false) {
+            self.progress = None;
+            return Mining::Idle;
+        }
+        self.progress = None;
+        if let Some(item) = drop {
+            self.drops.push(Drop {
+                cell,
+                item,
+                count: 1,
+                age: 0,
+            });
+        }
+        if plan.wear != 0 {
+            let tool = self.slots[slot].as_mut().expect("verified held tool");
+            tool.wear += plan.wear;
+            if tool.wear >= plan.max_damage {
+                self.slots[slot] = None;
+            }
+        }
+        Mining::Broken
+    }
+
     pub fn pickup(&mut self, pos: [f32; 3], ticks: u16) -> u16 {
         let mut taken = 0;
         self.drops.retain_mut(|d| {
@@ -1062,7 +1163,9 @@ impl Survival {
                     .any(|s| s.item == Item::Furnace)
                 || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if self.stations_format && !self.practice {
+            version: if self.shared_format && !self.practice {
+                12
+            } else if self.stations_format && !self.practice {
                 11
             } else if self.iron_format && !self.practice {
                 10
@@ -1085,7 +1188,11 @@ impl Survival {
             } else {
                 1
             },
-            world: world.document(),
+            world: if self.shared_format {
+                world.document_shared_survival()
+            } else {
+                world.document()
+            },
             slots: self.slots,
             storage: self.storage,
             drops: self.drops.clone(),
@@ -1116,7 +1223,12 @@ impl Survival {
             let upgrading_storage = previous_format < 5 && next.version == 5;
             let upgrading_minerals = previous_format < 6 && next.version == 6;
             let upgrading_slabs = previous_format < 7 && next.version == 7;
-            if previous_format == 11 {
+            if previous_format == 12 {
+                next.version = 12;
+                next.world = world.document_shared_survival();
+            } else if next.version == 12 {
+                preserve_save_copy(path, &bytes, "pre-shared-v12")?;
+            } else if previous_format == 11 {
                 next.version = 11;
             } else if next.version == 11 {
                 preserve_save_copy(path, &bytes, "pre-stations-v11")?;
@@ -1165,7 +1277,7 @@ impl Survival {
                 // Keep the older exact inner-format rollback contract too;
                 // the outer pre-iron copy is only for a real outer upgrade.
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
-            } else if matches!(next.version, 8 | 9 | 10 | 11)
+            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12)
                 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
@@ -1217,17 +1329,18 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11)
+            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = matches!(d.version, 8 | 9 | 10 | 11) && !practice;
-        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11) && !practice;
-        let thermal_format = matches!(d.version, 9 | 10 | 11) && !practice;
-        let iron_format = matches!(d.version, 10 | 11) && !practice;
-        let stations_format = d.version == 11 && !practice;
+        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12) && !practice;
+        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12) && !practice;
+        let iron_format = matches!(d.version, 10 | 11 | 12) && !practice;
+        let stations_format = matches!(d.version, 11 | 12) && !practice;
+        let shared_format = d.version == 12 && !practice;
         if !valid_version
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
             || d.slabs.len() > MAX_SLAB_RECORDS
@@ -1279,6 +1392,8 @@ impl Survival {
         }
         let mut world = if practice {
             World::from_mine_document(d.world)?
+        } else if shared_format {
+            World::from_shared_survival_document(d.world)?
         } else if stations_format {
             World::from_station_document(d.world)?
         } else {
@@ -1342,6 +1457,7 @@ impl Survival {
                 thermal_format,
                 iron_format,
                 stations_format,
+                shared_format,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,

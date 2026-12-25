@@ -248,6 +248,8 @@ try {
     Test-Play $fallbackWindow $starter $badLog
     . "$PSScriptRoot/preview5-save-guard.ps1"
     Test-Preview5SaveGuard -Launcher $fallbackWindow -Root $root -World $world -HistoricalPath $starter -Log $badLog -V8Fixture (Join-Path $env:ATOMIC_V8_GUARD_DIR 'default.json') -V7Fixture (Join-Path $env:ATOMIC_V8_GUARD_DIR 'default.pre-creative-v8.json')
+    . "$PSScriptRoot/preview5-survival-v12-guard.ps1"
+    Test-Preview5SurvivalV12Guard -Launcher $fallbackWindow -Root $root -World $world -HistoricalPath $starter -Log $badLog -V12Fixture (Join-Path $env:ATOMIC_V12_GUARD_DIR 'survival.json') -PreV12Fixture (Join-Path $env:ATOMIC_V12_GUARD_DIR 'survival.pre-v12.json')
     Close-Native $fallbackWindow
     if ((Digest $HistoricalExe) -ne $baselineHash -or (Digest $starter) -ne $starterHash -or (Digest $Candidate) -ne $ExpectedHash -or (Digest $target) -ne $ExpectedHash) {throw 'Starter or upload artifact modified'}
     if ((Guard-Snapshot) -cne $before -or (Digest $previewProfile) -ne $profileHash -or (Digest $world) -ne $worldHash) {throw 'Stable or preview canary modified'}

@@ -38,7 +38,7 @@ and expected/measured JSON only to that copy; then runs:
 Cargo target is also temporary. Original checkout, dirty working files,
 existing CI, releases and source archives are not edited. Temporary output
 is cleaned up. The measured JSON must equal the pinned rust section of
-summary.json, including the 34 known mismatches. Cargo may need locally
+summary.json, including zero known mismatches in the corrected candidate. The original 34-difference baseline is preserved byte-for-byte in `summary-before-padding.json` (SHA-256 `a0c800d253228d59442afa748f9fbe69958314a0f632580745a87920b7478e65`). Pass `--historical` to use its original tree and pins, or explicitly select an equivalent historical revision. Both variants use the exact same independent fixture SHA-256 and generator; no oracle or witness changes. Cargo may need locally
 cached dependencies or the normal Cargo access to obtain them; set
 CARGO_NET_OFFLINE=true if already cached. --smoke needs no Cargo.
 
@@ -83,17 +83,19 @@ file itself or reads protected artwork or game code.
   release recursive assignment. Tags, individual alternatives, all matching
   placements, missing/extra/wrong item, station boundaries and remainder
   stacks receive bounded representative tests.
-- 14,760 distinct fixtures, 14,726 equal match lists, 10,901 exact successful
+- 14,760 distinct fixtures, 14,760 equal match lists, 10,935 exact successful
   plain transactions, including 4 overflow transactions. The runtime
   rejects all 17 exercised pending component-bearing IDs. No observed
   overlapping supported recipe identities in these probes.
-- 34 unresolved differences across exactly seven source recipes with
-  all-empty outer columns (mace, spyglass, creaking_heart, four waxed
-  chiseled copper variants). The oracle trims these raw patterns; the
-  current runtime retains their raw width. These are differences against
-  the explicitly stated normalized-layout criterion. No Java 26.4 replay
-  or independent source proof of raw-pattern shrink in that version is
-  asserted, so the probe records the differences without changing the game.
+- The historical 34 discrepancies across mace, spyglass, creaking_heart and four waxed chiseled copper recipes were fixed by normalizing the occupied rectangle of generated rules, preserving raw Go data comparison. Both old and corrected measurements are retained. The corrected ordinary mouse-controller replay exercises 46 legal placements, output extraction and duplicate denial with prepared stock. Native Windows candidate helper separately available; not a claim that Java or actual Windows was run here.
+- Strong independent 26.4-oriented corroboration: MIT VoxelCraft revision `af4618ba05e64ba59d168053767733027af32488` actual datapack parser and matcher (`src/datapack/recipes.rs`) trim both pattern and input and allow reflection; `src/datapack/tests.rs::pack_recipes_parse_match_and_replace` tests padded asymmetric shift/mirror, and `tests/java_recipes/compare.rs::java_shaped` explicitly describes padded waxed-chiseled variants in its Java 26.4 comparative test suite. No official Java execution. The narrow `source_slice.py` compiles exact parser/matcher function slices with semantic item stand-ins, verifies all 46 placements, 92 wrong/missing variants and asymmetric shift/mirror. SHA-256 hashes of the source and MIT license are pinned in that script. To retrieve source only, in separate local clone:
+
+      git clone --filter=blob:none --no-checkout --depth 1 --branch 1.12 https://github.com/BrendanH18/VoxelCraft.git "$DONOR"
+      git -C "$DONOR" sparse-checkout set --no-cone /LICENSE-MIT /src/datapack/recipes.rs /src/datapack/tests.rs /tests/java_recipes.rs /tests/java_recipes/compare.rs
+      git -C "$DONOR" checkout --detach af4618ba05e64ba59d168053767733027af32488
+      python source_slice.py --donor "$DONOR" --mcmeta "$MCMETA"
+
+  Source URL: https://github.com/BrendanH18/VoxelCraft/tree/af4618ba05e64ba59d168053767733027af32488 . No donor executable, build script, assets, reference fixtures or resource archives are used. The source slice proof is narrower than its upstream full comparison suite. `LICENSE-VOXELCRAFT-MIT` accompanies the source extraction. Vanilla Java 26.4 still has not been run, and all specialized/component-bearing mechanics remain outside the plain matcher.
 - Independent corroborating algorithm reference (Apache-2.0) is
   https://pkg.go.dev/github.com/go-theft-craft/headless-minecraft@v0.0.0-20260819080254-962312e98a95/crafting .
   It documents occupied-grid trimming, mirror/translation, and nonmutating
