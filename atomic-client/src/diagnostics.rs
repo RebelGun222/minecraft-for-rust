@@ -310,6 +310,7 @@ pub fn verify() -> Result<Value, Failure> {
     sandbox.close()?;
     Ok(json!({
         "schema": 1,
+        "motion": crate::motion::verify()?,
         "fresh_ordinary_geology": geology,
         "ordinary_copper_transactions_26_4": copper,
         "ordinary_furnace_26_4": "passed",

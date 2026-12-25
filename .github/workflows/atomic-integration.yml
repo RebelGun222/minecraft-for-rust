@@ -97,6 +97,12 @@ jobs:
           if ($cubes.admitted -ne 66 -or $cubes.denied -ne 33 -or $cubes.sha256 -cne 'e56bbb6660f207f6a7940aa7a66ae0b2a6ec4635e7a19d1d827a2326c043a4a5') {
             throw 'Full 99 placed/mined-or-denied matrix differs from the independently pinned catalog; this uses prepared inventory, not world generation'
           }
+          $motion = $record.motion
+          if ($motion.log_ticks -ne 60 -or $motion.swing_starts -ne 20 -or $motion.moving_samples -ne 40 -or
+              $motion.equipped_tick -ne 3 -or !$motion.bobbed -or !$motion.hidden_on_menu -or
+              [Math]::Abs($motion.wall_z - 4.3) -gt 0.00001) {
+            throw 'Motion replay lost mining, primary-hand timing, actual wall contact or the modal reset'
+          }
           $geo = $record.fresh_ordinary_geology
           if (!$geo.no_initial_inventory -or $geo.seed -ne 42 -or $geo.upper_cells -ne 32768 -or
               $geo.upper_sha256 -cne 'db445d019b6b20d30aef356da0367cd0928fd56a367ad6001add7e2bd03e8a13' -or
@@ -124,6 +130,24 @@ jobs:
           python -B tools/ordinary_geology_reach264.py $out
           if ($LASTEXITCODE) {throw 'Resource reachability denominator differs from the packaged gameplay witness'}
           Get-Content $out -Raw
+      - name: Check the real Linux Play path and original first-person display
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          if ! (command -v Xvfb && command -v xdotool && command -v import && command -v xauth && command -v convert); then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xdotool xauth imagemagick libgl1-mesa-dri
+          fi
+          xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-linux-window.py
+      - name: Retain only the throwaway Linux game window frames
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-frames-${{ github.sha }}-linux
+          path: ${{ runner.temp }}/atomic-window/*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Retrieve exact Windows Preview #5 (known playtest download)
         if: runner.os == 'Windows'
         shell: pwsh

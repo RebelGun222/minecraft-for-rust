@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "scope": "Atomic presentation only",
+  "baseline_tree": "288412f94cbe9c48fe66c1b3c356f7222982a5bb",
+  "comparison": "26.4 final, paired runtime unavailable",
+  "java_runtime_equal_count": 0,
+  "sources": {
+    "rc": {
+      "repo": "neotoxicfr/rustcraft",
+      "sha": "df6fcaf9f8bcbece87a9753be82a955343674b46",
+      "license": "MIT",
+      "files": {
+        "Cargo.toml": "2e746841d90212e7cf6e7b2af2942ef72a6a9701665e123dc348dc5c17fb7a4d",
+        "LICENSE-MIT": "0336dd78ca02814ac550f452b5865939ebfba98768762bc35a3030053e3f4ce4",
+        "apps/client/src/camera.rs": "571af7a71f85f1d290bf24e2ff463d93ecc3b6459a03f42910f6c5400898b0c4",
+        "apps/client/src/hand.rs": "4ac459d7179ffeb0b40fcfcbabe85209413e593f852b637380a5224c7b0fe367",
+        "apps/client/src/crack.rs": "2a94a0257ce580127f043e7810ab51c611bf94b4c3f9d36c7be91a5715256ccc",
+        "crates/rc-sim/src/arm_swing.rs": "20c7698f415bbaa720acd905c1226f95b54ddd029a8ce2bf008361f5e554cefa",
+        "crates/rc-sim/src/walk.rs": "2c5a6254ab718c39d0f028b1897c2e70fd9142f1c3d0441684f9641dc965ee3e"
+      }
+    },
+    "vc": {
+      "repo": "BrendanH18/VoxelCraft",
+      "sha": "af4618ba05e64ba59d168053767733027af32488",
+      "license": "MIT",
+      "files": {
+        "Cargo.toml": "a95cb67dee4599c181535096bed7146444313223c4d93791ce4f63e3f3a00813",
+        "LICENSE-MIT": "d98619a42d0b01af82152ba57898b39056f16563c06e2347748510cd072c0061",
+        "src/app/hand.rs": "2f71fd5fea6c4b5afabdeb71451937d25132f939b546f5b22a9917ac703b35f7",
+        "src/app/hands.rs": "d05a58a0dd564f2fd63f9a8ff29e34b7a4729021ad78dcb3c9e26bc3497e38bf",
+        "src/camera.rs": "1ddbef5d74d4ccd9a30fb6c009f7e0468a22fd4548904219f18f2d5c136157d1",
+        "src/entity/player_model.rs": "cfa6548af485f7de77d090094f8b813e7e53b2f6db3f6b7f6791dced8e72134c",
+        "src/entity/player_pose.rs": "a42b099a9b3654d0f83fda032adda1900c22a7349fd785e07afbdf71aa40dec0",
+        "src/entity/mob_anim.rs": "09b27780eddad7b0931e705bc796aee389ff7155070c85473a9d8af7a5ea82f5",
+        "src/particles/types.rs": "3ee438e43e700ec51b2c932fffc01bb8ccfb25b5ffb10c5549a3d57a3006d116",
+        "src/particles/mod.rs": "d8bf92fe964d3d77ec47f5105b22f77183c0617d2c7476ecf7b61e0b306e8389"
+      }
+    },
+    "vp": {
+      "repo": "euxarist/VoxelPopuli",
+      "sha": "b04a48226fb15087100549e7f9e2e813bbd889ce",
+      "license": "Unlicense (review only)",
+      "files": {
+        "LICENSE": "6b0382b16279f26ff69014300541967a356a666eb0b91b422f6862f6b7dad17e",
+        "src/combat_animation.rs": "96573f6aefa6b71a4ec2514765d75c8a109272abbea11855b05ac871695a0972"
+      }
+    },
+    "az": {
+      "repo": "azalea-rs/azalea",
+      "sha": "48410acf9ee9e87f29703839606c9e31aeb09fb7",
+      "role": "dimension, collision and event reference only",
+      "crates": {
+        "azalea-client": {
+          "sha256": "dfe682180c0fc33309d81410328f4e718d302b640c9ddaeacf7d132eb1ce4aa1",
+          "revision": "48410acf9ee9e87f29703839606c9e31aeb09fb7",
+          "version": "0.17.0+mc26.4",
+          "files": {
+            "src/plugins/interact/mod.rs": "4131a699e92292b972ffbcceaf4142688f44fb32edfdf62ef7419f6851d98750"
+          }
+        },
+        "azalea-physics": {
+          "sha256": "41462e07f18661fa617c3bdbc567ccbc9ec192b3b82ee732346fcf5244978f61",
+          "revision": "48410acf9ee9e87f29703839606c9e31aeb09fb7",
+          "version": "0.17.0+mc26.4",
+          "files": {
+            "src/collision_impl/mod.rs": "8ced571d69c0deef1e5f560474c7109ea98160f49a0d3cf4c5020ff83067a5ba"
+          }
+        },
+        "azalea-entity": {
+          "sha256": "e02a5bf1a73411d1c6a1468316e0b42678c8d85dc2c870b00247467c943fb7fe",
+          "revision": "48410acf9ee9e87f29703839606c9e31aeb09fb7",
+          "version": "0.17.0+mc26.4",
+          "files": {
+            "src/attributes.rs": "da10cdba15aeb3ed1f7cab653428dc46a520000b49f1a8c93789a8ff0e09b2c3",
+            "src/data.rs": "87a43b378115018c05c5150ba8c21211e91da0ab1f7218d3d76b7073f4db0dfd",
+            "src/dimensions.rs": "84e34c13b10424ec8805f4e9eb4f20173f9e8046d46a14f0d522c0e191bfafc0"
+          }
+        }
+      }
+    }
+  },
+  "fixture": {
+    "file": "tools/motion-probe264/samples.json",
+    "sha256": "600f10e30ae3ca386f544b4434a5e69b9e0e0f7029c065661784303514446546",
+    "ticks": 24,
+    "partial_tick": [
+      0,
+      0.25,
+      0.5,
+      0.875
+    ],
+    "samples": 96,
+    "absolute_tolerance": 0.000001,
+    "restart_offsets": {
+      "vc": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "rc": [
+        0,
+        4,
+        5,
+        6
+      ],
+      "vp": [
+        6
+      ]
+    }
+  },
+  "features": [
+    {
+      "id": "camera_bob",
+      "imported": "rc camera.rs and vc camera.rs",
+      "connected": "view only, F7",
+      "verified": "96 dual-donor matrix samples, post-collision delta as speed proxy",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "walk_run",
+      "imported": "vc player_model.rs",
+      "connected": "grounded walking, measured head motion",
+      "verified": "7 input rates, collision, flight, fall. Sprint unavailable",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "gaze_pose",
+      "imported": "vc player_model.rs, rc camera.rs",
+      "connected": "wrist sway with short-arc yaw",
+      "verified": "body yaw samples and wrap, no full avatar yet",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "primary_hand",
+      "imported": "vc app/hand.rs, rc hand.rs",
+      "connected": "Atomic glove with existing item and block visuals",
+      "verified": "96 equip and item transform samples, selected models only",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "swing_mine",
+      "imported": "vc app/hand.rs and app/hands.rs",
+      "connected": "held mining, break, empty punch",
+      "verified": "six ticks singly, restart at three while mining, 7 frame rates",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "use_place",
+      "imported": "vc app/hand.rs",
+      "connected": "accepted placements and gate use",
+      "verified": "dip and recovery on placed item, no eating or charging system",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "combat",
+      "imported": "none",
+      "connected": "unavailable",
+      "verified": "No enemy hit, damage, cooldown or offhand",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "third_person",
+      "imported": "review only",
+      "connected": "unavailable",
+      "verified": "Eight-corner camera and articulated body selected",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "mob_motion",
+      "imported": "review only",
+      "connected": "unavailable",
+      "verified": "No runtime mob brain, spawning or action graph in this checkpoint",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "breaking_fx",
+      "imported": "review only",
+      "connected": "existing progress bar only",
+      "verified": "Shape-based fragments and independent crack geometry selected",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "ground_items",
+      "imported": "review only",
+      "connected": "static item rendering",
+      "verified": "Existing pickup transaction retained",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "skeleton_clip",
+      "imported": "review only",
+      "connected": "unavailable",
+      "verified": "No donor models or clips imported",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "creative_survival",
+      "imported": "common adapter",
+      "connected": "same pose code in both existing controllers",
+      "verified": "Controller replay is Survival. Other practice applications have separate controllers",
+      "java_runtime": "unverified"
+    },
+    {
+      "id": "java_pair",
+      "imported": "none",
+      "connected": "unavailable",
+      "verified": "No reference input/pose recordings supplied",
+      "java_runtime": "unverified"
+    }
+  ]
+}

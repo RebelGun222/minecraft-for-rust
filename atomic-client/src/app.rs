@@ -5,6 +5,7 @@ use crate::{
         Selection,
     },
     hit,
+    motion::{Action as MotionAction, Held, Input as MotionInput, Motion},
     hotbar::{self, BarLayout},
     read_texture,
     render_assets::{ArtInput, GpuArt, face_tint},
@@ -319,6 +320,8 @@ pub async fn play_with_art_and_font(
     let mut player = crate::movement::Player::spawn(&world);
     let mut yaw = 0.0_f32;
     let mut pitch = -0.55_f32;
+    let mut motion = Motion::new(player.position(), yaw, pitch, palette.slots[selected].map(Held::from));
+    let mut tick_carry = 0_f64;
     let mut captured = false;
     let mut geometry = mesh(&world, &textures);
     loop {
@@ -439,7 +442,17 @@ pub async fn play_with_art_and_font(
             };
         }
 
+        let active = world_input && captured && !just_grabbed;
+        if active && is_key_pressed(KeyCode::F7) {
+            motion.bobbing = !motion.bobbing;
+            status = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
+        }
         let target = hit(&world, pos.to_array(), forward.to_array(), 6.);
+        let mut action = if active && left_pressed && target.is_none() {
+            MotionAction::Miss
+        } else {
+            MotionAction::Idle
+        };
         if world_input
             && captured
             && !just_grabbed
@@ -460,13 +473,22 @@ pub async fn play_with_art_and_font(
                 false
             };
             if edited {
+                action = if left_pressed { MotionAction::Broken } else { MotionAction::Placed };
                 geometry = mesh(&world, &textures);
                 status = "Edited; F5 to save".into();
             }
         }
 
         clear_background(Color::from_rgba(110, 150, 178, 255));
-        set_camera(&view.camera(pos, forward));
+        tick_carry += f64::from(get_frame_time().clamp(0., 0.1)) * 20.;
+        let ticks = tick_carry as u16;
+        tick_carry -= f64::from(ticks);
+        let pose = motion.advance(MotionInput {
+            feet: player.position(), yaw, pitch, flying: player.flying,
+            grounded: active && crate::survival_app::dry_grounded(&player, &world),
+            active, held: palette.slots[selected].map(Held::from), action, ticks, alpha: tick_carry,
+        });
+        set_camera(&pose.camera(view, pos, forward));
         for m in &geometry {
             draw_mesh(m);
         }
@@ -474,6 +496,7 @@ pub async fn play_with_art_and_font(
         if let Some((cell, _)) = target {
             draw_target_outline(&world, cell);
         }
+        pose.draw_hand(&textures);
         set_default_camera();
         let (x, y) = (screen_width() / 2., screen_height() / 2.);
         draw_line(x - 6., y, x + 6., y, 2., WHITE);

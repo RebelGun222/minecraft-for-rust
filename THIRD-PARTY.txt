@@ -1399,6 +1399,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 Rustcraft · rc-world and adapted collision functions
+Presentation adapter for camera and primary-hand transforms from apps/client/src/camera.rs and hand.rs.
 https://github.com/neotoxicfr/rustcraft at df6fcaf9f8bcbece87a9753be82a955343674b46
 MIT License
 
@@ -1436,6 +1437,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Thermal transactions and experience-grant logic: VoxelCraft 1.12.
+Presentation adapter for gait, hand, camera and item transitions from src/entity/player_model.rs, src/app/hand.rs, src/app/hands.rs and src/camera.rs.
 https://github.com/BrendanH18/VoxelCraft/blob/af4618ba05e64ba59d168053767733027af32488/src/world/furnace.rs
 Deterministic block loot program adaptation: VoxelCraft loot_data/table.rs, condition.rs, function.rs.
 https://github.com/BrendanH18/VoxelCraft/tree/af4618ba05e64ba59d168053767733027af32488/src/loot_data

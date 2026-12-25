@@ -1,0 +1,317 @@
+//! Cosmetic state fed by the existing controllers. No world writes, gameplay
+//! clock, loot randomness or serialized avatar state belong in this module.
+
+mod render;
+mod rustcraft;
+#[cfg(test)]
+mod tests;
+mod voxel;
+
+use crate::{
+    ClientView, Material, catalog::Item, creative_palette::Selection, shared_cubes::CubeEntry,
+};
+use macroquad::prelude::{Camera3D, Mat4, Vec3};
+use rustcraft::Sway;
+use voxel::{Hand, Walk};
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Held {
+    Stack(Item),
+    Legacy(Material),
+    Shared(&'static CubeEntry),
+}
+
+impl PartialEq for Held {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Stack(a), Self::Stack(b)) => a == b,
+            (Self::Legacy(a), Self::Legacy(b)) => a == b,
+            (Self::Shared(a), Self::Shared(b)) => a.java_key() == b.java_key(),
+            _ => false,
+        }
+    }
+}
+
+impl From<Selection> for Held {
+    fn from(value: Selection) -> Self {
+        match value {
+            Selection::Legacy(kind) => Self::Legacy(kind),
+            Selection::Shared(cube) => Self::Shared(cube),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    Idle,
+    Miss,
+    Mining,
+    Broken,
+    Used,
+    Placed,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Input {
+    pub feet: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub flying: bool,
+    pub grounded: bool,
+    pub active: bool,
+    pub held: Option<Held>,
+    pub action: Action,
+    pub ticks: u16,
+    pub alpha: f64,
+}
+
+pub(crate) struct Motion {
+    walk: Walk,
+    hand: Hand<Held>,
+    sway: Sway,
+    last_feet: Vec3,
+    carry: f64,
+    pending_distance: f32,
+    was_mining: bool,
+    pub(crate) bobbing: bool,
+    report: bool,
+    saw_step: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Pose {
+    tilt: Mat4,
+    grip: Mat4,
+    held: Option<Held>,
+    visible: bool,
+    swing: f32,
+    lower: f32,
+}
+
+impl Motion {
+    pub(crate) fn new(feet: Vec3, yaw: f32, pitch: f32, held: Option<Held>) -> Self {
+        Self {
+            walk: Walk::new(yaw),
+            hand: Hand::raised(held),
+            sway: Sway::new(yaw, pitch),
+            last_feet: feet,
+            carry: 0.,
+            pending_distance: 0.,
+            was_mining: false,
+            bobbing: true,
+            report: std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1"),
+            saw_step: false,
+        }
+    }
+
+    pub(crate) fn reset(&mut self, feet: Vec3, yaw: f32, pitch: f32, held: Option<Held>) {
+        self.walk = Walk::new(yaw);
+        self.sway = Sway::new(yaw, pitch);
+        self.hand = Hand::raised(held);
+        self.last_feet = feet;
+        self.pending_distance = 0.;
+        self.was_mining = false;
+    }
+
+    pub(crate) fn advance(&mut self, input: Input) -> Pose {
+        let Input {
+            feet,
+            yaw,
+            pitch,
+            flying,
+            grounded,
+            active,
+            held,
+            action,
+            ticks,
+            alpha,
+        } = input;
+        let displacement = feet - self.last_feet;
+        let duration = (f64::from(ticks) + alpha - self.carry).max(0.);
+        if !active || displacement.length_squared() > 4.0 {
+            // A modal transition, respawn or teleport must not become a giant stride.
+            self.reset(feet, yaw, pitch, held);
+        } else {
+            // Split actual post-collision travel at the controller's tick boundaries.
+            // At high FPS a tick contains several input frames. A slow frame may
+            // finish one tick and cross another. Count each bit of distance once.
+            let distance = displacement.with_y(0.).length();
+            let mut assigned = 0.;
+            for index in 0..ticks {
+                let end = if duration > 0. {
+                    ((f64::from(index + 1) - self.carry) / duration).clamp(0., 1.) as f32
+                } else {
+                    1.
+                };
+                let part = distance * end;
+                let moved = self.pending_distance + (part - assigned);
+                self.walk.tick(moved, yaw, flying, grounded);
+                self.pending_distance = 0.;
+                assigned = part;
+                self.sway.tick(yaw, pitch);
+                self.hand.tick(held);
+            }
+            self.pending_distance += distance - assigned;
+            let mining = action == Action::Mining;
+            let started =
+                self.hand
+                    .advance(duration, action != Action::Idle, mining && self.was_mining);
+            if action == Action::Placed {
+                self.hand.used();
+            }
+            if self.report
+                && (started || matches!(action, Action::Placed | Action::Used | Action::Broken))
+            {
+                eprintln!("Atomic motion action {action:?} started={started}");
+            }
+            self.was_mining = mining;
+        }
+        self.last_feet = feet;
+        self.carry = alpha;
+        let partial = alpha as f32;
+        let stride = self.walk.stride(partial);
+        let tilt = if self.bobbing {
+            rustcraft::tilt(stride)
+        } else {
+            Mat4::IDENTITY
+        };
+        let (shown, lower, swing) = self.hand.pose(partial);
+        let grip = tilt
+            * self.sway.view(partial, yaw, pitch)
+            * rustcraft::arm_offset(lower)
+            * rustcraft::whack(swing);
+        if self.report && !self.saw_step && stride.1 > 0.01 && tilt != Mat4::IDENTITY {
+            self.saw_step = true;
+            let (phase, speed) = self.walk.sample(partial);
+            eprintln!(
+                "Atomic motion grounded step phase={phase:.5} speed={speed:.5} bob={:.5}",
+                stride.1
+            );
+        }
+        Pose {
+            tilt,
+            grip,
+            held: shown,
+            visible: active,
+            swing,
+            lower,
+        }
+    }
+}
+
+impl Pose {
+    pub(crate) fn camera(self, view: ClientView, eye: Vec3, look: Vec3) -> Camera3D {
+        let mut camera = view.camera(eye, look);
+        if self.tilt != Mat4::IDENTITY {
+            // Inverse view transform only. Target selection, save data and
+            // collision continue to use the unmodified eyes and facing.
+            let inverse = (self.tilt * Mat4::look_at_rh(eye, eye + look, Vec3::Y)).inverse();
+            camera.position = inverse.w_axis.truncate();
+            camera.target = camera.position - inverse.z_axis.truncate();
+            camera.up = inverse.y_axis.truncate();
+        }
+        camera
+    }
+}
+/// Packaged replay on a real starter save model. The animation never receives
+/// a mutable world, inventory, RNG or player. Native input is checked in CI.
+pub(crate) fn verify() -> Result<serde_json::Value, crate::Failure> {
+    use crate::{
+        movement::Player,
+        survival::{Mining, Survival},
+        survival_app::{dry_grounded, ordinary_target},
+    };
+    let mut world = Survival::starter_world();
+    let mut inventory = Survival::new();
+    let mut player = Player::spawn(&world);
+    let mut motion = Motion::new(player.position(), 0., -0.55, None);
+    let mut frame = Input {
+        feet: player.position(),
+        yaw: 0.,
+        pitch: -0.55,
+        flying: false,
+        grounded: dry_grounded(&player, &world),
+        active: true,
+        held: None,
+        action: Action::Mining,
+        ticks: 1,
+        alpha: 0.,
+    };
+    let look = Vec3::new(0., frame.pitch.sin(), -frame.pitch.cos());
+    let ray = |w: &crate::World, p: &Player| {
+        ordinary_target(
+            w,
+            p.eye().to_array().map(f64::from),
+            look.to_array().map(f64::from),
+        )
+        .map(|hit| hit.cell)
+    };
+    let target = ray(&world, &player);
+    if target != Some([0, 2, 4]) || !frame.grounded {
+        return Err("motion test requires the visible starter log".into());
+    }
+    let mut starts = 0;
+    let mut moving_samples = 0;
+    let mut ticks = 0;
+    loop {
+        ticks += 1;
+        if ticks > 200 {
+            return Err("failed to mine with motion enabled".into());
+        }
+        frame.action =
+            match inventory.mine_with_grounded(&mut world, target, true, 0, 1, frame.grounded) {
+                Mining::Progress(..) => Action::Mining,
+                Mining::Broken => Action::Broken,
+                _ => return Err("unexpected result in motion replay".into()),
+            };
+        let pose = motion.advance(frame);
+        if !pose.grip.is_finite() {
+            return Err("non-finite swing pose".into());
+        }
+        if pose.swing == 0. {
+            starts += 1;
+        } else {
+            moving_samples += 1;
+        }
+        if frame.action == Action::Broken {
+            break;
+        }
+        if ray(&world, &player) != target {
+            return Err("pose changed the interaction ray".into());
+        }
+    }
+    if starts < 2 || moving_samples == 0 || inventory.pickup(player.position().to_array(), 10) != 1
+    {
+        return Err("expected repeated swings and one actual pickup".into());
+    }
+    frame.held = inventory.slots[0].map(|s| Held::Stack(s.item));
+    frame.action = Action::Idle;
+    let mut changed_on = 0;
+    let mut bobbed = false;
+    let mut lowered = false;
+    for tick in 1..=32 {
+        player.tick_ordinary(&world, Vec3::NEG_Z, false, 0.05);
+        frame.feet = player.position();
+        frame.grounded = dry_grounded(&player, &world);
+        let pose = motion.advance(frame);
+        if pose.held == Some(Held::Stack(Item::Log)) && changed_on == 0 {
+            changed_on = tick;
+        }
+        lowered |= pose.lower > 0.99;
+        let camera = pose.camera(ClientView::default(), player.eye(), look);
+        bobbed |= camera.position.distance(player.eye()) > 0.001;
+    }
+    if !bobbed || changed_on != 3 || !lowered || (frame.feet.z - 4.3).abs() > 1e-5 {
+        return Err("equip, walking or wall contact failed".into());
+    }
+    frame.active = false;
+    let hidden = motion.advance(frame);
+    if hidden.visible || hidden.swing != 0. || hidden.tilt != Mat4::IDENTITY {
+        return Err("modal transition left a visible action".into());
+    }
+    Ok(serde_json::json!({
+        "scope":"starter controller and visual transforms only",
+        "log_ticks":ticks, "swing_starts":starts, "moving_samples":moving_samples,
+        "equipped_tick":changed_on, "wall_z":frame.feet.z, "bobbed":bobbed, "hidden_on_menu":!hidden.visible,
+    }))
+}

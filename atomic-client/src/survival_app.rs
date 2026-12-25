@@ -11,6 +11,7 @@ use crate::{
     hit,
     hotbar::{self, BarLayout},
     movement::Player,
+    motion::{Action as MotionAction, Held, Input as MotionInput, Motion},
     read_texture,
     render_assets::{ArtInput, GpuArt, face_tint},
     survival::{Mining, Stack, Station, Survival},
@@ -33,7 +34,7 @@ pub fn config() -> Conf {
 
 // Read-only downward sweep using the same actual body/shape collision
 // provider as movement; do not infer grounded from a block ID or coordinates.
-fn dry_grounded(player: &Player, world: &crate::World) -> bool {
+pub(crate) fn dry_grounded(player: &Player, world: &crate::World) -> bool {
     !player.flying
         && player.body().is_some_and(|b| {
             crate::geometry::resolve::resolve(world, &b, [0., -0.001, 0.], false, 0.)[1] > -0.00005
@@ -1043,6 +1044,8 @@ pub async fn play_with_art_and_font(
     let mut selected = 0;
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
+    let in_hand = |state: &Survival, i: usize| state.slots[i].map(|s| Held::Stack(s.item));
+    let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let geo_world = !practice && world.deep_geology;
     let mut report_geo_frame = gui_probe && geo_world;
@@ -1063,6 +1066,7 @@ pub async fn play_with_art_and_font(
                 },
             }
             capture(captured);
+            motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
             if !practice {
                 continue;
             }
@@ -1228,7 +1232,13 @@ pub async fn play_with_art_and_font(
             }
         }
         let held = captured && !switched && is_mouse_button_down(MouseButton::Left);
-        let grounded = !held || practice || dry_grounded(&player, &world);
+        let active = captured && !switched && menu.is_none();
+        if active && is_key_pressed(KeyCode::F7) {
+            motion.bobbing = !motion.bobbing;
+            message = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
+        }
+        let supported = active && dry_grounded(&player, &world);
+        let grounded = !held || practice || supported;
         // Observe the exact pre-edit ray only in native acceptance probes.
         // The normal continuous mining controller is intentionally unchanged.
         let observed_break = if gui_probe && !practice && held {
@@ -1244,6 +1254,12 @@ pub async fn play_with_art_and_font(
             ticks,
             grounded,
         );
+        let mut action = match &work {
+            Mining::Progress(..) => MotionAction::Mining,
+            Mining::Broken => MotionAction::Broken,
+            Mining::Idle if active && click && target.is_none() => MotionAction::Miss,
+            _ => MotionAction::Idle,
+        };
         let (edited, progress) = match work {
             Mining::Progress(a, b) => (false, f32::from(a) / f32::from(b)),
             Mining::Broken => {
@@ -1263,6 +1279,7 @@ pub async fn play_with_art_and_font(
                     if world.gate(anchor).is_some() {
                         message = match world.use_gate(anchor, player.body()) {
                             Some(open) => {
+                                action = MotionAction::Used;
                                 eprintln!(
                                     "Atomic gate: {} at {anchor:?}",
                                     if open { "open" } else { "closed" }
@@ -1303,6 +1320,9 @@ pub async fn play_with_art_and_font(
                                 && state.place_against(&mut world, cell, anchor, selected);
                         }
                     }
+                }
+                if changed {
+                    action = MotionAction::Placed;
                 }
                 (changed, 0.)
             }
@@ -1361,7 +1381,11 @@ pub async fn play_with_art_and_font(
         }
 
         clear_background(Color::from_rgba(110, 150, 178, 255));
-        set_camera(&view.camera(eye, look));
+        let pose = motion.advance(MotionInput {
+            feet: player.position(), yaw, pitch, flying: player.flying, grounded: supported,
+            active, held: in_hand(&state, selected), action, ticks, alpha: tick_carry,
+        });
+        set_camera(&pose.camera(view, eye, look));
         for m in &geometry {
             draw_mesh(m);
         }
@@ -1404,6 +1428,7 @@ pub async fn play_with_art_and_font(
         if let Some((cell, _)) = target {
             app::draw_target_outline(&world, cell);
         }
+        pose.draw_hand(&textures);
         set_default_camera();
         let center = vec2(screen_width() / 2., screen_height() / 2.);
         draw_line(center.x - 6., center.y, center.x + 6., center.y, 2., WHITE);

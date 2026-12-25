@@ -94,6 +94,7 @@ pub use client_nav::{ClientView, ReturnChoice};
 mod hotbar;
 mod materials;
 mod movement;
+mod motion;
 mod player_profile264;
 mod normal_crafting;
 mod normal_inventory_view;

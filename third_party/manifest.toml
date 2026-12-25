@@ -180,3 +180,61 @@ files = [
     { path = "atomic-client/src/loot_program264.rs", sha256 = "c826a138663fae99759f74690a613cd7cc4da6c5bbe594920eb4929d27e59ffb" },
     { path = "third_party/voxel-loot/LICENSE-MIT", sha256 = "d98619a42d0b01af82152ba57898b39056f16563c06e2347748510cd072c0061" },
 ]
+
+[[candidate]]
+name = "voxelcraft-motion"
+repo = "https://github.com/BrendanH18/VoxelCraft"
+revision = "af4618ba05e64ba59d168053767733027af32488"
+path = "."
+license = "MIT OR Apache-2.0"
+sha256 = "a95cb67dee4599c181535096bed7146444313223c4d93791ce4f63e3f3a00813"
+features = []
+adapter = "atomic-client/src/motion.rs"
+verification = "tools/motion-probe264/generate.py and cargo test --locked --manifest-path atomic-client/Cargo.toml motion::"
+decision = "admit isolated presentation math under MIT"
+
+[[import]]
+source = "voxelcraft-motion"
+revision = "af4618ba05e64ba59d168053767733027af32488"
+license = "MIT"
+feature = "Walk phase, body yaw, bob, primary-hand equip, use and swing timing"
+adapter = "atomic-client/src/motion.rs"
+verification = "tools/motion-probe264/generate.py, Rust transcript tests and Atomic --atomic-verify"
+changes = "Fixed 20 Hz input slices and fractional render sampling. Removed offhand, attack charge, model, session and item dependencies. Transfer continuous midpoint restart across slow frames. Drive bob from post-collision displacement."
+upstream = [
+    { path = "src/app/hand.rs", sha256 = "2f71fd5fea6c4b5afabdeb71451937d25132f939b546f5b22a9917ac703b35f7" },
+    { path = "src/app/hands.rs", sha256 = "d05a58a0dd564f2fd63f9a8ff29e34b7a4729021ad78dcb3c9e26bc3497e38bf" },
+    { path = "src/entity/player_model.rs", sha256 = "cfa6548af485f7de77d090094f8b813e7e53b2f6db3f6b7f6791dced8e72134c" },
+    { path = "src/camera.rs", sha256 = "1ddbef5d74d4ccd9a30fb6c009f7e0468a22fd4548904219f18f2d5c136157d1" },
+]
+files = [
+    { path = "atomic-client/src/motion/voxel.rs", sha256 = "9a9a40bff6f1e18d0620620db9d5579c3368c8ca72f552db3ea97c465f85ed6e" },
+]
+
+[[candidate]]
+name = "rustcraft-motion"
+repo = "https://github.com/neotoxicfr/rustcraft"
+revision = "df6fcaf9f8bcbece87a9753be82a955343674b46"
+path = "."
+license = "MIT OR Apache-2.0"
+sha256 = "2e746841d90212e7cf6e7b2af2942ef72a6a9701665e123dc348dc5c17fb7a4d"
+features = []
+adapter = "atomic-client/src/motion.rs"
+verification = "tools/motion-probe264/generate.py and cargo test --locked --manifest-path atomic-client/Cargo.toml motion::"
+decision = "admit isolated presentation math under MIT"
+
+[[import]]
+source = "rustcraft-motion"
+revision = "df6fcaf9f8bcbece87a9753be82a955343674b46"
+license = "MIT"
+feature = "View-space bob, camera sway, hand offset and swing transform"
+adapter = "atomic-client/src/motion.rs"
+verification = "tools/motion-probe264/generate.py, Rust transcript tests and Atomic --atomic-verify"
+changes = "Use Atomic radians and pitch sign and interpolate the short arc around the yaw seam. Mirror-free primary hand. Remove all item models, data, display lists and graphics runtime."
+upstream = [
+    { path = "apps/client/src/hand.rs", sha256 = "4ac459d7179ffeb0b40fcfcbabe85209413e593f852b637380a5224c7b0fe367" },
+    { path = "apps/client/src/camera.rs", sha256 = "571af7a71f85f1d290bf24e2ff463d93ecc3b6459a03f42910f6c5400898b0c4" },
+]
+files = [
+    { path = "atomic-client/src/motion/rustcraft.rs", sha256 = "8eb8822d3ee3a6a0b576c655837f8c3b10985faa88c1e83eaf965c2497cc1889" },
+]
