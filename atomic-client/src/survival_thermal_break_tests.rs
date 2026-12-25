@@ -360,3 +360,29 @@ fn missing_or_wrong_thermal_host_cannot_break_or_spill_even_without_tool() {
         assert_eq!(s.experience_total,0);
     }
 }
+
+#[test]
+fn wrong_family_spills_contents_once_without_dropping_the_station() {
+    for station in [Material::Furnace, Material::BlastFurnace, Material::Smoker] {
+        let (mut w, mut s, input, output, count, xp) = fixture(station, false);
+        s.slots[1] = Some(Stack { item: named("minecraft:iron_shovel"), count: 1, wear: 0 });
+        let rng = s.stochastic_ore_rng;
+        assert_eq!(s.mine(&mut w, Some(CELL), true, 1, u16::MAX), Mining::Broken);
+        assert_eq!(s.drops.len(), usize::from(count) + 2);
+        assert_eq!(get_count(&s, input), 1);
+        assert_eq!(get_count(&s, Item::Coal), 1);
+        assert_eq!(get_count(&s, output), count);
+        assert_eq!(s.slots[1].unwrap().wear, 1);
+        assert_eq!(s.experience_total, xp);
+        assert_eq!(s.stochastic_ore_rng, rng);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("spill.json");
+        s.save(&w, &path).unwrap();
+        let (mut w, mut restored) = Survival::open(&path).unwrap();
+        assert!(!w.solid(CELL) && !restored.thermal.contains_key(&CELL));
+        assert_eq!(restored.mine(&mut w, Some(CELL), true, 1, u16::MAX), Mining::Idle);
+        assert_eq!(restored.slots, s.slots);
+        assert_eq!(restored.drops, s.drops);
+        assert_eq!(restored.experience_total, xp);
+    }
+}

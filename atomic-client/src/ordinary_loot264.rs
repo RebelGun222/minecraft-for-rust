@@ -73,6 +73,21 @@ pub(crate) fn plain_tool(held: Option<Stack>) -> PlainTool<'static> {
         }
     }
 }
+/// Ores and stations accept the bare hand or one of the 28 audited
+/// tools. The plan decides speed and drop eligibility independently.
+/// A valid tool of the wrong family still spends time and durability.
+pub(crate) fn tier_harvest_plan(
+    key: &str,
+    held: Option<Stack>,
+) -> Result<crate::harvest264::HarvestPlan, String> {
+    use crate::harvest264::dry_plan;
+    match (plain_tool(held), held) {
+        (PlainTool::BareHand, None) => dry_plan(key, None, 0),
+        (PlainTool::PlainItem(tool), Some(stack)) => dry_plan(key, Some(tool), stack.wear),
+        _ => Err("Invalid ordinary tool stack".into()),
+    }
+}
+
 /// One exact dry plan for already admitted ordinary block identities. The
 /// plain-tool census determines whether a held item is a validated tier tool,
 /// a known non-tool, or an unsupported default tool. Do not silently flatten

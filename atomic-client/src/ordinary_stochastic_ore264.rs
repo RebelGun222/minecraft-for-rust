@@ -4,7 +4,7 @@
 //! not connected until their real mechanics are available.
 use crate::{
     catalog::{Item, catalog},
-    harvest264::{HarvestPlan, dry_plan},
+    harvest264::HarvestPlan,
     loot_program264::PlainTool,
     loot_uniform264,
     loot264::HarvestEligibility,
@@ -109,17 +109,7 @@ pub(crate) fn plan(key: &str, held: Option<Stack>) -> Result<HarvestPlan, String
     if !admitted(key) {
         return Err("unknown stochastic ore".into());
     }
-    if matches!(
-        crate::ordinary_loot264::plain_tool(held),
-        PlainTool::Unknown
-    ) {
-        return Err("invalid stochastic ore stack".into());
-    }
-    let tool = held.map(|stack| catalog().item(stack.item).java_key.as_str());
-    if tool.is_some_and(|t| !crate::harvest264::tool(t).is_some_and(|s| s.family == "pickaxe")) {
-        return Err("unsupported dry ore held tool".into());
-    }
-    dry_plan(key, tool, held.map_or(0, |s| s.wear))
+    crate::ordinary_loot264::tier_harvest_plan(key, held)
 }
 pub(crate) fn staged_drop(
     key: &str,

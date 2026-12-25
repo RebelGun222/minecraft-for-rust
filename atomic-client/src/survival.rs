@@ -884,7 +884,7 @@ impl Survival {
             }
             let plan = if ordinary_iron264::ore(block) {
                 crate::ordinary_ores264::plan(def.java_key.as_str(),stack)
-            } else { ordinary_iron264::plan(
+            } else { crate::ordinary_loot264::tier_harvest_plan(
                 if work.slab.is_some() {
                     SLAB_JAVA
                 } else {
@@ -2359,3 +2359,7 @@ mod survival_shared_family_tests;
 #[cfg(test)]
 #[path = "survival_contact_tests.rs"]
 mod contact_tests;
+
+#[cfg(test)]
+#[path = "ordinary_scope_tests.rs"]
+mod ordinary_scope_tests;

@@ -192,19 +192,7 @@ pub(crate) fn plan(key: &str, held: Option<Stack>) -> Result<HarvestPlan, String
     if !admitted(key) {
         return Err(format!("Ordinary ore not admitted: {key}"));
     }
-    if matches!(
-        crate::ordinary_loot264::plain_tool(held),
-        PlainTool::Unknown
-    ) {
-        return Err("Invalid ore tool stack".into());
-    }
-    let tool = held.map(|stack| catalog().item(stack.item).java_key.as_str());
-    if tool
-        .is_some_and(|t| !crate::harvest264::tool(t).is_some_and(|spec| spec.family == "pickaxe"))
-    {
-        return Err("Unsupported dry ore held tool".into());
-    }
-    dry_plan(key, tool, held.map_or(0, |s| s.wear))
+    crate::ordinary_loot264::tier_harvest_plan(key, held)
 }
 pub(crate) fn drop(
     key: &str,

@@ -2,13 +2,8 @@
 //! Coal and iron ore tables mcmeta 7161196877ca83314bf2ebf209f4def73fe0456f,
 //! Minestom 26.4-rv1 (whole block-table structural equality, atomic264_loot.py).
 //! The ordinary shared 26.4 program resolves the whole iron loot table.
-//! This module supplies only the verified plain/dry harvest plan.
-use crate::{
-    Material,
-    catalog::{Item, catalog},
-    harvest264::{HarvestPlan, dry_plan},
-    survival::Stack,
-};
+//! The common tier plan now handles the actual held stack.
+use crate::{Material, catalog::Item};
 
 pub(super) fn ore(block: Material) -> bool {
     matches!(block, Material::CoalOre | Material::IronOre)
@@ -27,23 +22,11 @@ pub(super) fn named_pick(item: Option<Item>) -> bool {
     )
 }
 
-pub(super) fn plan(block: &str, held: Option<Stack>) -> Result<HarvestPlan, String> {
-    // Deliberately do not infer "pickaxe capability" from an arbitrary named
-    // item's durability. Unsupported equipped tools fail closed.
-    if held.is_some_and(|s| {
-        !matches!(s.item, Item::WoodenPickaxe | Item::StonePickaxe) && !named_pick(Some(s.item))
-    }) {
-        return Err("Ordinary ore harvest: held item/tool context is unsupported".into());
-    }
-    let held_key = held.map(|s| catalog().item(s.item).java_key.as_str());
-    dry_plan(block, held_key, held.map_or(0, |s| s.wear))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        Material, World,
+        Material, World, catalog::catalog,
         survival::{Mining, Survival},
     };
     #[test]
