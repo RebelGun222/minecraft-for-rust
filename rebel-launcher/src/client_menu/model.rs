@@ -616,7 +616,7 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
 pub fn heading(p: Page) -> Label {
     let (ru, en) = match p {
         Page::Title => ("Главное меню", "Main Menu"),
-        Page::Solo => ("Одиночная игра", "Singleplayer"),
+        Page::Solo => ("Выбор мира", "Select World"),
         Page::Create => ("Создать новый мир", "Create New World"),
         Page::EditWorld => ("Изменить мир","Edit World"),
         Page::DeleteConfirm => ("Удаление мира","Delete World"),

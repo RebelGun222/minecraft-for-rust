@@ -8,6 +8,9 @@ use atomic_client::controls264::{self as ctl, Action, Bindings, Button};
 use macroquad::prelude::*;
 use std::path::Path;
 const PAGE: usize = 8;
+// Stable observation ID only: preserve the actual game binding name in settings.
+fn visible_id(a: Action)->String { format!("bindings.{}", a.id().to_ascii_lowercase()) }
+
 fn ordered() -> Vec<&'static ctl::Spec<'static>> {
     let mut v: Vec<_> = ctl::reference().iter().filter(|s|Action::from_id(s.id).is_some()).collect();
     v.sort_by_key(|s| Action::from_id(s.id).map_or(128, |a| a as usize));
@@ -83,7 +86,7 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
                     a.label(false),
                     Some(Ui::KeyChange(a as usize)),
                     detail,
-                ).id(format!("bindings.key.{}",a.id())))
+                ).id(visible_id(a)))
             } else {
                 let description = s.id.strip_prefix("key.").unwrap_or(s.id);
                 let key = s
@@ -205,5 +208,23 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
         }
         next_frame().await;
         theme::publish_probe();
+    }
+}
+
+#[cfg(test)]
+mod ordinary_bound_input_ids {
+    use super::*;
+    #[test]
+    fn every_game_binding_has_a_unique_visible_identifier() {
+        let mut seen=std::collections::HashSet::new();
+        for (a,_) in ctl::ACTIONS {
+            let id=visible_id(*a);
+            assert!(id.starts_with("bindings.key."));
+            assert!(!id.contains("key.key."));
+            assert!(id.bytes().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||b"._-".contains(&c)), "{id}");
+            assert!(seen.insert(id));
+        }
+        assert!(seen.contains("bindings.key.inventory"));
+        assert!(seen.contains("bindings.key.toggleperspective"));
     }
 }

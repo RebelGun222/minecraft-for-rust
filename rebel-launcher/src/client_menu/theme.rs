@@ -337,7 +337,7 @@ pub fn render(
         let p = layout.point(20., 336.);
         text(
             &fonts.mono,
-            concat!("ATOMIC ", env!("CARGO_PKG_VERSION")),
+            crate::distribution::TITLE,
             p.x,
             p.y,
             (10. * k).round().max(1.) as u16,
