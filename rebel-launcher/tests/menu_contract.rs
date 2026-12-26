@@ -50,7 +50,8 @@ fn back_returns_to_the_actual_parent_even_for_shared_screens() {
 #[test]
 fn fov_and_scale_are_bounded_and_no_display_control_is_ambiguous() {
     let mut options = Options::default();
-    assert_eq!(options.fov, 45);
+    // Default from the pinned Rustcraft camera settings, not our former 45°.
+    assert_eq!(options.fov, 70);
     for _ in 0..15 {
         options.advance_fov();
         options.advance_scale();
@@ -91,6 +92,10 @@ fn preference_restart_round_trips_and_refuses_unknown_format_without_overwrite()
     assert_eq!(store::read_options(&path).unwrap(), Options::default());
     store::write_options(&path, values).unwrap();
     assert_eq!(store::read_options(&path).unwrap(), values);
+    let prior = Options{fov:45,..values};
+    store::write_options(&path,prior).unwrap();
+    assert_eq!(store::read_options(&path).unwrap(),prior); // existing deliberate preference remains
+
     let future = br#"{"version":9000,"lang":"ru"}"#;
     std::fs::write(&path, future).unwrap();
     assert!(store::read_options(&path).is_err());
