@@ -13,6 +13,35 @@ SEED = 2
 ROOT = Path(__file__).resolve().parent
 BOOTS = 'minecraft:copper_boots'
 
+def _complete(text):
+    # Never interpret an in-flight decimal/target or half-written receipt.
+    return text.rsplit("\n",1)[0] if "\n" in text else ""
+
+def _body_overlaps_target(feet,cell):
+    # Player::can_place uses the actual ordinary 0.6x1.8 half-open AABB.
+    lo=(-.3,0.,-.3);hi=(.3,1.8,.3);eps=.00001
+    return all(feet[i]+lo[i]<cell[i]+1-eps and feet[i]+hi[i]>cell[i]+eps for i in range(3))
+
+def _ray_count(text,slot,anchor,neighbor=None):
+    a=",".join(map(str,anchor))
+    n=",".join(map(str,neighbor)) if neighbor is not None else r"-?\d+,-?\d+,-?\d+"
+    return len(re.findall(rf"^Atomic placement ray: slot={slot} item=[^\r\n]+ anchor={a} neighbor={n}\r?$",_complete(text),re.M))
+
+def _mine_signal(text,slot,cell,key):
+    expected=f"Atomic GUI ordinary broken: {key} at {cell}"
+    rows=[x.rstrip("\r") for x in _complete(text).split("\n")]
+    observed=[x for x in rows if x.startswith("Atomic GUI ordinary broken:")]
+    if any(x!=expected for x in observed) or observed.count(expected)>1:
+        raise AssertionError(("unexpected or duplicated mined block",expected,observed))
+    if expected in observed:return "broken"
+    if any(x.startswith("Atomic motion action Mining started=") for x in rows):return "mining"
+    # Four fresh actual camera/slot receipts on the exact cell span ~0.96s
+    # of game time. Only a completely unobserved attack is eligible for
+    # another real button-down; accepted mining is never restarted.
+    if _ray_count(text,slot,cell)>=4:return "no-action"
+    return None
+
+
 def read_armor(path):
     """Count real Atlas foreground half-pips; no screenshot editing.
     At 2× GUI scale, a 24x24 source is sampled into 18x18 pixels."""
@@ -88,6 +117,65 @@ def run(gui, win, log, out, win32, nav):
         nav.aim(math.atan2(dx,-dz),math.atan2(dy,math.hypot(dx,dz)),tuple(c))
     def waitnew(start,needle,seconds=25):
         nav.wait(lambda:needle in log()[start:],needle,seconds)
+
+    def fresh_ray(cell,slot,neighbor=None,seconds=8):
+        at=len(log())
+        nav.wait(lambda:_ray_count(log()[at:],slot,cell,neighbor)>0,
+                 f"fresh exact native ray {cell} slot {slot} neighbour {neighbor}",seconds)
+    def hold_dig(c,slot,key):
+        attempts=[]
+        for attempt in range(3):
+            # Win32 run 51990596277 held the correct lower log ray for 68
+            # observations without a single Mining action. The exact three
+            # observed backend rays all succeeded normally in 60 hand ticks.
+            # Re-issue physical input only if no accepted action was observed.
+            nav.mouse('left',False);time.sleep(.12)
+            aim(c);fresh_ray(c,slot)
+            at=len(log());nav.mouse('left',True)
+            try:
+                signal=nav.wait(lambda:_mine_signal(log()[at:],slot,c,key),
+                                f"no mining or stable ray receipt for {c}",8)
+                if signal=="mining":
+                    nav.wait(lambda:_mine_signal(log()[at:],slot,c,key)=="broken",
+                             f"accepted native mining did not break {key} at {c}",20)
+                    return
+                if signal=="broken":return
+                attempts.append((attempt,nav.pose()))
+                print("Armor physical attack not observed; release/retry exact ray",c,attempt+1,flush=True)
+            finally:nav.mouse('left',False)
+            time.sleep(.2)
+            # A late receipt after button release is still a real completed
+            # action; never attack again if the target already broke.
+            late=_mine_signal(log()[at:],slot,c,key)
+            if late=="broken":return
+            if late=="mining":
+                raise AssertionError(("late accepted mining after release; no silent retry",c,attempts))
+        raise AssertionError(("native attack never observed on exact target",c,attempts))
+    def aim_place(support,c,slot):
+        aim(support)
+        try:
+            fresh_ray(support,slot,c,seconds=2)
+            return
+        except RuntimeError:
+            pass
+        # Same support and same destination, use an interior point on
+        # their shared face (ordinary physical look, no pose override).
+        delta=[c[i]-support[i] for i in range(3)]
+        assert sum(abs(v) for v in delta)==1,(support,c)
+        axis=next(i for i,v in enumerate(delta) if v)
+        side=[i for i in range(3) if i!=axis]
+        for off in [(0.,0.),(.12,-.12),(-.12,.12)]:
+            point=[support[i]+.5+delta[i]*.49 for i in range(3)]
+            for i,q in zip(side,off):point[i]+=q
+            x,y,z=nav.pose()[:3]
+            dx,dy,dz=point[0]-x,point[1]-y-1.62,point[2]-z
+            nav.aim(math.atan2(dx,-dz),math.atan2(dy,math.hypot(dx,dz)))
+            try:
+                fresh_ray(support,slot,c,seconds=2)
+                return
+            except RuntimeError:
+                pass
+        raise AssertionError(("cannot physically acquire exact placement face",support,c,nav.pose()))
     def open_panel(c=None,furnace=False):
         if c is not None:aim(c)
         start=len(log())
@@ -184,13 +272,30 @@ def run(gui, win, log, out, win32, nav):
             if step+1<len(events) and events[step+1][0]=='land':
                 assert events[step+1][1]==c, (event,events[step+1])
                 walk([c[0],c[1]+1,c[2]],centered=True)
-            select(slot);aim(c);start=len(log())
-            nav.mouse('left',True)
-            try:waitnew(start,f'Atomic GUI ordinary broken: {key} at {c}',20)
-            finally:nav.mouse('left',False)
+            select(slot);hold_dig(c,slot,key)
             broken+=1;time.sleep(.3)
         elif kind=='place':
-            c,support,slot,_=v;select(slot);aim(support);tap('right')
+            c,support,slot,_=v;select(slot)
+            feet=nav.pose()[:3]
+            if _body_overlaps_target(feet,c):
+                # Linux run 51990596277: a legal ray to [-14,-7,-13]
+                # could not place the furnace at [-14,-6,-13] because
+                # native feet z=-13.2669 extended into it by 0.0331.
+                # Preserve the body's actual collision, and move to the
+                # supported cell centre using the same physical keys.
+                assert abs(feet[1]-round(feet[1]))<.12,feet
+                stand=[math.floor(feet[0]),round(feet[1]),math.floor(feet[2])]
+                walk(stand,centered=True)
+                assert not _body_overlaps_target(nav.pose()[:3],c),(c,nav.pose())
+            aim_place(support,c,slot)
+            at=len(log());tap('right')
+            def placed():
+                rows=[line for line in _complete(log()[at:]).splitlines()
+                      if line.startswith('Atomic ordinary placement:')]
+                if not rows:return None
+                assert len(rows)==1 and rows[0].startswith(f'Atomic ordinary placement: slot={slot} ') and rows[0].endswith(f'anchor={support} cell={c} changed=true'),(c,support,rows,nav.pose())
+                return True
+            nav.wait(placed,f'exact accepted placement {c}',8)
             time.sleep(.3);aim(c)
         elif kind=='craft':
             bench,ins,label=v;open_panel(bench);side=3 if bench is not None else 2
