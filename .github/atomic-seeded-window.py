@@ -34,7 +34,7 @@ else:
             time.sleep(.3);return h
         @staticmethod
         def press(key,secs=.12):
-            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32}.get(key)
+            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75}.get(key)
             if vk is None:vk=ord(key.upper())
             sc=api.MapVirtualKey(vk,0);api.keybd_event(vk,sc,0,0)
             try:time.sleep(secs)
@@ -62,10 +62,27 @@ def run(exe,out,seed,mode):
         def lines():return log.read_text(encoding='utf8',errors='replace')
         def event(s,count=1):return gui.wait_for(lambda:lines().count(s)>=count,f'missing #{count} {s}',125)
         with log.open('wb') as fp:child=subprocess.Popen([exe],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not WIN)
-        label=f'{mode}-{seed}'
+        label=f'{mode}-{seed}';rec=None
+        capture=out/'natural-oak-to-planks.mp4'
+        def finish_clip():
+            nonlocal rec
+            if rec is None:return
+            if rec.poll() is None:rec.stdin.write(b'q');rec.stdin.flush()
+            code=rec.wait(timeout=20);rec=None
+            assert code==0,'game-window recorder failed'
+            media=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(capture)]))
+            streams=media['streams']
+            assert len(streams)==1 and streams[0]['codec_type']=='video' and streams[0]['codec_name']=='h264'
+            assert int(streams[0]['nb_frames'])>=70 and 5<float(media['format']['duration'])<240
+            print('Real-time native seed 2 evidence (no audio):',streams[0]['nb_frames'],'frames',flush=True)
         try:
             launch=gui.find('^Atomic Preview');gui.click(launch,314,337);event('Atomic client menu screen: Title')
             win=gui.find('^Atomic Client')
+            if not WIN and seed==2 and mode=='survival':
+                # Capture ONLY the disposable native game window. No desktop, music or injected frames.
+                rec=subprocess.Popen(['ffmpeg','-y','-hide_banner','-loglevel','error','-f','x11grab','-framerate','16','-window_id',str(win),'-draw_mouse','0','-i',os.environ['DISPLAY'],'-an','-c:v','libx264','-preset','veryfast','-crf','22','-pix_fmt','yuv420p','-movflags','+faststart',str(capture)],stdin=subprocess.PIPE)
+                time.sleep(.35)
+                if rec.poll() is not None:raise RuntimeError('game-window recorder did not open')
             def btn(i):
                 f=min((1000-12)/480,(680-12)/340)*.865
                 x,y=36+(i%2)*208+100,77+(i//2)*35+15
@@ -93,6 +110,16 @@ def run(exe,out,seed,mode):
             print(f'visible scene {label}: dominant colour-bin fraction={dominant:.4f}, visible edge density={edge:.4f}',flush=True)
             assert dominant<.65 and edge>.008, f'obscured start view: {dominant:.2%} of image in same colour bin; edge density {edge:.4f}'
             if seed==2 and mode=='survival':
+                def disk_worlds():
+                    return {str(p.relative_to(data)):(p.stat().st_mtime_ns,p.read_bytes()) for p in data.rglob('world.json')}
+                initial_files=disk_worlds()
+                for facing in ('Follow','Front','Eyes'):
+                    n=lines().count('Atomic camera: '+facing)
+                    gui.press('F5');event('Atomic camera: '+facing,n+1)
+                    gui.frame(out,win,'witness-2-view-'+facing)
+                    assert initial_files==disk_worlds(),'ordinary F5 rewrote a named world'
+                n=lines().count('Atomic camera:');gui.press('F6')
+                assert lines().count('Atomic camera:')==n and disk_worlds()==initial_files
                 src=Path(__file__).with_name('atomic-natural-mine.py')
                 spec=importlib.util.spec_from_file_location('mine',src);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
                 m.run(gui,win,lines,out,WIN)
@@ -125,8 +152,13 @@ def run(exe,out,seed,mode):
                      'frame_observations':[l for l in lines().splitlines() if l.startswith(('Atomic seeded','Atomic GUI geology host:'))],
                      'route':'Native Play > Singleplayer > Create + seed > walk > pause Save and Quit > named slot > reopen'}
             (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))
+            finish_clip()
             print(metrics,flush=True)
         finally:
+            if rec is not None:
+                # Preserve gameplay exceptions; retain a partial recording if possible.
+                try: finish_clip()
+                except Exception as e:print('Incomplete clip:',e,flush=True)
             print(lines()[-2500:],flush=True)
             if WIN:subprocess.run(['taskkill','/F','/T','/PID',str(child.pid)],stdout=subprocess.DEVNULL)
             else:

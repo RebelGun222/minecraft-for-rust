@@ -365,3 +365,34 @@ fn empty_hand_stays_visible_during_jump_and_repeated_digging() {
         }
     }
 }
+
+#[test]
+fn pinned_direct_trace_bare_miss_and_held_mining_make_the_same_game_event_with_three_presenters() {
+    use crate::{movement::Player,survival::{Mining,Stack,Survival},survival_app::ordinary_target};
+    let mut traces=Vec::new();
+    for track in [Track::Integration,Track::Donor,Track::Authored] {
+        let mut w=Survival::starter_world(); let p=Player::spawn(&w);
+        let feet=p.position(); let mut s=Survival::new();
+        s.slots[1]=Some(Stack{item:Item::WoodenPickaxe,count:1,wear:0});
+        let mut m=Motion::new(feet,0.,-0.55,None); m.track=track;
+        let mut out=Vec::new(); let mut count=0; let mut pickup=0;
+        let mut held_swap=false;
+        for f in 0..172 {
+            let whole=f%2==0;
+            let down=vec3(0.,(-0.55f32).sin(),-(-0.55f32).cos());
+            let ray=ordinary_target(&w,p.eye().to_array().map(f64::from),down.to_array().map(f64::from)).map(|t|t.cell);
+            let slot=usize::from(f>=14);
+            let selected=s.slots[slot].map(|v|Held::Stack(v.item));
+            let mut a=Action::Idle;
+            if f>=4 && count==0 { match s.mine_with_grounded(&mut w,ray,true,slot,u16::from(whole),true){
+                Mining::Progress(..)=>a=Action::Mining, Mining::Broken=>{count+=1;a=Action::Broken;}, _=>()
+            }}
+            if count>0 && whole {pickup+=s.pickup(feet.to_array(),1);}
+            let pose=m.advance(Input{feet,yaw:0.,pitch:-0.55,flying:false,grounded:true,active:true,held:selected,action:a,ticks:u16::from(whole),alpha:if whole{0.}else{0.5}});
+            if f>14 && count==0 && pose.held==Some(Held::Stack(Item::WoodenPickaxe)){held_swap=true;}
+            assert!(pose.grip.is_finite()); out.push((ray,a,pose.held,count,pickup,pose.swing,pose.lower));
+        }
+        assert!(held_swap); assert_eq!((count,pickup),(1,1)); traces.push(out);
+    }
+    assert_eq!(traces[0],traces[1]);assert_eq!(traces[1],traces[2]);
+}

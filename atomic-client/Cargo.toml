@@ -8,6 +8,9 @@ publish = false
 
 [workspace]
 
+[features]
+motion-evidence = []
+
 [dependencies]
 atomic-voxelgen = { path = "../third_party/atomic-voxelgen" }
 rc-world = { path = "../third_party/rc-world" }
@@ -19,3 +22,7 @@ serde_json = "1"
 sha2 = "=0.10.9"
 fastnoise-lite = "=1.1.1"
 zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2"] }
+
+[[example]]
+name = "motion_capture"
+required-features = ["motion-evidence"]

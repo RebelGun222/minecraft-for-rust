@@ -3,6 +3,11 @@
 
 pub(crate) mod relief;
 mod render;
+mod donor_pose;
+#[cfg(feature="motion-evidence")]
+mod evidence;
+#[cfg(feature="motion-evidence")]
+pub use evidence::capture;
 pub(crate) use render::{Avatar, draw_drops, inspect};
 mod rustcraft;
 #[cfg(test)]
@@ -67,7 +72,11 @@ pub(crate) struct Input {
     pub alpha: f64,
 }
 
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum Track { Integration, Donor, Authored }
 pub(crate) struct Motion {
+    track: Track,
+    visual_tick: f32,
     walk: Walk,
     hand: Hand<Held>,
     sway: Sway,
@@ -88,6 +97,8 @@ pub(crate) struct Motion {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Pose {
+    track: Track,
+    donor_body: Option<donor_pose::Biped>,
     tilt: Mat4,
     grip: Mat4,
     held: Option<Held>,
@@ -100,6 +111,8 @@ pub(crate) struct Pose {
 impl Motion {
     pub(crate) fn new(feet: Vec3, yaw: f32, pitch: f32, held: Option<Held>) -> Self {
         Self {
+            track: Track::Authored, // release default stays unchanged until reviewed in native A/B/C
+            visual_tick: 0.,
             walk: Walk::new(yaw),
             hand: Hand::raised(held),
             sway: Sway::new(yaw, pitch),
@@ -200,6 +213,7 @@ impl Motion {
         }
         self.last_feet = feet;
         self.carry = alpha;
+        if active { self.visual_tick += duration as f32; }
         let partial = alpha as f32;
         let stride = self.walk.stride(partial);
         let tilt = if self.bobbing {
@@ -224,11 +238,16 @@ impl Motion {
             air: self.airborne,
             reach: render::arc(swing, self.mining_stroke),
         };
-        let grip = tilt
-            * self.sway.view(partial, yaw, pitch)
-            * rustcraft::arm_offset(lower)
-            * body.hand_rest()
-            * render::stroke(shown, swing, self.mining_stroke);
+        let base = tilt * self.sway.view(partial, yaw, pitch);
+        let grip = match self.track {
+            Track::Integration => base * rustcraft::arm_offset(lower) * rustcraft::whack(swing),
+            Track::Donor if shown.is_none() => base * donor_pose::bare(swing, lower),
+            Track::Donor => base * rustcraft::arm_offset(lower) * rustcraft::whack(swing),
+            Track::Authored => base * rustcraft::arm_offset(lower) * body.hand_rest() * render::stroke(shown, swing, self.mining_stroke),
+        };
+        let donor_body = if self.track == Track::Donor {
+            Some(donor_pose::biped(feet, heading, body.look_yaw, pitch, phase, speed, self.visual_tick, swing, shown.is_some()))
+        } else { None };
         if self.report && !self.saw_step && stride.1 > 0.01 && tilt != Mat4::IDENTITY {
             self.saw_step = true;
             let (phase, speed) = self.walk.sample(partial);
@@ -238,6 +257,7 @@ impl Motion {
             );
         }
         Pose {
+            track: self.track, donor_body,
             tilt,
             grip,
             held: shown,

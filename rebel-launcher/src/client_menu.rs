@@ -341,8 +341,8 @@ pub(super) async fn run() {
             }
         } else if page == Page::Bindings {
             l.text(
-                "WASD · ЛКМ / ПКМ · 1–9 / колесо · E крафт · F5 сохранить",
-                "WASD · LMB / RMB · 1–9 / wheel · E craft · F5 save",
+                "WASD · ЛКМ / ПКМ · 1–9 / колесо · E крафт · Esc: меню сохранения",
+                "WASD · LMB / RMB · 1–9 / wheel · E craft · Esc: save menu",
             )
         } else if page == Page::Create && editing.is_some() {
             l.text(

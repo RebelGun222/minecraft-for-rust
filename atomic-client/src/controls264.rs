@@ -94,7 +94,7 @@ macro_rules! actions {($($name:ident:$id:literal),*) => {
 actions! {
  Forward:"forward",Back:"back",Left:"left",Right:"right",Jump:"jump",
  Attack:"attack",Use:"use",Inventory:"inventory",Hot1:"hotbar.1",Hot2:"hotbar.2",Hot3:"hotbar.3",
- Hot4:"hotbar.4",Hot5:"hotbar.5",Hot6:"hotbar.6",Hot7:"hotbar.7",Hot8:"hotbar.8",Hot9:"hotbar.9"
+ Hot4:"hotbar.4",Hot5:"hotbar.5",Hot6:"hotbar.6",Hot7:"hotbar.7",Hot8:"hotbar.8",Hot9:"hotbar.9",Perspective:"togglePerspective"
 }
 impl Action {
     pub fn from_id(id: &str) -> Option<Self> {
@@ -137,6 +137,7 @@ impl Action {
             Self::Hot7 => ("Ячейка 7", "Slot 7"),
             Self::Hot8 => ("Ячейка 8", "Slot 8"),
             Self::Hot9 => ("Ячейка 9", "Slot 9"),
+            Self::Perspective => ("Сменить вид", "Toggle perspective"),
         };
         if ru { r } else { e }
     }
@@ -317,6 +318,20 @@ mod tests {
         write(&p, defaults).unwrap();
         assert_eq!(read(&p).unwrap(), defaults);
         assert_eq!(fs::read(w).unwrap(), b"original-byte-canary");
+    }
+    #[test]
+    fn perspective_is_editable_and_its_rebind_survives_reopen() {
+        let action = Action::from_id("key.togglePerspective").expect("perspective is live");
+        let mut bindings = Bindings::default();
+        assert_eq!(bindings.get(action), Button::Key(KeyCode::F5));
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("bindings.json");
+        bindings.set(action, Button::Key(KeyCode::P));
+        write(&path, bindings).unwrap();
+        assert_eq!(read(&path).unwrap().get(action), Button::Key(KeyCode::P));
+        assert!(!ACTIONS.iter().any(|&(a, _)| bindings.get(a) == Button::Key(KeyCode::F5)));
+        let debug = reference().iter().find(|s| s.id == "key.debug.debugOptions").unwrap();
+        assert_eq!((debug.group_context, debug.default), ("debug", Some("key.keyboard.f6")));
     }
     #[test]
     fn refuse_future_malformed_or_oversized_prefs_unchanged() {
