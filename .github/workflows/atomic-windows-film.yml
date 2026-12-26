@@ -1,0 +1,47 @@
+name: Atomic verified Windows game-window recording (no release)
+on:
+  push:
+    branches: [atomic/survival-loop264]
+    paths: ['.github/atomic-win-film.py','.github/workflows/atomic-windows-film.yml']
+permissions:
+  contents: read
+jobs:
+  film:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, path: tools}
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false, path: candidate, ref: 1af996ca904472aeaa114e337aba958d78a4b313}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - name: Build exact pinned candidate, without evidence-only A/C modes
+        working-directory: candidate
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cargo +1.101.0 build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Record one ordinary native session with timed foreground-only frames
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          $dir=Resolve-Path rebel-launcher/target/release
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-seeded-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive "-o$dir" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $env:GALLIUM_DRIVER='llvmpipe'; $env:LIBGL_ALWAYS_SOFTWARE='true'
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Copy-Item ../tools/.github/atomic-win-film.py .github/atomic-win-film.py
+          python -B .github/atomic-win-film.py "$dir/Atomic.exe" film
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Atomic-Windows-native-film-1af996ca
+          path: candidate/film
+          retention-days: 7
+          if-no-files-found: warn
