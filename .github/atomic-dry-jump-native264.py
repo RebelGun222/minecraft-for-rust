@@ -11,11 +11,12 @@ import math
 import os
 from pathlib import Path
 import sys
+import subprocess
 import threading
 import time
 from types import SimpleNamespace
-from PIL import Image,ImageChops,ImageStat
-from atomic_dry_jump_contract264 import read_rows,validate_arc,TICK,PRESENT
+from PIL import Image,ImageChops,ImageStat,ImageGrab
+from atomic_dry_jump_contract264 import read_rows,validate_arc,bracket_pixels,TICK,PRESENT
 from atomic_sight264 import observations
 
 SEED=2
@@ -34,24 +35,57 @@ class Capture:
     def latest(self):
         rows=read_rows(self.log()[self.mark:],PRESENT)
         return rows[-1] if rows else None
+    def actual_window(self):
+        # Geometry and focus checks are outside the short acquisition
+        # bracket, but exact target ownership must hold on both sides.
+        self.nav.focus()
+        w,h=self.gui.client_size(self.win)
+        assert w>=500 and h>=300
+        if self.nav.windows:
+            import win32api as a,win32gui as g
+            x,y=g.ClientToScreen(self.win,(0,0))
+            mon=a.MonitorFromWindow(self.win,2)
+            l,t,r,b=a.GetMonitorInfo(mon)["Work"]
+            assert l<=x and t<=y and x+w<=r and y+h<=b
+            for dx,dy in ((5,5),(w-6,5),(5,h-6),(w-6,h-6),(w//2,h//2)):
+                hit=g.WindowFromPoint((x+dx,y+dy))
+                assert hit==self.win or g.IsChild(self.win,hit),"unowned native client pixels"
+            return (x,y,w,h)
+        # ImageMagick reads the explicit X11 window ID, not the root.
+        return (0,0,w,h)
+
+    def grab(self,rect):
+        x,y,w,h=rect
+        if self.nav.windows:
+            image=ImageGrab.grab((x,y,x+w,y+h))
+            image.load()
+            return image
+        # The earlier gui.frame included PNG compression and a separate
+        # identify subprocess inside the temporal bracket (0.33-0.39s).
+        # Read the same real target's RGB pixels directly; no desktop grab.
+        raw=subprocess.check_output(["import","-silent","-window",str(self.win),
+                                     "-depth","8","-alpha","off","RGB:-"],timeout=5)
+        assert len(raw)==w*h*3,("X11 raw client geometry changed",len(raw),(w,h))
+        return Image.frombytes("RGB",(w,h),raw)
+
     def run(self):
         try:
             while not self.stop.is_set() and len(self.frames)<20:
-                self.nav.focus()
-                begin=time.monotonic()
-                before=self.latest()
+                rect=self.actual_window()
+                image,timing=bracket_pixels(lambda:self.grab(rect),self.latest)
+                assert self.actual_window()==rect,"native client moved during capture"
+                assert image.size==rect[2:] and len(image.resize((160,100)).getcolors(16000) or [])>=18,"blank native window"
                 label=self.label+f"-window-{len(self.frames):02d}"
-                self.gui.frame(self.out,self.win,label)
-                after=self.latest()
-                self.nav.focus()
-                end=time.monotonic()
                 path=self.out/(label+".png")
-                self.frames.append({"file":path.name,"begin_monotonic_s":begin,"end_monotonic_s":end,
-                                    "present_before":before,"present_after":after,
-                                    "sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"bytes":path.stat().st_size})
+                # PNG stores the acquired original pixels without altering
+                # them. Timing after readback must not include disk encoding.
+                image.save(path,compress_level=1)
+                image.close()
+                self.frames.append(dict(timing,file=path.name,
+                                        sha256=hashlib.sha256(path.read_bytes()).hexdigest(),bytes=path.stat().st_size))
                 assert sum(x["bytes"] for x in self.frames)<24*1024*1024,"capture budget exceeded"
                 self.ready.set()
-                self.stop.wait(max(0.,.10-(time.monotonic()-begin)))
+                self.stop.wait(max(0.,.10-(time.monotonic()-timing["begin_monotonic_s"])))
         except Exception as exc:
             self.error.append(repr(exc));self.ready.set()
     def finish(self):
@@ -131,8 +165,19 @@ def run(gui,win,log,out,win32,nav):
             assert distance>.1,("physical D+Space failed to move",distance)
             result["actual_horizontal_distance"]=distance
         result["input_monotonic_s"]=input_time
-        result["captured_airborne_frame"]=recorder.choose_airborne(rows[0]["before"][1])
-        result["after_frame"]=nav.frame(label+"-after-landing").name
+        # Keep the independently measured physics result even if actual
+        # pixel evidence later rejects the visual gate. Never convert a
+        # physical success into visual/Java success or vice versa.
+        (out/(label+"-scalar-audit.json")).write_text(json.dumps(result,indent=2))
+        visual_path=out/(label+"-visual-audit.json")
+        try:
+            result["captured_airborne_frame"]=recorder.choose_airborne(rows[0]["before"][1])
+            result["after_frame"]=nav.frame(label+"-after-landing").name
+        except Exception as exc:
+            visual_path.write_text(json.dumps({"verified":False,"error":str(exc),"java_runtime_pair":False},indent=2))
+            raise
+        visual_path.write_text(json.dumps({"verified":True,"frame":result["captured_airborne_frame"],
+                                           "java_runtime_pair":False},indent=2))
         return result
 
     standing=arc("standing")

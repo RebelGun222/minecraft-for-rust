@@ -6,6 +6,7 @@ to the donor's bounded scalar projection, never evidence of Java execution.
 import json
 import math
 import struct
+import time
 
 TICK = "Atomic dry jump tick: "
 PRESENT = "Atomic dry jump presented: "
@@ -21,6 +22,17 @@ def read_rows(text,prefix):
             assert type(row) is dict
             rows.append(row)
     return rows
+
+def bracket_pixels(acquire,latest,clock=time.monotonic):
+    """Bracket actual pixel acquisition, not subsequent encoding or hashing."""
+    before=latest()
+    begin=clock()
+    pixels=acquire()
+    end=clock()
+    after=latest()
+    return pixels,{"begin_monotonic_s":begin,"end_monotonic_s":end,
+                   "present_before":before,"present_after":after,
+                   "acquisition_s":end-begin}
 
 def validate_arc(rows,*,stationary=False):
     assert 2<=len(rows)<=70,("invalid actual arc duration",len(rows))

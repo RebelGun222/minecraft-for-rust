@@ -2,7 +2,7 @@
 import copy
 import json
 import unittest
-from atomic_dry_jump_contract264 import validate_arc,read_rows,TICK,F32,JUMP,DRAG
+from atomic_dry_jump_contract264 import validate_arc,read_rows,bracket_pixels,TICK,F32,JUMP,DRAG
 
 def fixture():
     y=1.;v=JUMP;rows=[]
@@ -24,6 +24,19 @@ class Test(unittest.TestCase):
         self.assertEqual(read_rows(row,TICK),[])
         self.assertEqual(len(read_rows(row+"\n",TICK)),1)
         with self.assertRaises(AssertionError):read_rows(TICK+"{bad}\n",TICK)
+    def test_pixel_timing_excludes_disk_encoding(self):
+        # A non-native timing fixture only: the same event can be presented
+        # during actual acquisition, then land while encoding the saved PNG.
+        # Do not re-read the marker after encoding and call it acquisition.
+        observed=[{"active":True,"feet":[.5,2.,5.5]}]
+        times=iter((10.,10.04))
+        def acquire():return "raw-original-pixels"
+        pixels,record=bracket_pixels(acquire,lambda:observed[-1],lambda:next(times))
+        observed.append({"active":False,"feet":[.5,1.,5.5]})  # slow disk encoding later
+        self.assertEqual(pixels,"raw-original-pixels")
+        self.assertTrue(record["present_before"]["active"])
+        self.assertTrue(record["present_after"]["active"])
+        self.assertAlmostEqual(record["acquisition_s"],.04)
     def test_wrong_scalar(self):
         rows=fixture();rows[3]["velocity_out"]+=.001
         with self.assertRaises(AssertionError):validate_arc(rows,stationary=True)

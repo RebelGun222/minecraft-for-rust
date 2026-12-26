@@ -144,3 +144,27 @@ actual feet returned [2.5, 1, 3.5]. Seven deliberate comparator fixtures
 passed (including malformed/truncated, wrong scalar or coordinates, second
 start, missing landing, wet scope rejection). These are **not** physical
 OS/window evidence; both native workflow jobs remain required.
+
+### First Linux native run and capture fix
+
+Actual remote `45b81ec3f7a3a575e1a924b6770068cd3284a370`, run 52007654308,
+Linux artifact 17934134566 (SHA-256
+dc27da9dab96778eb3d41cfdc41873e213ff50437b39291a9386b49f9e279cb5):
+standing physical Space produced 12 ticks, 11 free, max error 1.758552e-7,
+peak 1.2522032261, actual landing feet [2.5,1,3.5]. All 4 actual PNG hashes
+verified. Frame 02 differs from pre-jump world region by 23.7377 average
+absolute RGB amount and visibly rises against hillside, but its old
+capture/PNG encode/identify interval was 392 ms, spanning apex→landing;
+therefore visual bracket gate failed. Moving/Save/Reopen not executed on
+that Linux run. Do not count this as complete native pass.
+
+Narrow driver-only correction: X11 raw RGB from the actual explicit window
+ID (same ImageMagick capture backend, no root screen); Win32 native client
+ImageGrab with foreground, work-area and ownership checks; bracket the
+actual pixel acquisition before PNG encoding/hash. Still require both
+adjacent post-present markers active and airborne, actual changed pixels,
+hash and landing. Independent scalar and visual audit JSON prevent a
+failed frame witness from being misreported as broken physics or a
+physical pass from being reported as visual/Java equivalence. No change
+to movement/render/input timing. The revised native artifact must be
+separately inspected; this is not a claim of its pass.
