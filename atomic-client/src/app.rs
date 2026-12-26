@@ -350,6 +350,18 @@ pub async fn play_with_art_and_font(
     art: ArtInput,
     ui_font: Option<&Font>,
 ) {
+    play_with_profile(path, texture, return_to_client, view, art, ui_font, None).await
+}
+
+pub async fn play_with_profile(
+    path: PathBuf,
+    texture: Option<PathBuf>,
+    return_to_client: bool,
+    view: crate::ClientView,
+    art: ArtInput,
+    ui_font: Option<&Font>,
+    skin: Option<&image::RgbaImage>,
+) {
     // Legacy standalone callers without the installed UI face use the
     // English fallback instead of drawing unsupported glyphs as boxes.
     let russian = view.russian && ui_font.is_some();
@@ -377,6 +389,7 @@ pub async fn play_with_art_and_font(
     let mut player = crate::movement::Player::spawn(&world);
     let mut yaw = 0.0_f32;
     let mut pitch = -0.55_f32;
+    let mut avatar = crate::motion::Avatar::new(skin);
     let mut motion = Motion::new(player.position(), yaw, pitch, palette.slots[selected].map(Held::from));
     use crate::controls264::Action as Bind;
     let mut tick_carry = 0_f64;
@@ -501,6 +514,9 @@ pub async fn play_with_art_and_font(
         }
 
         let active = world_input && captured && !just_grabbed;
+        if active {
+            avatar.controls(binds);
+        }
         if active && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
             status = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
@@ -531,7 +547,7 @@ pub async fn play_with_art_and_font(
                 false
             };
             if edited {
-                action = if left_pressed { MotionAction::Broken } else { MotionAction::Placed };
+                action = if binds.pressed(Bind::Attack) { MotionAction::Broken } else { MotionAction::Placed };
                 geometry = mesh(&world, &textures);
                 status = "Edited; F5 to save".into();
             }
@@ -546,7 +562,8 @@ pub async fn play_with_art_and_font(
             grounded: active && crate::survival_app::dry_grounded(&player, &world),
             active, held: palette.slots[selected].map(Held::from), action, ticks, alpha: tick_carry,
         });
-        set_camera(&pose.camera(view, pos, forward));
+        let (camera, first_person) = avatar.camera(&world, pose, view, pos, forward);
+        set_camera(&camera);
         for m in &geometry {
             draw_mesh(m);
         }
@@ -554,11 +571,13 @@ pub async fn play_with_art_and_font(
         if let Some((cell, _)) = target {
             draw_target_outline(&world, cell);
         }
-        pose.draw_hand(&textures);
+        avatar.draw(pose, &textures, first_person);
         set_default_camera();
         let (x, y) = (screen_width() / 2., screen_height() / 2.);
-        draw_line(x - 6., y, x + 6., y, 2., WHITE);
-        draw_line(x, y - 6., x, y + 6., 2., WHITE);
+        if first_person {
+            draw_line(x - 6., y, x + 6., y, 2., WHITE);
+            draw_line(x, y - 6., x, y + 6., 2., WHITE);
+        }
         draw_rectangle(
             10.,
             10.,
@@ -567,9 +586,9 @@ pub async fn play_with_art_and_font(
             Color::from_rgba(13, 20, 28, 210),
         );
         let controls = if captured && player.flying {
-            "Fly: WASD Space/Shift | E inventory | LMB/RMB | F5 save"
+            "Fly: WASD Space/Shift | E bag | F5 save | F6 camera"
         } else if captured {
-            "Walk: WASD Space jump | E inventory | LMB/RMB | F5 save"
+            "Walk: WASD Space | E bag | F5 save | F6 camera"
         } else {
             if return_to_client {
                 "E: inventory | Enter: play | Esc: game menu"

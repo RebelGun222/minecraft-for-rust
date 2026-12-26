@@ -63,17 +63,18 @@ async fn enter_at(
     match ready {
         Ok((paths, _lock, texture)) => {
             eprintln!("Atomic client world: {mode:?}");
+            let skin = super::profile::Profile::load().preview();
             match mode {
                 Mode::Creative => {
-                    app::play_with_art_and_font(paths.world, texture, back, view, art, ui_font)
+                    app::play_with_profile(paths.world, texture, back, view, art, ui_font, skin.as_ref())
                         .await
                 }
                 Mode::Survival => {
-                    survival_app::play_with_art_and_font(paths.world, texture, back, false, local, view, art,ui_font)
+                    survival_app::play_with_profile(paths.world, texture, back, false, local, view, art, ui_font, skin.as_ref())
                         .await
                 }
                 Mode::MinePractice => {
-                    survival_app::play_with_art_and_font(paths.world, texture, back, true, local, view, art,ui_font)
+                    survival_app::play_with_profile(paths.world, texture, back, true, local, view, art, ui_font, skin.as_ref())
                         .await
                 }
                 Mode::Menu => unreachable!("select concrete world before locking"),

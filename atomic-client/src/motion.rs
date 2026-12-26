@@ -3,7 +3,7 @@
 
 pub(crate) mod relief;
 mod render;
-pub(crate) use render::{draw_drops, inspect};
+pub(crate) use render::{Avatar, draw_drops, inspect};
 mod rustcraft;
 #[cfg(test)]
 mod tests;
@@ -76,6 +76,10 @@ pub(crate) struct Motion {
     pending_distance: f32,
     was_mining: bool,
     mining_stroke: bool,
+    breath: f32,
+    airborne: f32,
+    travel: Vec3,
+    previous_yaw: f32,
     pub(crate) bobbing: bool,
     report: bool,
     saw_step: bool,
@@ -90,6 +94,7 @@ pub(crate) struct Pose {
     visible: bool,
     swing: f32,
     lower: f32,
+    body: render::Body,
 }
 
 impl Motion {
@@ -103,6 +108,10 @@ impl Motion {
             pending_distance: 0.,
             was_mining: false,
             mining_stroke: false,
+            breath: 0.,
+            airborne: 0.,
+            travel: Vec3::ZERO,
+            previous_yaw: yaw,
             bobbing: true,
             report: std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1"),
             saw_step: false,
@@ -118,6 +127,9 @@ impl Motion {
         self.pending_distance = 0.;
         self.was_mining = false;
         self.mining_stroke = false;
+        self.airborne = 0.;
+        self.travel = Vec3::ZERO;
+        self.previous_yaw = yaw;
     }
 
     pub(crate) fn advance(&mut self, input: Input) -> Pose {
@@ -140,10 +152,18 @@ impl Motion {
             // A modal transition, respawn or teleport must not become a giant stride.
             self.reset(feet, yaw, pitch, held);
         } else {
+            self.breath = (self.breath + duration as f32 * 0.09).rem_euclid(std::f32::consts::TAU);
+            let airborne = if !grounded && !flying { 1. } else { 0. };
+            self.airborne += (airborne - self.airborne) * (1. - (-0.65 * duration as f32).exp());
             // Split actual post-collision travel at the controller's tick boundaries.
             // At high FPS a tick contains several input frames. A slow frame may
             // finish one tick and cross another. Count each bit of distance once.
-            let distance = displacement.with_y(0.).length();
+            let planar = displacement.with_y(0.);
+            let distance = planar.length();
+            if distance > 1e-6 {
+                let weight = if self.travel == Vec3::ZERO { 1. } else { 1. - (-duration as f32).exp() };
+                self.travel = self.travel.lerp(planar / distance, weight);
+            }
             let mut assigned = 0.;
             for index in 0..ticks {
                 let end = if duration > 0. {
@@ -153,6 +173,7 @@ impl Motion {
                 };
                 let part = distance * end;
                 let moved = self.pending_distance + (part - assigned);
+                self.previous_yaw = self.walk.body_yaw;
                 self.walk.tick(moved, yaw, flying, grounded);
                 self.pending_distance = 0.;
                 assigned = part;
@@ -187,9 +208,26 @@ impl Motion {
             Mat4::IDENTITY
         };
         let (shown, lower, swing) = self.hand.pose(partial);
+        let (phase, speed) = self.walk.sample(partial);
+        let heading = self.previous_yaw
+            + voxel::angle(self.walk.body_yaw - self.previous_yaw) * partial;
+        let forward = Vec3::new(heading.sin(), 0., -heading.cos());
+        let weight = phase.sin() * speed * (1. - self.airborne);
+        let body = render::Body {
+            feet,
+            yaw: heading,
+            look_yaw: voxel::angle(yaw - heading).clamp(-1.48, 1.48),
+            pitch,
+            step: weight * self.travel.dot(forward),
+            strafe: weight * self.travel.dot(forward.cross(Vec3::Y)),
+            breath: self.breath.sin(),
+            air: self.airborne,
+            reach: render::arc(swing, self.mining_stroke),
+        };
         let grip = tilt
             * self.sway.view(partial, yaw, pitch)
             * rustcraft::arm_offset(lower)
+            * body.hand_rest()
             * render::stroke(shown, swing, self.mining_stroke);
         if self.report && !self.saw_step && stride.1 > 0.01 && tilt != Mat4::IDENTITY {
             self.saw_step = true;
@@ -206,6 +244,7 @@ impl Motion {
             visible: active,
             swing,
             lower,
+            body,
         }
     }
 }

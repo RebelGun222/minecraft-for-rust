@@ -396,7 +396,10 @@ fn normal_inventory_panel(
         13. * k,
         LIGHTGRAY,
     );
-    draw_text("→", panel.x + 180. * k, panel.y + 73. * k, 20. * k, WHITE);
+    // The bundled bitmap font has no arrow glyph.
+    let tip = panel.point() + vec2(201., 67.) * k;
+    draw_rectangle(tip.x - 21. * k, tip.y - 1.5 * k, 15. * k, 3. * k, WHITE);
+    draw_triangle(tip, tip + vec2(-7., 6.) * k, tip - vec2(7., 6.) * k, WHITE);
     let preview = editor.preview();
     let mut hovered = None;
     for (slot, r) in layout.slots() {
@@ -999,6 +1002,14 @@ pub async fn play_with_art_and_font(
     path: PathBuf, texture: Option<PathBuf>, return_to_client: bool, practice: bool,
     rules: Option<Arc<RuleSet>>, view: crate::ClientView, art: ArtInput, ui_font: Option<&Font>,
 ) {
+    play_with_profile(path, texture, return_to_client, practice, rules, view, art, ui_font, None).await
+}
+
+pub async fn play_with_profile(
+    path: PathBuf, texture: Option<PathBuf>, return_to_client: bool, practice: bool,
+    rules: Option<Arc<RuleSet>>, view: crate::ClientView, art: ArtInput, ui_font: Option<&Font>,
+    skin: Option<&image::RgbaImage>,
+) {
     // The ordinary world is locked to its 26.4 rules, not an optional 26.3 teaching file.
     let opening_started = std::time::Instant::now();
     let opening = if practice {
@@ -1051,6 +1062,7 @@ pub async fn play_with_art_and_font(
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
     let in_hand = |state: &Survival, i: usize| state.slots[i].map(|s| Held::Stack(s.item));
+    let mut avatar = crate::motion::Avatar::new(skin);
     let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let geo_world = !practice && world.deep_geology;
@@ -1241,6 +1253,9 @@ pub async fn play_with_art_and_font(
         let active = captured && !switched && menu.is_none();
         // Recovery flight has no physical support or normal jump context.
         let held = active && (practice || !player.flying) && binds.down(Bind::Attack);
+        if active {
+            avatar.controls(binds);
+        }
         if active && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
             message = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
@@ -1397,7 +1412,7 @@ pub async fn play_with_art_and_font(
             feet: player.position(), yaw, pitch, flying: player.flying, grounded: supported,
             active, held: in_hand(&state, selected), action, ticks, alpha: tick_carry,
         });
-        let camera = pose.camera(view, eye, look);
+        let (camera, first_person) = avatar.camera(&world, pose, view, eye, look);
         set_camera(&camera);
         for m in &geometry {
             draw_mesh(m);
@@ -1407,11 +1422,13 @@ pub async fn play_with_art_and_font(
         if let Some((cell, _)) = target {
             app::draw_target_outline(&world, cell);
         }
-        pose.draw_hand(&textures);
+        avatar.draw(pose, &textures, first_person);
         set_default_camera();
         let center = vec2(screen_width() / 2., screen_height() / 2.);
-        draw_line(center.x - 6., center.y, center.x + 6., center.y, 2., WHITE);
-        draw_line(center.x, center.y - 6., center.x, center.y + 6., 2., WHITE);
+        if first_person {
+            draw_line(center.x - 6., center.y, center.x + 6., center.y, 2., WHITE);
+            draw_line(center.x, center.y - 6., center.x, center.y + 6., 2., WHITE);
+        }
         if progress > 0. {
             draw_rectangle(center.x - 45., center.y + 15., 90., 4., BLACK);
             draw_rectangle(center.x - 45., center.y + 15., 90. * progress, 4., WHITE);
@@ -1424,7 +1441,7 @@ pub async fn play_with_art_and_font(
             Color::from_rgba(18, 23, 31, 213),
         );
         let hint = if !practice && return_to_client {
-            "Hold LMB: mine | RMB: use or place | E: inventory | Esc: menu"
+            "LMB mine | RMB use | E inventory | F5 save | F6 view | Esc"
         } else if !captured && menu.is_none() {
             if return_to_client {
                 "Enter: play | Esc: game menu | E: craft"

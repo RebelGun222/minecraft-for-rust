@@ -374,7 +374,7 @@ async fn run() {
                     profile_status=match profile.clear_skin(){Ok(())=>{skin=None;"Скин удалён".into()},Err(e)=>e.to_string()};
                 }
                 text(&f.ui,&profile_status,X,539.,14,MUTED);
-                text(&f.ui,"Локальные данные: ник и скин пока не передаются игре.",X,563.,14,MUTED);
+                text(&f.ui,"Скин виден в игре. Камера — F6. Ник остаётся в профиле.",X,563.,14,MUTED);
             }
             Page::Licenses=>{
                 section_title(&f,"Лицензии");

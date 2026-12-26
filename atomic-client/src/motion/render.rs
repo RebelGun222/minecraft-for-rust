@@ -9,6 +9,10 @@ use crate::{
 };
 use macroquad::prelude::*;
 
+mod avatar;
+pub(crate) use avatar::Avatar;
+pub(super) use avatar::Body;
+
 struct Foreground(f32);
 impl Camera for Foreground {
     fn matrix(&self) -> Mat4 {
@@ -100,8 +104,8 @@ fn glove(pose: Mat4) {
     let accent = rgb(98, 243, 219);
     part(
         sleeve,
-        Vec3::Y * dir.length() * 0.5,
-        vec3(0.208, dir.length(), 0.188),
+        Vec3::Y * (dir.length() + 0.22) * 0.5,
+        vec3(0.208, dir.length() + 0.22, 0.188),
         jacket,
     );
     part(
@@ -188,13 +192,21 @@ fn grip(item: Item) -> Grip {
 
 // A repeating mining request starts a new swing at the halfway mark.
 // Finish the visible arc there as well so the wrist never teleports back.
-pub(super) fn stroke(held: Option<Held>, swing: f32, mining: bool) -> Mat4 {
+fn phase(swing: f32, mining: bool) -> f32 {
     let phase = if mining { (swing * 2.).min(1.) } else { swing };
-    if phase <= 0. || phase >= 1. {
+    phase * phase * (3. - 2. * phase)
+}
+
+pub(super) fn arc(swing: f32, mining: bool) -> f32 {
+    (phase(swing, mining) * std::f32::consts::PI).sin().max(0.)
+}
+
+pub(super) fn stroke(held: Option<Held>, swing: f32, mining: bool) -> Mat4 {
+    let t = phase(swing, mining);
+    if t <= 0. || t >= 1. {
         return Mat4::IDENTITY;
     }
-    let t = phase * phase * (3. - 2. * phase);
-    let arc = (t * std::f32::consts::PI).sin();
+    let arc = arc(swing, mining);
     match held.map(|model| match model {
         Held::Stack(item) => grip(item),
         _ => Grip::Carry,
@@ -213,6 +225,15 @@ pub(super) fn stroke(held: Option<Held>, swing: f32, mining: bool) -> Mat4 {
                 * Mat4::from_rotation_y(0.45 * arc)
                 * Mat4::from_rotation_x(-0.50 * arc + 0.18 * lift)
                 * Mat4::from_rotation_z(0.20 * arc)
+        }
+        None => {
+            // Straight punch. Move the knuckles toward the crosshair without
+            // turning the entire sleeve over the fist at maximum extension.
+            let windup = (t * std::f32::consts::TAU).sin();
+            Mat4::from_translation(vec3(-0.38 * arc, 0.29 * arc + 0.045 * windup, -0.32 * arc))
+                * Mat4::from_rotation_y(-0.12 * arc)
+                * Mat4::from_rotation_x(-0.30 * arc)
+                * Mat4::from_rotation_z(-0.22 * arc)
         }
         _ => super::rustcraft::whack(t),
     }
@@ -367,12 +388,12 @@ impl Pose {
             * Mat4::from_scale(Vec3::splat(0.248))
     }
 
-    pub(crate) fn draw_hand(self, art: &GpuArt) {
+    fn draw_hand(self, art: &GpuArt, avatar: &Avatar) {
         if !self.visible {
             return;
         }
         set_camera(&Foreground(screen_width() / screen_height().max(1.)));
-        glove(self.grip);
+        avatar.forearm(self.grip);
         if let Some(item) = self.held {
             let model = match item {
                 Held::Stack(stack) if stack_model(stack).is_none() => carried(self.grip, stack),

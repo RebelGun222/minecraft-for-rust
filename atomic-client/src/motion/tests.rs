@@ -321,3 +321,47 @@ fn walking_visuals_cannot_extend_or_shorten_the_ordinary_ray_or_change_a_save() 
     state.save(&world, &path).unwrap();
     assert_eq!(initial, std::fs::read(&path).unwrap());
 }
+
+#[test]
+fn forward_backward_and_strafe_follow_real_displacement() {
+    let sample = |dir: Vec3| {
+        let mut motion = start();
+        let mut i = input();
+        i.ticks = 1;
+        for _ in 0..4 {
+            i.feet += dir * 0.12;
+            motion.advance(i);
+        }
+        i.feet += dir * 0.12;
+        motion.advance(i).body
+    };
+    let forward = sample(Vec3::NEG_Z);
+    let back = sample(Vec3::Z);
+    let side = sample(Vec3::X);
+    assert!(forward.step.abs() > 0.25);
+    close(forward.step, -back.step);
+    close(side.step, 0.);
+    close(side.strafe, forward.step);
+    close(sample(Vec3::ZERO).step, 0.);
+}
+
+#[test]
+fn empty_hand_stays_visible_during_jump_and_repeated_digging() {
+    let mut motion = start();
+    let mut i = input();
+    i.action = Action::Mining;
+    for n in 0..90 {
+        i.alpha = f64::from(n % 3) / 3.;
+        i.ticks = u16::from(n > 0 && n % 3 == 0);
+        i.grounded = !(10..56).contains(&n);
+        let pose = motion.advance(i);
+        let palm = pose.grip.transform_point3(vec3(-0.026, 0.145, -0.034));
+        assert!(palm.z < -0.55 && palm.x.abs() < -palm.z * 0.91 && palm.y.abs() < -palm.z * 0.70);
+        if n == 45 {
+            assert!(pose.body.air > 0.98);
+        }
+        if n == 89 {
+            assert!(pose.body.air < 0.01);
+        }
+    }
+}
