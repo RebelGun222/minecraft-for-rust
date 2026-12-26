@@ -1,0 +1,59 @@
+name: Actual Windows game input review
+on:
+  push:
+    branches: [atomic/survival-loop264]
+    paths: ['.github/windows-world-input-checkpoint']
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Windows real input · ${{ matrix.route }}
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [food, armor]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      ATOMIC_RELEASE_BUILD: '2641703'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: rustup override set 1.101.0
+      - run: python -B .github/atomic_sight264.py
+      - name: Compile normal Atomic client and launcher
+        run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Native runtime on Windows (CI-only Mesa, no redistribution)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir=Resolve-Path rebel-launcher/target/release
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-seeded-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive "-o$dir" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path "$dir/opengl32.dll")){throw 'CI Mesa unavailable'}
+          $env:GALLIUM_DRIVER='llvmpipe'
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $env:LIBGL_ALWAYS_SOFTWARE='true'
+      - name: Test the selected real food or armor path from a new world
+        id: route
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ATOMIC_CAPTURE_FOOD_POSE: '1'
+        run: python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/native-input --loop ${{ matrix.route }}
+      - name: Keep actual Windows gameplay evidence and input diagnostics
+        if: ${{ !cancelled() && (steps.route.outcome == 'success' || steps.route.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-input-${{ matrix.route }}-${{ steps.route.outcome }}-${{ github.sha }}
+          path: evidence/native-input/
+          if-no-files-found: error
+          retention-days: 10
