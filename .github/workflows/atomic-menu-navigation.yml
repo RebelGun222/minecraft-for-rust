@@ -1,0 +1,74 @@
+name: Atomic real game-menu review before complete survival gate
+on:
+  push:
+    branches: [atomic/survival-loop264]
+    paths: ['.github/ordinary-menu-review-checkpoint']
+permissions:
+  contents: read
+jobs:
+  real-menu:
+    name: ${{ matrix.os }} · GUI menu review
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '2641703'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: rustup override set 1.101.0
+      - run: python -B .github/atomic_sight264.py
+      - name: Build candidate for this runner, not for distribution
+        run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Native runtime on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python -m pip install Pillow==12.0.0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xdotool xauth imagemagick libgl1-mesa-dri ffmpeg
+      - name: Native runtime on Windows (CI-only Mesa, no redistribution)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir=Resolve-Path rebel-launcher/target/release
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-seeded-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive "-o$dir" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path "$dir/opengl32.dll")){throw 'CI Mesa unavailable'}
+          $env:GALLIUM_DRIVER='llvmpipe'
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $env:LIBGL_ALWAYS_SOFTWARE='true'
+      - name: Validate actual displayed native control receipts
+        run: python -B .github/atomic_menu_receipts.py
+      - name: Play through localized menus with native mouse and keyboard
+        id: menu
+        timeout-minutes: 20
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/menu --menu
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/menu --menu
+          fi
+      - name: Retain native screenshots taken at each major menu and the actual control labels
+        if: ${{ !cancelled() && (steps.menu.outcome == 'success' || steps.menu.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-menu-${{ runner.os }}-${{ steps.menu.outcome }}-${{ github.sha }}
+          path: evidence/menu/
+          if-no-files-found: error
+          retention-days: 10
