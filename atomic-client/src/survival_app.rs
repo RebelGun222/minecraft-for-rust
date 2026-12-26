@@ -1102,6 +1102,7 @@ pub async fn play_with_profile(
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
     let mut previous_vitals=state.vitals();
+    let mut food_use=crate::survival::FoodUse::default();
     let in_hand = |state: &Survival, i: usize| state.slots[i].map(|s| Held::Stack(s.item));
     let mut avatar = crate::motion::Avatar::new(skin);
     let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
@@ -1165,6 +1166,7 @@ pub async fn play_with_profile(
             && (!captured || !practice)
             && is_key_pressed(KeyCode::Escape)
         {
+            food_use.cancel();
             capture(false);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
@@ -1375,8 +1377,34 @@ pub async fn play_with_profile(
             }
         }
         let active = captured && !switched && menu.is_none();
+        // Existing block interactions have priority over beginning food use.
+        use crate::survival::FoodUseResult;
+        let food_result=food_use.advance(&mut state, selected,
+            active && !practice && !player.flying && !binds.down(Bind::Attack),
+            binds.pressed(Bind::Use) && !target.is_some_and(|(cell,_)|world.gate(cell).is_some()),
+            binds.down(Bind::Use),ticks);
+        match food_result {
+            FoodUseResult::Eating{item,remaining,total} => {
+                if binds.pressed(Bind::Use) && gui_probe {
+                    eprintln!("Atomic survival food start: {} duration={total}",item.label());
+                }
+                message=format!("Eating {}: {}/{} ticks",item.label(),total-remaining,total);
+            }
+            FoodUseResult::Eaten{item,remainder}=>{
+                if gui_probe {
+                    eprintln!("Atomic survival food complete: {} remainder={}",item.label(),remainder.map_or("none",|i|i.label()));
+                }
+                message=format!("Ate {}",item.label());
+            }
+            FoodUseResult::Full=>message="Food level already full".into(),
+            FoodUseResult::Cancelled=>{
+                if gui_probe {eprintln!("Atomic survival food cancelled");}
+                if message.starts_with("Eating ") {message.clear();}
+            }
+            FoodUseResult::Idle=>{}
+        }
         // Recovery flight has no physical support or normal jump context.
-        let held = active && (practice || !player.flying) && binds.down(Bind::Attack);
+        let held = active && (practice || !player.flying) && !food_result.handled() && binds.down(Bind::Attack);
         if active && !practice {
             avatar.controls(binds);
         }
@@ -1420,7 +1448,7 @@ pub async fn play_with_profile(
                 (false, 0.)
             }
             Mining::Idle => {
-                let click = captured && !switched && binds.pressed(Bind::Use);
+                let click = captured && !switched && !food_result.handled() && binds.pressed(Bind::Use);
                 let mut changed = false;
                 if click && let Some((anchor, prev)) = target {
                     if world.gate(anchor).is_some() {
