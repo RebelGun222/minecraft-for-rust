@@ -79,7 +79,7 @@ pub(super) fn click_stack(held: &mut Option<Stack>, dest: &mut Option<Stack>, mo
 }
 
 // Two passes across all destinations: merge like stacks before taking an empty slot.
-fn transfer<'a>(
+pub(crate) fn transfer<'a>(
     mut stack: Stack,
     slots: impl Iterator<Item = &'a mut Option<Stack>>,
 ) -> Option<Stack> {
@@ -142,6 +142,15 @@ impl Crafting {
         let mut editor = Self::new(state, station);
         editor.preferred = preferred;
         editor
+    }
+
+    pub(crate) fn surrender(self,state:&mut Survival)->Vec<Stack>{
+        // Our editor owns a staged copy until closed. Materialise the owned
+        // slots (not the old snapshot), then return only grid + cursor.
+        state.slots=self.hot;
+        state.storage=self.bag;
+        state.equipped=self.equipped;
+        self.ingredients.into_iter().flatten().flatten().chain(self.carried).collect()
     }
 
     pub fn side(&self) -> usize {

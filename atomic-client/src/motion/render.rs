@@ -276,7 +276,7 @@ fn drop_transform(cell: crate::Cell, time: f32, scale: f32) -> Mat4 {
 // Nearby loot uses the same solid relief as the hand. Distant cutouts are
 // drawn last, back to front. No simulation position is changed.
 pub(crate) fn draw_drops(
-    drops: &[crate::survival::Drop],
+    drops: impl Iterator<Item=(crate::Cell,Item)>,
     art: &GpuArt,
     camera: &Camera3D,
     sprites: &mut Vec<(f32, Vec3, Item)>,
@@ -286,21 +286,21 @@ pub(crate) fn draw_drops(
     let forward = (camera.target - camera.position).normalize();
     let right = forward.cross(camera.up).normalize();
     let down = forward.cross(right);
-    for d in drops {
-        let pos = Vec3::from_array(d.cell.map(|v| v as f32 + 0.5));
+    for (cell,item) in drops {
+        let pos = Vec3::from_array(cell.map(|v| v as f32 + 0.5));
         let depth = (pos - camera.position).dot(forward);
         if depth < -0.25 {
             continue;
         }
-        if let Some(model) = stack_model(d.item) {
-            let pose = drop_transform(d.cell, time, 0.23);
+        if let Some(model) = stack_model(item) {
+            let pose = drop_transform(cell, time, 0.23);
             display_item(pose, model, art);
         } else {
-            let pose = drop_transform(d.cell, time, 0.31);
+            let pose = drop_transform(cell, time, 0.31);
             if (pos - camera.position).length_squared() > 64.
-                || !art.draw_relief(d.item, pose, 0.115)
+                || !art.draw_relief(item, pose, 0.115)
             {
-                sprites.push((depth, pose.w_axis.truncate(), d.item));
+                sprites.push((depth, pose.w_axis.truncate(), item));
             }
         }
     }

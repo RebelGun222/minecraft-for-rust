@@ -190,7 +190,7 @@ fn optional_equipment_roundtrips_wear_and_rejects_tampered_or_legacy_gear() {
         assert_eq!(std::fs::read(&p).unwrap(), bytes);
     }
     let mut old_v17 = doc.clone();
-    old_v17.as_object_mut().unwrap().remove("vitals");
+    for field in ["vitals", "air", "life"] { old_v17.as_object_mut().unwrap().remove(field); }
     std::fs::write(&p, serde_json::to_vec(&old_v17).unwrap()).unwrap();
     assert!(Survival::open(&p).is_err());
     std::fs::write(&p, &good).unwrap();

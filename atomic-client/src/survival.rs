@@ -15,6 +15,8 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 #[path = "ordinary_iron264.rs"]
 mod ordinary_iron264;
+#[path = "death264.rs"]
+mod death264;
 #[path = "vitals264.rs"]
 mod vitals264;
 pub(crate) use vitals264::VitalsView;
@@ -110,6 +112,8 @@ struct Save {
     vitals: Option<Vitals>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     air: Option<Air>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    life: Option<death264::Life>,
 }
 
 // Transient, never serialized. Both ordinary block paths use this clock.
@@ -138,6 +142,7 @@ pub(crate) struct Survival {
     stochastic_ore_rng: Option<crate::ore_rng264::OreRng>,
     vitals: Option<Vitals>,
     air: Option<Air>,
+    life: Option<death264::Life>,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -167,6 +172,7 @@ impl Survival {
             stochastic_ore_rng: None,
             vitals: None,
             air: None,
+            life: None,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -240,6 +246,7 @@ impl Survival {
         let mut s=Self::new();s.iron_format=true;s.stations_format=true;s.shared_format=true;s.shared_extended_format=true;
         s.stochastic_ore_rng=Some(crate::ore_rng264::OreRng::fresh(seed as u64));
         s.air=Some(Air::default());
+        s.life=Some(death264::Life::new(&w));
         s.vitals=Some(Vitals::default());Ok((w,s))
     }
     /// A nullable breath state distinguishes new seeded from older v17 saves.
@@ -1435,6 +1442,7 @@ impl Survival {
             stochastic_ore_rng:self.stochastic_ore_rng,
             vitals:self.vitals,
             air:self.air,
+            life:self.life.clone(),
             slabs: world
                 .slabs
                 .iter()
@@ -1457,6 +1465,7 @@ impl Survival {
         if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
             let previous: Save = serde_json::from_slice(&bytes)?;
             if previous.world.terrain.as_ref().map(|t|t.seed)!=next.world.terrain.as_ref().map(|t|t.seed){return Err("Cannot replace a different world identity".into())}
+            if previous.life.is_some()!=next.life.is_some() {return Err("Cannot change seeded death lifecycle format".into());}
             if previous.vitals.is_some()!=next.vitals.is_some() {
                 return Err("Cannot replace old or new seeded vitals format".into());
             }
@@ -1608,6 +1617,7 @@ impl Survival {
         let geology=matches!(d.version,14|15|16|17)&&!practice;
         if !valid_version || (d.world.terrain.is_some()!=exploration)
             || (!crate::armor264::empty(&d.equipped) && (!exploration || d.vitals.is_none() || !crate::armor264::valid(&d.equipped)))
+            || d.life.as_ref().is_some_and(|l| !exploration || d.vitals.is_none_or(|v| !l.valid(v.view().health==0.) || v.view().health==0. && (d.experience_total!=0 || d.slots.iter().chain(&d.storage).chain(&d.equipped).any(Option::is_some))))
             || d.vitals.is_some_and(|v|!exploration || !v.valid())
             || d.air.is_some_and(|a|!exploration||d.vitals.is_none()||!a.valid())
             || (stochastic_ore_geology!=d.stochastic_ore_rng.is_some())
@@ -1735,6 +1745,7 @@ impl Survival {
                 stochastic_ore_rng:d.stochastic_ore_rng,
                 vitals:d.vitals,
                 air:d.air,
+                life:d.life,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,
@@ -1942,6 +1953,7 @@ mod tests {
         let mut doc:Save=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         doc.vitals=None;
         doc.air=None;
+        doc.life=None; // Historical seeded schema predates both optional systems.
         let before=serde_json::to_vec(&doc).unwrap();
         std::fs::write(&path,&before).unwrap();
         let (old,mut legacy)=Survival::open(&path).unwrap();

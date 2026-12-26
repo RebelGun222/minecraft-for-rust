@@ -250,7 +250,7 @@ fn threshold(l: u64) -> u64 {
         + 112 * c
         + 9 * c * c.saturating_sub(1) / 2
 }
-fn xp_view(x: u64) -> Option<(u64, u64, u64)> {
+pub(crate) fn xp_view(x: u64) -> Option<(u64, u64, u64)> {
     // Atomic stores u64 total; don't make a compatibility claim for out-of-domain totals.
     if x > i32::MAX as u64 {
         return None;

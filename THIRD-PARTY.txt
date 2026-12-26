@@ -1540,3 +1540,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Ordinary seeded Survival death screen / slot-draining adaptation:
+jtbirdsell/voxelcraft, 4ac206015d13bf7475ecbd3648a648ca767d7bae,
+src/gameplay/item.rs, src/app.rs, src/ui/menu.rs.
+MIT, Copyright (c) 2026 Jordan Birdsell. Full notice and permission text
+above and in third_party/atomic-voxelgen/LICENSE-DONOR-MIT.

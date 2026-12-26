@@ -1016,6 +1016,31 @@ pub async fn play_with_art_and_font(
     play_with_profile(path, texture, return_to_client, practice, rules, view, art, ui_font, None).await
 }
 
+fn death_panel(view:crate::ClientView,font:Option<&Font>,ready:bool,error:&str)->(bool,bool) {
+    set_default_camera();
+    draw_rectangle(0.,0.,screen_width(),screen_height(),Color::from_rgba(38,9,26,200));
+    let w=screen_width();let h=screen_height();
+    let ru=view.russian && font.is_some();
+    let text=|t:&str,y:f32,size:u16,col:Color|{
+        let dims=measure_text(t,font,size,1.);
+        let k=((w-20.)/dims.width.max(1.)).min(1.);
+        draw_text_ex(t,(w-dims.width*k)/2.,y,TextParams{font,font_size:size,font_scale:k,color:col,..Default::default()});
+    };
+    text(if ru{"Вы погибли"}else{"You died"},h*0.34,44,WHITE);
+    text(if ru{"Вещи остались на месте смерти"}else{"Your items stay where you died"},h*0.34+32.,19,LIGHTGRAY);
+    let (mut go,mut leave)=(false,false);
+    for (i,label) in [if ru{"Возродиться [Enter]"}else{"Respawn [Enter]"},if ru{"Сохранить и выйти [Esc]"}else{"Save and return [Esc]"}].into_iter().enumerate(){
+        let r=Rect::new(w*0.5-(w*0.46).min(148.),h*0.50+i as f32*52.,(w*0.92).min(296.),42.);
+        let hover=r.contains(Vec2::from(mouse_position()));let active=ready && hover;
+        draw_rectangle(r.x,r.y,r.w,r.h,if active{Color::from_rgba(103,86,125,255)}else{Color::from_rgba(67,53,81,255)});
+        draw_rectangle_lines(r.x,r.y,r.w,r.h,1.,Color::from_rgba(153,127,163,255));
+        text(label,r.y+27.,19,if ready{WHITE}else{GRAY});
+        if ready && (hover && is_mouse_button_pressed(MouseButton::Left) || is_key_pressed(if i==0{KeyCode::Enter}else{KeyCode::Escape})) {if i==0{go=true;}else{leave=true;}}
+    }
+    if !error.is_empty(){text(error,h*0.50+132.,16,ORANGE);}
+    (go,leave)
+}
+
 pub async fn play_with_profile(
     path: PathBuf, texture: Option<PathBuf>, return_to_client: bool, practice: bool,
     rules: Option<Arc<RuleSet>>, view: crate::ClientView, art: ArtInput, ui_font: Option<&Font>,
@@ -1062,7 +1087,7 @@ pub async fn play_with_profile(
     let mut geometry = app::mesh(&world, &textures);
     let mut player = Player::for_opened_world(&world);
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
-    let mut captured = !practice && return_to_client;
+    let mut captured = !practice && return_to_client && !state.awaiting_respawn();
     capture(captured);
     let mut menu = None;
     let mut editor: Option<NormalCraft> = None;
@@ -1087,8 +1112,54 @@ pub async fn play_with_profile(
     let mut last_trace=-1f64;
     let mut report_geo_frame = gui_probe && geo_world;
     let mut probe=crate::exploration264::FrameProbe::new(&world);
+    let mut dead_since=None::<f64>;
+    let mut clear_input=false;
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
+        if state.awaiting_respawn() {
+            let start=*dead_since.get_or_insert_with(||{
+                capture(false);
+                if gui_probe {eprintln!("Atomic death screen: pending");}
+                get_time()
+            });
+            // No world, inventory, movement, mouse-look or hotbar update on a death screen.
+            // The new press requirement + short delay prevents the killing click becoming Respawn.
+            let flat=vec3(yaw.sin(),0.,-yaw.cos());
+            let camera=view.camera(player.eye(),flat*pitch.cos()+Vec3::Y*pitch.sin());
+            clear_background(Color::from_rgba(96,115,140,255));
+            crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
+            app::draw_gates(&world,&textures);
+            crate::motion::draw_drops(state.drops.iter().map(|d|(d.cell,d.item)).chain(state.death_drops()),&textures,&camera,&mut drop_sprites);
+            crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
+            let (go,leave)=death_panel(view,ui_font,get_time()-start>=1.,&message);
+            if leave {
+                match state.save(&world,&path) { Ok(())=>return,Err(e)=>message=format!("Save failed: {e}") }
+            } else if go {
+                // Save as dead before switching. A failed second write leaves the previous
+                // dead save and all pending stacks intact, so the action may be retried.
+                let old_life=state.respawn_checkpoint(&world);
+                if let Some((p,y,a))=state.respawn(&mut world) {
+                    match state.save(&world,&path) {
+                        Ok(())=>{
+                            player=p; yaw=y; pitch=a; selected=0; tick_carry=0.; message.clear();
+                            last_selection=None; motion.reset(player.position(),yaw,pitch,in_hand(&state,selected));
+                            clear_input=true; captured=true; capture(true);
+                            previous_vitals=state.vitals();dead_since=None;
+                            if gui_probe {eprintln!("Atomic respawn: saved feet={:?} health=20 food=20",player.position());}
+                        }
+                        Err(e)=>{state.undo_respawn(&mut world,old_life);message=format!("Save failed: {e}");}
+                    }
+                }
+            }
+            next_frame().await;
+            continue;
+        }
+        if clear_input {
+            // Discard mouse delta and held gameplay inputs until released, after the UI click.
+            // Keep drawing and the ordinary tick clock running even if an old key is stuck.
+            clear_input=crate::controls264::ACTIONS.iter().any(|(a,_)|crate::controls264::active().down(*a))
+                || is_key_down(KeyCode::Enter) || is_mouse_button_down(MouseButton::Left);
+        }
         if (return_to_client || !practice)
             && menu.is_none()
             && (!captured || !practice)
@@ -1109,7 +1180,7 @@ pub async fn play_with_profile(
                 continue;
             }
         }
-        let mut switched = false;
+        let mut switched = clear_input;
         let dt = get_frame_time().clamp(0., 0.1);
         tick_carry += f64::from(dt) * 20.;
         let ticks = tick_carry as u16;
@@ -1117,7 +1188,7 @@ pub async fn play_with_profile(
         let escape = is_key_pressed(KeyCode::Escape);
         use crate::controls264::Action as Bind;
         let binds=crate::controls264::active();
-        let e=binds.pressed(Bind::Inventory);
+        let e=!clear_input && binds.pressed(Bind::Inventory);
         if let Some((_, resume)) = menu {
             if escape || e {
                 let closing = editor
@@ -1178,6 +1249,21 @@ pub async fn play_with_profile(
             if let Some(air)=state.air_supply(){
                 eprintln!("Atomic survival air: supply={air} submerged={} health={:.4}",
                     state.air_meter(&world,&player).is_some(),state.vitals().map_or(0.,|v|v.health));
+            }
+        }
+        if state.has_death_lifecycle() {
+            state.tick_vitals(ticks);
+            if state.vitals_dead() {
+                let mut loose=editor.take().map(|e|e.surrender(&mut state)).unwrap_or_default();
+                if let Some(stack)=thermal_editor.take().and_then(|e|e.cursor()) {loose.push(stack);}
+                if state.record_death(player.position(),loose) {
+                    player.remember(&mut world,yaw,pitch);
+                    captured=false; capture(false);menu=None;grid=ReservedGrid::default();
+                    message.clear();
+                    if let Err(e)=state.save(&world,&path){message=format!("Save failed: {e}");}
+                    if gui_probe {eprintln!("Atomic death recorded: feet={:?} stacks={} xp_sites={}",player.position(),state.death_drops().count(),state.death_xp_sites().count());}
+                    continue;
+                }
             }
         }
         if state.vitals_dead() {
@@ -1391,7 +1477,7 @@ pub async fn play_with_profile(
         if edited {
             geometry = app::mesh(&world, &textures);
         }
-        state.tick_vitals(ticks);
+        if !state.has_death_lifecycle() {state.tick_vitals(ticks);}
         if gui_probe && let Some(v)=state.vitals() {
             if previous_vitals.is_none_or(|p|p.health!=v.health || p.food!=v.food) {
                 eprintln!("Atomic survival vitals: health={:.4} food={} saturation={:.4} exhaustion={:.4}",v.health,v.food,v.saturation,v.exhaustion);
@@ -1417,6 +1503,9 @@ pub async fn play_with_profile(
         } else {
             0
         };
+        let (lost_items,lost_xp)=state.tick_death_sites(player.position(),ticks,editor.is_none() && thermal_editor.is_none());
+        let taken=taken.saturating_add(lost_items);
+        if lost_xp>0 {message=format!("Picked up {lost_xp} XP");}
         if taken > 0 {
             if gui_probe && !practice {
                 eprintln!("Atomic GUI ordinary pickup: {taken}");
@@ -1460,7 +1549,12 @@ pub async fn play_with_profile(
         let (camera, first_person) = avatar.camera(&world, pose, view, eye, look);
         crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
         app::draw_gates(&world, &textures);
-        crate::motion::draw_drops(&state.drops, &textures, &camera, &mut drop_sprites);
+        crate::motion::draw_drops(state.drops.iter().map(|d|(d.cell,d.item)).chain(state.death_drops()), &textures, &camera, &mut drop_sprites);
+        for cell in state.death_xp_sites() {
+            // A collectible, saved XP award at the real death site, not a HUD-only credit.
+            let at=Vec3::from_array(cell.map(|c|c as f32))+vec3(0.5,0.6,0.5);
+            draw_sphere(at,0.13,None,Color::from_rgba(139,238,48,255));
+        }
         if terrain_shader.is_some() && !first_person {avatar.draw(pose, &textures, false);}
         crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
         if let Some((cell, _)) = target {

@@ -80,6 +80,13 @@ impl Player {
         }
         None
     }
+    pub(crate) fn at_world_spawn(world:&World,feet:Vec3)->Option<Self> {
+        let player=Self {feet,speed_y:0.,flying:false};
+        let body=player.body()?;
+        let c=feet.floor().as_ivec3().to_array();
+        if (c[1]-1..=c[1]+1).any(|y|world.collision_boxes([c[0],y,c[2]]).into_iter().flatten().any(|b|body.overlaps(b)))
+            || !crate::survival_app::dry_grounded(&player,world) {None} else {Some(player)}
+    }
     pub fn position(&self) -> Vec3 {
         self.feet
     }
