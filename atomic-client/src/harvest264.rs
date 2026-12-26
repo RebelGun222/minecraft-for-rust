@@ -72,6 +72,9 @@ fn data() -> &'static Data {
         d
     })
 }
+pub(crate) fn is_instant_block(key:&str)->bool {
+    data().excluded_blocks.get(key).is_some_and(|s|s=="instant")
+}
 pub fn tool(key: &str) -> Option<&'static ToolSpec> {
     data().tools.get(key)
 }

@@ -16,3 +16,8 @@ and 18,081 finite armor and magic math cases. Not a Java runtime comparison.
 Final food changed signed-zero clamp and renamed healing hooks to allow
 a broader host-level heal policy; armor added invalid NaN/inverted-clamp errors.
 The Atomic adapter excludes those invalid states.
+
+Food-use addition: item_use_lifecycle.rs, exact source path
+crates/horizon-world/src/item_use_lifecycle.rs; MIT blob
+f0f15096faff8db2c5cc6d06f97a60787f5f9943, same blob in final Horizon 26.4.
+Used through Atomic's ordinary owned-hotbar adapter for effect-free food.

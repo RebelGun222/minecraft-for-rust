@@ -24,6 +24,9 @@ use vitals264::Vitals;
 #[path = "air264.rs"]
 mod air264;
 use air264::Air;
+#[path = "food264.rs"]
+mod food264;
+pub(crate) use food264::{FoodUse,FoodUseResult};
 
 pub(crate) use crate::catalog::Station;
 pub(crate) const SLOT_COUNT: usize = 9;
@@ -887,6 +890,16 @@ impl Survival {
             return Mining::Failed("Invalid mining slot".into());
         }
         if let Some(cell) = target.filter(|_| held) {
+            if world.block_at(cell).and_then(food264::mushroom_key).is_some() && self.vitals.is_some() {
+                self.progress=None;
+                let drop=match food264::harvest_mushroom(world,cell,self.slots[slot]) {
+                    Ok(x)=>x,Err(e)=>return Mining::Failed(e),
+                };
+                if drop.is_some() && self.drops.len()>=MAX_DROPS {return Mining::Idle;}
+                if !world.set(cell,false){return Mining::Idle;}
+                if let Some((item,count))=drop {self.drops.push(Drop{cell,item,count,age:0});}
+                return Mining::Broken;
+            }
             if let Some(crate::BlockAt::Shared(cube)) = world.block_at(cell) {
                 return self.mine_shared(world, cell, cube, slot, ticks, grounded);
             }

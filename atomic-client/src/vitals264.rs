@@ -55,6 +55,11 @@ impl Vitals {
     fn store_food(&mut self, f: FoodData) {
         self.food=f.food;self.saturation=f.saturation;self.exhaustion=f.exhaustion;self.timer=f.timer;
     }
+    pub(super) fn eat(&mut self,nutrition:i32,saturation:f32) {
+        let mut f=self.donor_food();
+        f.eat_properties(nutrition,saturation);
+        self.store_food(f);
+    }
     pub(super) fn exhaust(&mut self, value:f32) {
         let mut f=self.donor_food();
         f.add_exhaustion(value);
