@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use pack_panel::PackPanel;
 use rebel_launcher::standalone::{GamePaths, Mode};
 use std::sync::Arc;
-use store::NamedWorld;
+use store::{NamedWorld,RecreateOptions};
 
 pub(super) fn config() -> Conf {
     Conf {
@@ -200,6 +200,15 @@ fn rescan(paths:&GamePaths,named:&mut Vec<NamedWorld>,list:&mut usize,selected:&
         *list=i/model::NAMED_PAGE;
     }
 }
+fn recreate_for(paths:&GamePaths,w:&NamedWorld,l:Lang)->Option<RecreateOptions>{
+    if !w.managed{return None}
+    store::check_recreate_target(&paths.root.join("worlds"),w).ok()?;
+    let mut p=paths.clone();p.world=w.path.clone();
+    // The existing lock excludes another live copy of this exact world.
+    let lock=p.lock_world().ok()?;
+    let value=store::recreate_options(&paths.root.join("worlds"),w,l).ok();
+    drop(lock);value
+}
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Field{ Name,Seed }
 struct TextEdit{ field:Field, original:String, replace:bool }
@@ -227,6 +236,7 @@ pub(super) async fn run() {
     let mut list=0;
     let mut selected:Option<PathBuf>=None;
     let mut selected_snapshot:Option<NamedWorld>=None;
+    let mut recreate:Option<RecreateOptions>=None;
     let mut name=String::new();
     let mut seed_text=String::new();
     let mut editing:Option<TextEdit>=None;
@@ -272,7 +282,7 @@ pub(super) async fn run() {
                     detail:l.text(if w.survival{"Выживание"}else{"Творческий"},if w.survival{"Survival"}else{"Creative"}).into(),
                     managed:w.managed,
                 }).collect::<Vec<_>>();
-                model::solo(&prefs,&labels,list,selected_index)
+                model::solo(&prefs,&labels,list,selected_index,recreate.is_some())
             }
             Page::Create=>model::create_seeded(&prefs,&caret(Field::Name,&name),survival,store::valid_name(&name),&caret(Field::Seed,&seed_text),create_tab),
             Page::EditWorld=>model::edit_world(&prefs,&caret(Field::Name,&name),store::valid_name(&name)),
@@ -303,20 +313,23 @@ pub(super) async fn run() {
             Some(Action::Exit)=>return,
             Some(Action::Back)=>{
                 if nav.back(){note.clear();input=Input::default();editing=None;selected_snapshot=None;
-                    if nav.page()==Page::Solo{rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);}
+                    if nav.page()==Page::Solo{rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));}
                 }
             }
             Some(Action::Open(Page::Bindings))=>{bindings::open(&fonts,prefs,&key_path).await;input=Input::default();}
             Some(Action::Open(p))=>{
                 nav.open(p);note.clear();input=Input::default();editing=None;
                 if p==Page::Packs{packs.refresh();}
-                if p==Page::Solo{rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);}
+                if p==Page::Solo{rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));}
                 if p==Page::Create{
                     seed_text.clear();name=l.text("Новый мир","New World").into();survival=true;create_tab=CreateTab::Game;
                 }
             }
             Some(Action::Named(i))=>{
-                if let Some(w)=named.get(i){selected=Some(w.path.clone());note.clear();}
+                if let Some(w)=named.get(i){
+                    selected=Some(w.path.clone());note.clear();
+                    recreate=recreate_for(&paths,w,l);
+                }
             }
             Some(Action::PlaySelected)=>{
                 if let Some(w)=selected_index.and_then(|i|named.get(i)){
@@ -328,8 +341,21 @@ pub(super) async fn run() {
                         play=Some((p,if w.survival{Mode::Survival}else{Mode::Creative}));
                     }else{
                         note=l.text("Выбранный мир недоступен","The selected world is no longer available").into();
-                        rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);
+                        rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));
                     }
+                }
+            }
+            Some(Action::RecreateSelected)=>{
+                if let Some(w)=selected_index.and_then(|i|named.get(i)){
+                    // Re-read and validate the exact selected save at click,
+                    // not a stale cached descriptor. The user still confirms
+                    // creation through the ordinary Create button.
+                    recreate=recreate_for(&paths,w,l);
+                    if let Some(copy)=&recreate{
+                        name=copy.name.clone();seed_text=copy.seed.to_string();survival=copy.survival;
+                        create_tab=CreateTab::Game;nav.open(Page::Create);
+                        editing=None;input=Input::default();note.clear();
+                    }else{note=l.text("Этот мир нельзя пересоздать","This world cannot be re-created").into();}
                 }
             }
             Some(Action::EditSelected|Action::DeleteSelected)=>{
@@ -350,7 +376,7 @@ pub(super) async fn run() {
                         Ok(())=>{
                             if action==Some(Action::ConfirmDelete){selected=None;}
                             selected_snapshot=None;editing=None;nav.back();input=Input::default();note.clear();
-                            rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);
+                            rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));
                         }
                         Err(_)=>note=l.text("Мир не изменён. Повторите попытку после закрытия мира.","World unchanged. Close any open copy and try again.").into(),
                     }
@@ -359,7 +385,7 @@ pub(super) async fn run() {
             Some(Action::ListPage(delta))=>{
                 list=list.saturating_add_signed(isize::from(delta)).min(named.len().saturating_sub(1)/model::NAMED_PAGE);
                 // Hidden rows are never treated as the visible selection.
-                if selected_index.is_some_and(|i|i/model::NAMED_PAGE!=list){selected=None;}
+                if selected_index.is_some_and(|i|i/model::NAMED_PAGE!=list){selected=None;recreate=None;}
                 input=Input::default();
             }
             Some(Action::SetLang(_)|Action::Fov|Action::Scale)=>{
@@ -406,7 +432,7 @@ pub(super) async fn run() {
         if let Some((p,mode))=play{
             eprintln!("Atomic client camera FOV: {}",view.fov_degrees);
             packs.refresh();
-            selected=Some(p.world.clone());
+            selected=Some(p.world.clone());recreate=None;
             let art=packs.art(p.resources.clone());
             enter_at(p,mode,true,None,view,art,Some(&fonts.ui)).await;
             set_cursor_grab(false);show_mouse(true);

@@ -255,10 +255,39 @@ pub fn playable_worlds(worlds:&Path)->io::Result<Vec<NamedWorld>>{
 /// traversal. A corrupted, replaced, or legacy world cannot be edited.
 fn checked_selected(worlds:&Path,selected:&NamedWorld)->io::Result<PathBuf>{
     if !selected.managed{return Err(bad("Legacy world is not managed"))}
+    if !fs::symlink_metadata(worlds)?.file_type().is_dir(){return Err(bad("World root is not ordinary"))}
     let current=list_worlds(worlds)?.into_iter().find(|w|w.path==selected.path)
         .ok_or_else(||bad("Selected world no longer exists"))?;
     if current.name!=selected.name||current.survival!=selected.survival{return Err(bad("Selected world identity changed"))}
     current.path.parent().map(Path::to_path_buf).ok_or_else(||bad("No world directory"))
+}
+/// Reject changed metadata, linked world paths and linked lock files before
+/// acquiring the ordinary world lock. Re-create additionally validates again
+/// after the lock has been acquired.
+pub fn check_recreate_target(worlds:&Path,selected:&NamedWorld)->io::Result<()>{
+    checked_selected(worlds,selected)?;
+    let lock=selected.path.with_extension("lock");
+    match fs::symlink_metadata(lock){
+        Ok(m) if m.file_type().is_file()=>Ok(()),
+        Ok(_)=>Err(bad("Not an ordinary world lock")),
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(()),
+        Err(e)=>Err(e),
+    }
+}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct RecreateOptions {pub name:String,pub survival:bool,pub seed:i64}
+/// Re-create imports only validated creation settings, never gameplay state.
+/// The caller snapshots this once when a world is selected and revalidates
+/// under its existing world lock on the explicit Re-create action.
+pub fn recreate_options(worlds:&Path,selected:&NamedWorld,lang:Lang)->io::Result<RecreateOptions>{
+    let dir=checked_selected(worlds,selected)?;
+    let seed=World::verified_recreate_seed(&dir.join("world.json"),selected.survival)
+        .map_err(|e|bad(&e.to_string()))?;
+    let suffix=lang.text(" — копия"," - Copy");
+    let prefix:String=selected.name.trim().chars().take(34-suffix.chars().count()).collect();
+    let name=format!("{}{suffix}",prefix.trim_end());
+    if !valid_name(&name){return Err(bad("Invalid copied world name"))}
+    Ok(RecreateOptions{name,survival:selected.survival,seed})
 }
 pub fn rename_world(worlds:&Path,selected:&NamedWorld,name:&str)->io::Result<()>{
     if !valid_name(name){return Err(bad("Invalid world name"))}

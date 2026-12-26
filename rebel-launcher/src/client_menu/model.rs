@@ -40,6 +40,7 @@ pub enum Action {
     Builtin(usize),
     Named(usize),
     PlaySelected,
+    RecreateSelected,
     EditSelected,
     DeleteSelected,
     ConfirmDelete,
@@ -310,7 +311,7 @@ pub const NAMED_PAGE: usize = 4;
 /// world implicitly or open a practice room in normal Singleplayer.
 #[derive(Clone,Debug)]
 pub struct WorldRow {pub name:String,pub detail:String,pub managed:bool}
-pub fn solo(options:&Options,named:&[WorldRow],list:usize,selected:Option<usize>)->Vec<Row>{
+pub fn solo(options:&Options,named:&[WorldRow],list:usize,selected:Option<usize>,can_recreate:bool)->Vec<Row>{
     use Action::*;
     let l=options.lang;
     let mut rows=Vec::new();
@@ -340,8 +341,8 @@ pub fn solo(options:&Options,named:&[WorldRow],list:usize,selected:Option<usize>
     let mut edit=Row::new(rect(36.,288.,96.,30.),"Изменить","Edit",Some(EditSelected)).id("solo.edit");
     let mut delete=Row::new(rect(140.,288.,96.,30.),"Удалить","Delete",Some(DeleteSelected)).id("solo.delete");
     edit.enabled=managed;delete.enabled=managed;
-    rows.extend([edit,delete,
-        Row::new(rect(244.,288.,96.,30.),"Пересоздать","Re-create",None).id("solo.recreate"),
+    let recreate=Row::new(rect(244.,288.,96.,30.),"Пересоздать","Re-create",Some(RecreateSelected)).id("solo.recreate");
+    rows.extend([edit,delete,if managed&&can_recreate{recreate}else if chosen.is_some(){recreate.disabled().value(l.text("Недоступно","Unavailable"))}else{recreate.disabled()},
         Row::new(rect(348.,288.,96.,30.),"Отмена","Cancel",Some(Back)).id("solo.back")]);
     rows
 }
@@ -657,10 +658,10 @@ mod normal_menu_tests{
     #[test]fn no_practice_and_selection_gates_actions(){
         let opt=Options::default();
         let worlds=vec![WorldRow{name:"Real save".into(),detail:"Survival".into(),managed:true}];
-        let rows=solo(&opt,&worlds,0,None);
+        let rows=solo(&opt,&worlds,0,None,false);
         assert!(!rows.iter().find(|r|r.id=="solo.play").unwrap().enabled);
         assert!(!rows.iter().any(|r|matches!(r.action,Some(Action::Builtin(_)|Action::CratePractice|Action::SlabPractice|Action::StairPractice))));
-        let chosen=solo(&opt,&worlds,0,Some(0));
+        let chosen=solo(&opt,&worlds,0,Some(0),false);
         assert!(chosen.iter().find(|r|r.id=="solo.play").unwrap().enabled);
         assert!(chosen.iter().find(|r|r.id=="solo.world.0").unwrap().selected);
         assert!(!chosen.iter().find(|r|r.id=="solo.recreate").unwrap().enabled);

@@ -205,6 +205,23 @@ impl World {
         if path.try_exists()?{return Err("World already exists".into())}
         Self::for_exploration(seed)?.save_creative(path)
     }
+    /// Read-only source descriptor for the Re-create World action. Unlike
+    /// ordinary open, never create a starter when the selected file is absent.
+    /// Both branches go through the exact existing production save validator.
+    pub fn verified_recreate_seed(path:&Path,survival:bool)->Result<i64,Failure>{
+        if !std::fs::symlink_metadata(path)?.file_type().is_file(){
+            return Err("Not an ordinary named seed save".into());
+        }
+        if survival{return survival::Survival::verified_recreate_seed(path)}
+        let bytes=read_existing_save(path,WORLD_SAVE_LIMIT)?.ok_or("Missing creative world")?;
+        let doc:WorldDoc=serde_json::from_slice(&bytes)?;
+        if doc.version!=9||doc.creative_format.as_deref()!=Some(exploration264::CREATIVE){
+            return Err("Re-create requires a supported seeded creative save".into());
+        }
+        let world=Self::from_creative_document(doc)?;
+        world.terrain.as_ref().map(exploration264::Terrain::seed).ok_or_else(||"Not a seeded creative save".into())
+    }
+
     pub fn open(path: &Path) -> Result<Self, Failure> {
         match read_existing_save(path, WORLD_SAVE_LIMIT)? {
             Some(bytes) => {

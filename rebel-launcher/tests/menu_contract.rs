@@ -161,8 +161,8 @@ fn supported_pages_keep_buttons_inside_the_logical_canvas_and_off_the_footer() {
             let frame = Layout::new(w, h, scale);
             let mut menus = vec![
                 title(&opt),
-                solo(&opt, &vec![WorldRow{name:"Мой мир".into(),detail:"Выживание".into(),managed:true};5], 0,Some(0)),
-                solo(&opt,&[],0,None),
+                solo(&opt, &vec![WorldRow{name:"Мой мир".into(),detail:"Выживание".into(),managed:true};5], 0,Some(0),true),
+                solo(&opt,&[],0,None,false),
                 create_seeded(&opt,"Мой мир",true,true,"42",CreateTab::World),
                 create_seeded(&opt,"Мой мир",true,true,"42",CreateTab::More),
                 edit_world(&opt,"Мой мир",true),
@@ -272,12 +272,12 @@ fn ordinary_menu_requires_selection_and_never_exposes_technical_rooms(){
     let list=vec![WorldRow{name:"A".into(),detail:"Survival".into(),managed:true},
         WorldRow{name:"Legacy".into(),detail:"Creative".into(),managed:false}];
     for chosen in [None,Some(0),Some(1)]{
-        let rows=solo(&opt,&list,0,chosen);
+        let rows=solo(&opt,&list,0,chosen,chosen==Some(0));
         let row=|id:&str|rows.iter().find(|r|r.id==id).unwrap();
         assert_eq!(row("solo.play").enabled,chosen.is_some());
         assert_eq!(row("solo.edit").enabled,chosen==Some(0));
         assert_eq!(row("solo.delete").enabled,chosen==Some(0));
-        assert!(!row("solo.recreate").enabled);
+        assert_eq!(row("solo.recreate").enabled,chosen==Some(0));
         assert_eq!(row("solo.world.0").action,Some(Action::Named(0)));
         assert_eq!(row("solo.world.0").selected,chosen==Some(0));
         assert!(!rows.iter().any(|r|matches!(r.action,Some(Action::Builtin(_)|Action::CratePractice|Action::SlabPractice|Action::StairPractice))));
@@ -335,4 +335,73 @@ fn selected_rename_and_delete_only_change_verified_metadata(){
     assert!(!legacy_world.managed);
     assert!(store::retire_world(worlds,legacy_world).is_err());
     assert!(legacy.is_file());
+}
+
+#[test]
+fn recreate_uses_exact_signed_seed_validated_mode_new_id_and_no_world_edits(){
+    let dir=tempfile::tempdir().unwrap();let worlds=dir.path();
+    let source=store::create_world_with_seed(worlds,"A long original world with edits",false,i64::MIN).unwrap();
+    let mut opened=atomic_client::World::open(&source.path).unwrap();
+    let cell=(1..159).rev().map(|y|[5,y,0]).find(|c|!opened.solid(*c)).unwrap();
+    assert!(opened.place(cell,atomic_client::Material::Wood));
+    opened.save(&source.path).unwrap();
+    let source_bytes=std::fs::read(&source.path).unwrap();
+    let copy=store::recreate_options(worlds,&source,Lang::En).unwrap();
+    assert_eq!(copy.seed,i64::MIN);
+    assert!(!copy.survival);
+    assert!(copy.name.ends_with(" - Copy")&&store::valid_name(&copy.name));
+    let copied=store::create_world_with_seed(worlds,&copy.name,copy.survival,copy.seed).unwrap();
+    assert_ne!(source.path,copied.path);
+    assert_eq!(atomic_client::World::verified_recreate_seed(&copied.path,false).unwrap(),i64::MIN);
+    let mut fresh=atomic_client::World::open(&copied.path).unwrap();
+    assert!(!fresh.solid(cell),"Re-create copied a source construction");
+    let other=(1..159).rev().map(|y|[6,y,0]).find(|c|!fresh.solid(*c)).unwrap();
+    assert!(fresh.place(other,atomic_client::Material::Wood));fresh.save(&copied.path).unwrap();
+    assert_eq!(std::fs::read(&source.path).unwrap(),source_bytes);
+    let survival=store::create_world_with_seed(worlds,"Выживание",true,i64::MIN).unwrap();
+    let before=std::fs::read(&survival.path).unwrap();
+    let copy=store::recreate_options(worlds,&survival,Lang::Ru).unwrap();
+    assert_eq!(copy.seed,i64::MIN);assert!(copy.survival&&copy.name.ends_with(" — копия"));
+    let dst=store::create_world_with_seed(worlds,&copy.name,copy.survival,copy.seed).unwrap();
+    assert_ne!(dst.path,survival.path);
+    assert_eq!(atomic_client::World::verified_recreate_seed(&dst.path,true).unwrap(),i64::MIN);
+    assert!(atomic_client::World::verified_recreate_seed(&dst.path,false).is_err());
+    assert_eq!(std::fs::read(&survival.path).unwrap(),before);
+    assert_eq!(store::list_worlds(worlds).unwrap().len(),4);
+}
+
+#[test]
+fn recreate_rejects_legacy_fake_seed_descriptor_and_symlink(){
+    let tmp=tempfile::tempdir().unwrap();let worlds=tmp.path();
+    let selected=store::create_world_with_seed(worlds,"Valid",false,-2026).unwrap();
+    let doc:serde_json::Value=serde_json::from_slice(&std::fs::read(&selected.path).unwrap()).unwrap();
+    let fake_dir=worlds.join("created/world-0099");std::fs::create_dir(&fake_dir).unwrap();
+    let fake_path=fake_dir.join("world.json");
+    let mut fake=doc.clone();fake["terrain"]["version"]=serde_json::json!(99);
+    std::fs::write(&fake_path,serde_json::to_vec(&fake).unwrap()).unwrap();
+    std::fs::write(fake_dir.join("meta.json"),r#"{"version":1,"name":"Fake","mode":"creative"}"#).unwrap();
+    let fake=store::list_worlds(worlds).unwrap().into_iter().find(|w|w.path==fake_path).unwrap();
+    assert!(store::recreate_options(worlds,&fake,Lang::En).is_err(),"seed-shaped JSON bypassed production validator");
+    let legacy_path=worlds.join("default.json");
+    atomic_client::World::starter().save(&legacy_path).unwrap();
+    let legacy=store::playable_worlds(worlds).unwrap().into_iter().find(|w|w.path==legacy_path).unwrap();
+    assert!(store::recreate_options(worlds,&legacy,Lang::En).is_err());
+    let wrong_mode=store::NamedWorld{survival:true,..selected.clone()};
+    assert!(store::recreate_options(worlds,&wrong_mode,Lang::En).is_err());
+    #[cfg(unix)]{
+        let dir=worlds.join("created/world-0098");std::fs::create_dir(&dir).unwrap();
+        let target=dir.join("world.json");
+        std::os::unix::fs::symlink(&selected.path,&target).unwrap();
+        std::fs::write(dir.join("meta.json"),r#"{"version":1,"name":"Link","mode":"creative"}"#).unwrap();
+        let injected=store::NamedWorld{path:target.clone(),name:"Link".into(),managed:true,survival:false};
+        assert!(store::recreate_options(worlds,&injected,Lang::En).is_err());
+        assert!(atomic_client::World::verified_recreate_seed(&target,false).is_err());
+        assert!(store::check_recreate_target(worlds,&injected).is_err());
+        let external=tmp.path().join("other-lock");std::fs::write(&external,b"unchanged").unwrap();
+        let lock=selected.path.with_extension("lock");
+        std::os::unix::fs::symlink(&external,&lock).unwrap();
+        assert!(store::check_recreate_target(worlds,&selected).is_err());
+        assert_eq!(std::fs::read(&external).unwrap(),b"unchanged");
+
+    }
 }

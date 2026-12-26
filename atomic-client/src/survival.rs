@@ -1601,6 +1601,16 @@ impl Survival {
         write_save(path, &next)
     }
 
+    /// Same ordinary survival decoder as Play; absence, legacy and unknown
+    /// identity are not silently treated as a fresh world.
+    pub(super) fn verified_recreate_seed(path:&Path)->Result<i64,Failure>{
+        let bytes=read_existing_save(path,SAVE_LIMIT)?.ok_or("Missing survival world")?;
+        let d:Save=serde_json::from_slice(&bytes)?;
+        if d.version!=17{return Err("Re-create requires a supported seeded survival save".into())}
+        let (world,_)=Self::decode(d,false,None)?;
+        world.terrain.as_ref().map(crate::exploration264::Terrain::seed).ok_or_else(||"Not a seeded survival save".into())
+    }
+
     pub fn open(path: &Path) -> Result<(World, Self), Failure> {
         Self::open_mode(path, false, None)
     }
@@ -1808,6 +1818,27 @@ mod tests {
     use crate::hit;
 
 
+    #[test]
+    fn recreate_verified_survival_seed_never_clones_play_state(){
+        let dir=tempfile::tempdir().unwrap();
+        let original=dir.path().join("source.json");
+        let copy=dir.path().join("new.json");
+        let (mut w,mut s)=Survival::for_exploration(i64::MIN).unwrap();
+        let cell=(1..159).rev().map(|y|[7,y,0]).find(|c|!w.solid(*c)).unwrap();
+        assert!(w.place(cell,Material::Wood));
+        s.add(Item::Stick,3);
+        s.save(&w,&original).unwrap();let source=std::fs::read(&original).unwrap();
+        let seed=crate::World::verified_recreate_seed(&original,true).unwrap();
+        assert_eq!(seed,i64::MIN);
+        crate::survival_app::write_exploration_world(&copy,seed).unwrap();
+        let (mut cloned,state)=Survival::open(&copy).unwrap();
+        assert!(!cloned.solid(cell));assert_eq!(state.count(Item::Stick),0);
+        let other=(1..159).rev().map(|y|[8,y,0]).find(|c|!cloned.solid(*c)).unwrap();
+        assert!(cloned.place(other,Material::Wood));state.save(&cloned,&copy).unwrap();
+        assert_eq!(std::fs::read(&original).unwrap(),source);
+        let (original_world,original_state)=Survival::open(&original).unwrap();
+        assert!(original_world.solid(cell));assert_eq!(original_state.count(Item::Stick),3);
+    }
     #[test]
     fn seeded_air_natural_walk_save_drown_and_recover(){
         use macroquad::prelude::{Vec3,vec3};
