@@ -1938,6 +1938,8 @@ pub async fn play_with_profile(
         }
         next_frame().await;
         if gui_probe {
+            #[cfg(feature="candidate-dry-jump264")]
+            if !practice && captured { player.publish_dry_candidate_presented(); }
             crate::container_probe264::publish(&mut previous_container,container_frame);
             if !practice { view.presented("survival",&camera,view.russian&&ui_font.is_some(),motion.bobbing,&mut previous_view); }
             let held_frame=pose.visible_first_person_stack(first_person,&textures);

@@ -270,6 +270,16 @@ impl Player {
     }
 
     #[cfg(feature="candidate-dry-jump264")]
+    pub(crate) fn publish_dry_candidate_presented(&self) {
+        if std::env::var_os("ATOMIC_TEST_DRY_JUMP").is_some() {
+            eprintln!("Atomic dry jump presented: {}",serde_json::json!({
+                "feet":self.feet.to_array(),"active":self.dry_jump.active,
+                "jumped":self.dry_jump.jumped
+            }));
+        }
+    }
+
+    #[cfg(feature="candidate-dry-jump264")]
     fn tick_dry_candidate(&mut self,world:&World,dir:Vec3,jump:bool,dt:f32){
         use dry_jump_scalar::{TICK_SECONDS,jump_from_ground,post_move_velocity};
         let mut remaining=f64::from(dt.clamp(0.,0.1));
@@ -302,6 +312,8 @@ impl Player {
             // the powered jump is in progress or awaiting its first tick.
             let step=if logical_tick && grounded && !started {crate::player_profile264::STEP_HEIGHT} else {0.};
             self.speed_y=if step>0. {0.} else {self.dry_jump.velocity as f32/TICK_SECONDS as f32};
+            let before=self.feet;
+            let v_in=self.dry_jump.velocity;
             let moved=self.resolve(world,delta,step);
             if logical_tick {
                 self.dry_jump.jumped|=started && moved.y>0.001;
@@ -315,7 +327,17 @@ impl Player {
             // Leave the candidate if the powered jump lands or reaches
             // liquid, handing actual unconsumed frame time to the old path.
             let landed=logical_tick && moved.y<=0. && crate::survival_app::dry_grounded(self,world);
-            if landed || self.touches_liquid(world) {
+            let liquid=self.touches_liquid(world);
+            if logical_tick && std::env::var_os("ATOMIC_TEST_DRY_JUMP").is_some() {
+                eprintln!("Atomic dry jump tick: {}",serde_json::json!({
+                    "before":before.to_array(),"after":self.feet.to_array(),
+                    "requested":delta.to_array(),"moved":moved.to_array(),
+                    "velocity_in":v_in,"velocity_out":self.dry_jump.velocity,
+                    "grounded_before":grounded,"started":started,"landed":landed,
+                    "liquid":liquid
+                }));
+            }
+            if landed || liquid {
                 self.dry_jump.remainder=0.;
                 self.dry_jump.active=false;
                 self.dry_jump.pending_jump=false;
@@ -582,6 +604,14 @@ mod dry_jump_candidate_tests {
             assert!((f64::from(p.position().y)-expected_y).abs()<2e-5,
                 "tick {tick}: actual {} expected {expected_y}",p.position().y);
         }
+        // Complete the same actual controller arc so the optional trace has
+        // a real contact row, not a synthesized landing for parser tests.
+        for _ in 0..8 {
+            if crate::survival_app::dry_grounded(&p,&w) {break;}
+            p.tick_ordinary(&w,Vec3::ZERO,false,0.05);
+        }
+        assert!(crate::survival_app::dry_grounded(&p,&w));
+        assert!((f64::from(p.position().y)-base).abs()<2e-5);
     }
     #[test]
     fn candidate_frame_partitions_latch_a_press_once_and_finish_grounded() {

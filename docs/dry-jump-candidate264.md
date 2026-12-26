@@ -90,3 +90,57 @@ midair velocity is not persisted.
   150-frame non-jump baseline preservation, actual camera-ray attack and
   exhaustion/save/reopen of the diagnostic seeded contact fixture.
 * No Java runtime pair or candidate OS-input CI was run.
+
+## Isolated native two-OS witness (not yet executed)
+
+Candidate branch `atomic/dry-jump-candidate264`, independent workflow
+`.github/workflows/atomic-dry-jump-native.yml`. A push by the integrator to
+that branch containing the dedicated `.github/dry-jump-native-checkpoint`
+starts both runners (not any existing release workflow). No tag, release,
+EXE upload or default branch update. Both matrix jobs run the feature
+regression and compile the explicit feature launcher, then require actual
+OS keyboard/mouse in a clean disposable profile. Artifacts are only the
+real rendered window PNGs, monotonic timestamps and JSON evidence, plus
+actual failure diagnostics if a check fails.
+
+With established native runner dependencies already available:
+```bash
+cargo build --locked --release --features integration-preview,atomic-client/candidate-dry-jump264 --manifest-path rebel-launcher/Cargo.toml
+# Linux desktop/Xvfb:
+xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-dry-jump-native264.py rebel-launcher/target/release/Atomic evidence/dry-jump
+# Windows: pywin32/Pillow, existing CI Mesa configuration, focused client:
+python -B .github/atomic-dry-jump-native264.py rebel-launcher/target/release/Atomic.exe evidence/dry-jump
+```
+
+Uses the existing physical launcher/ordinary menu driver and checks
+loaded seed 2. Stationary Space must produce exactly one actual grounded
+start, at least 10 collision-free ticks matching the pinned donor to
+4e-5 position tolerance, a real clip on landing and same support height.
+D+Space is physical input with actual horizontal distance >0.1. Both
+must match requested/observed scalar recurrence on recorded complete
+tick lines; collision steps are **not** certified as donor/Java contact
+parity. Each phase requires an unmodified real native screenshot bracketed
+by two actual post-present airborne position readings and visible world
+pixel difference from its own pre-input image. Native PNGs and their hash/
+timestamps are retained (under 24 MiB per phase), no synthesized clip,
+music, frame interpolation, or capture of unrelated applications. Physical
+Escape -> Save & Quit -> named world -> Play must reopen the saved seed and
+actual position from the regular on-disk save. The existing native driver
+logs its real semantic Create/Save controls and captures Save/Reopen menus.
+
+The isolated cloud shell currently has no DISPLAY, Xvfb, xdotool or X11
+socket. No extra local packages are installed. Thus no native pass is
+claimed until both separate CI artifacts are actually returned, inspected
+and contain their outcome JSON. The near-ceiling native case is explicitly
+unverified in this short ordinary route (controlled seeded contact remains
+headless). Held Space repetition, fluids, sprint, Java runtime and complete
+movement parity are outside this bounded witness.
+
+Local observation plumbing check: the instrumented headless first-jump
+test emitted 12 actual completed controller tick rows. The same native
+receipt comparator accepted all 11 collision-free rows, max free-position
+error 1.7585520595e-7, peak 1.2522032261, last row clipped at index 11 and
+actual feet returned [2.5, 1, 3.5]. Seven deliberate comparator fixtures
+passed (including malformed/truncated, wrong scalar or coordinates, second
+start, missing landing, wet scope rejection). These are **not** physical
+OS/window evidence; both native workflow jobs remain required.
