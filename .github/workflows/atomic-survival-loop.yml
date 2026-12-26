@@ -111,6 +111,23 @@ jobs:
           path: evidence/ground-drop/
           if-no-files-found: error
           retention-days: 10
+      - name: Real Windows mouse stays inside play, and releases in pause and on focus loss
+        id: capture_edge
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
+        run: python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/capture-edge --loop capture-edge
+      - name: Keep actual native edge and focus ownership evidence
+        if: ${{ !cancelled() && (steps.capture_edge.outcome == 'success' || steps.capture_edge.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-Windows-edge-${{ steps.capture_edge.outcome }}-${{ github.sha }}
+          path: evidence/capture-edge/
+          if-no-files-found: error
+          retention-days: 10
       - name: Ordinary native classic profile (base and raised, including real F5 and held item)
         id: skin
         if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
@@ -138,6 +155,7 @@ jobs:
         if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
           ATOMIC_CAPTURE_FOOD_POSE: '1'
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: 'true'
@@ -205,6 +223,7 @@ jobs:
         if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: 'true'
         run: |
@@ -249,6 +268,7 @@ jobs:
         shell: bash
         run: |
           set -eu
+          if [[ "$RUNNER_OS" == Windows ]]; then [[ '${{ steps.capture_edge.outcome }}' == success ]] || exit 1; fi
           for result in '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
 
       - name: Copy only the tested Windows executable (no release or stable update)

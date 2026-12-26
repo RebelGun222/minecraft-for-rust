@@ -28,6 +28,7 @@ jobs:
       - name: Compile normal Atomic client and launcher
         run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
       - name: Native runtime on Windows (CI-only Mesa, no redistribution)
+        id: ready
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -41,10 +42,29 @@ jobs:
           python -m pip install pywin32==311 Pillow==12.0.0
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           $env:LIBGL_ALWAYS_SOFTWARE='true'
-      - name: Test the selected real food or armor path from a new world
-        id: route
+      - name: Real Windows mouse stays inside play, and releases in pause and on focus loss
+        id: capture_edge
+        if: matrix.route == 'food'
         shell: pwsh
         env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
+        run: python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/capture-edge --loop capture-edge
+      - name: Keep actual native edge and focus ownership evidence
+        if: ${{ !cancelled() && (steps.capture_edge.outcome == 'success' || steps.capture_edge.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-input-edge-${{ steps.capture_edge.outcome }}-${{ github.sha }}
+          path: evidence/capture-edge/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Test the selected real food or armor path from a new world
+        id: route
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: pwsh
+        env:
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ATOMIC_CAPTURE_FOOD_POSE: '1'
