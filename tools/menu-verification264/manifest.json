@@ -1,0 +1,2622 @@
+{
+  "schema": 1,
+  "baseline": "b83bfde224c13e6d82dd6d24de87a37259220a35",
+  "repository": "https://github.com/RebelGun222/minecraft-for-rust",
+  "source_tables": {
+    "controls-title-worlds264.tsv": "c7b8f6bbb021273290ebbd85198c2c7302d2673729d0411b62f31de53ed84461",
+    "controls-pause-settings264.tsv": "8fcde29aadef499cefd87e1001ee0c0f747b416a3a1241c4822f058c8f5ce422"
+  },
+  "scope": "independent manual action and keyboard source audit; only actual pinned archive observations are native; no Java runtime parity",
+  "archives": {
+    "menu606L": {
+      "file": "Atomic-source-checked-menu-Linux-606a.zip",
+      "sha256": "f801ca5fa15db4d590cb344d6d277f36c26a9a1af46df253f490cba91f2a3443",
+      "commit": "606a0ed4055079c9a8aded60e4daff8522425b3e",
+      "run": 52002168106,
+      "artifact": 17933311164,
+      "job": 160784737502,
+      "kind": "menu",
+      "os": "Linux",
+      "url": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52002168106/artifacts/17933311164"
+    },
+    "menu606W": {
+      "file": "Atomic-source-checked-menu-Windows-606a.zip",
+      "sha256": "a31ee2ff3f2a1d9f006063c672bc11543cc54334ac64fc854496c25c8b4287f3",
+      "commit": "606a0ed4055079c9a8aded60e4daff8522425b3e",
+      "run": 52002168106,
+      "artifact": 17932842555,
+      "job": 160784737907,
+      "kind": "menu",
+      "os": "Windows",
+      "url": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52002168106/artifacts/17932842555"
+    },
+    "menu117W": {
+      "file": "Atomic-menu-win-117e-validation.zip",
+      "sha256": "a7fe6d9a1f70ca4ec863658c1747bab3ab4b0fb109ea08faff149c6243314dd1",
+      "commit": "117e577668ef30a611111f24a1ca85a55bac0e93",
+      "run": 52002515907,
+      "artifact": 17933731109,
+      "job": 160785861097,
+      "kind": "menu",
+      "os": "Windows",
+      "url": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52002515907/artifacts/17933731109"
+    },
+    "food117L": {
+      "file": "Atomic-food-linux-117e-verification.zip",
+      "sha256": "72c2abaf938fa4544abfc4a895796fd81ec1d47c7ff251969dba545146a50202",
+      "commit": "117e577668ef30a611111f24a1ca85a55bac0e93",
+      "run": 52002515907,
+      "artifact": 17934275441,
+      "job": null,
+      "kind": "food",
+      "os": "Linux",
+      "url": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52002515907/artifacts/17934275441"
+    },
+    "food117W": {
+      "file": "Atomic-food-win-117e-verification.zip",
+      "sha256": "4fab8bc118aeb4fad0ca651ebca20499465e58c7fe0f1ee2b94b9fa0023586a2",
+      "commit": "117e577668ef30a611111f24a1ca85a55bac0e93",
+      "run": 52002515907,
+      "artifact": 17934010917,
+      "job": null,
+      "kind": "food",
+      "os": "Windows",
+      "url": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52002515907/artifacts/17934010917"
+    },
+    "edge117W": {
+      "file": "Atomic-edge-win-117e-verification.zip",
+      "sha256": "055e38bfa106e328bd68fef08c51ef350fe55414755d0470fc98e4732f2fd72c",
+      "commit": "117e577668ef30a611111f24a1ca85a55bac0e93",
+      "run": 52002515907,
+      "artifact": 17933543291,
+      "job": null,
+      "kind": "edge",
+      "os": "Windows",
+      "url": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52002515907/artifacts/17933543291"
+    },
+    "armor117L": {
+      "file": "Atomic-armor-linux-117e-verification.zip",
+      "sha256": "de9ef51a6360e029a10d6bce948e345a82bfc3736f094b4e3ea03d5df0215b88",
+      "commit": "117e577668ef30a611111f24a1ca85a55bac0e93",
+      "run": 52002515907,
+      "artifact": 17933834041,
+      "job": null,
+      "kind": "armor",
+      "os": "Linux",
+      "url": "https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52002515907/artifacts/17933834041"
+    }
+  },
+  "screens": {
+    "title": {
+      "audit": "docs/menus/title-worlds264.md",
+      "donor_geometry": "Donor 3 full rows, three centered square icons, then 2 footer buttons; Atomic relative structure matches; exact Java geometry unknown",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L102-L155;https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/model.rs#L218-L275",
+      "keyboard_mode": "row",
+      "esc_or_back": "Escape stays on Title; Quit returns to launcher",
+      "esc_native": "menu route actual Escape stays Title; edge117W Quit actual",
+      "focus_mode": "row"
+    },
+    "solo": {
+      "audit": "docs/menus/title-worlds264.md",
+      "donor_geometry": "Donor search + scrolling list + 2 wide / 4 small footer; Atomic four-row viewport and actual wheel, not exact list widgets or pixel mapping",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc / Back -> Title",
+      "esc_native": "Back clicked; Solo Escape direct not isolated",
+      "focus_mode": "row"
+    },
+    "create": {
+      "audit": "docs/menus/title-worlds264.md",
+      "donor_geometry": "Donor tab order and relative group composition audited; Atomic adapted rectangles, no Java pixel reference",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc / Cancel -> actual caller: empty Title or populated Solo; Re-create returns Solo",
+      "esc_native": "empty/populated/recreate Cancel & Esc actual",
+      "focus_mode": "row"
+    },
+    "editworld": {
+      "audit": "docs/menus/title-worlds264.md",
+      "donor_geometry": "Name and two footer actions; five donor Edit capabilities omitted; reduced layout, not original screen equality",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc / Cancel -> Solo; Save -> Solo on successful rename",
+      "esc_native": "Save actual; Edit Cancel/Esc unobserved in selected archives",
+      "focus_mode": "row"
+    },
+    "deleteconfirm": {
+      "audit": "docs/menus/title-worlds264.md",
+      "donor_geometry": "Donor static question, Delete left / Cancel right; Atomic retention/tombstone wording differs and default keyboard focus Cancel",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Cancel -> Solo; Delete leaves selected metadata retired; last save -> fresh Create/Title parent",
+      "esc_native": "Cancel and Delete actually clicked; Delete Esc and last deletion not isolated",
+      "focus_mode": "row"
+    },
+    "pause": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Donor compact four-icon row; baseline b83/117e Friends is disabled textual tile (88x29 logical), Other Players/bug/feedback omitted. Relative position after statistics; icon/tooltip parity absent",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Resume -> same world; Save & Quit -> Title",
+      "esc_native": "Esc returns from subpages; Resume and Save/Quit actually clicked",
+      "focus_mode": "row"
+    },
+    "settings": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Reduced donor/options category composition; real Atomic FOV cycle is not original slider; exact Java geometry unknown",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545;https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> actual Title or Pause caller",
+      "esc_native": "Done clicked from Title, Esc from Pause",
+      "focus_mode": "row"
+    },
+    "graphics": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Reduced Display/Quality groups from donor; exact positions not original; only GUI scale cycle implemented",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> Settings",
+      "esc_native": "Esc and Done in native title route; Done from pause",
+      "focus_mode": "row"
+    },
+    "controls": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Reduced donor 3-row settings; no full mouse settings behavior",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> Settings or Accessibility actual caller",
+      "esc_native": "Done used from title Accessibility and Settings, pause Settings",
+      "focus_mode": "row"
+    },
+    "language": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Two real installed languages plus disabled Font Settings; not full original list",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> actual Title icon or Settings caller",
+      "esc_native": "Done clicked in Settings (both origins); direct title entry not exercised",
+      "focus_mode": "row"
+    },
+    "accessibility": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Reduced donor subset; View Bobbing toggle and Controls actual action; original order/geometry beyond table unknown",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> actual Title icon or Settings caller",
+      "esc_native": "Done from title icon and pause Settings",
+      "focus_mode": "row"
+    },
+    "online": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Donor/official online categories with disabled offline service controls; no service/account UI",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> Settings",
+      "esc_native": "Done actual both origins",
+      "focus_mode": "row"
+    },
+    "packs": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Real Atomic local pack folder/status; not full Java selection screen",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> Settings",
+      "esc_native": "Done actual; external folder action not taken",
+      "focus_mode": "row"
+    },
+    "worldoptions": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Documented former LAN position; General/Multiplayer groups; offline disabled settings, no remote context parity",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc/Done -> Pause",
+      "esc_native": "Escape actual; Done click not isolated",
+      "focus_mode": "row"
+    },
+    "bindings": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Donor reference controls, Atomic 18 editable actions /10 rows, wheel step2 and PageUp/PageDown. Original categories/search/reset rows omitted",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "keyboard_mode": "row",
+      "esc_or_back": "Esc while listening -> cancel key capture; otherwise Esc/Done -> Controls",
+      "esc_native": "Done clicked; wheel actual; listening-Esc not isolated",
+      "focus_mode": "row"
+    },
+    "inventory": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Donor click transaction analogy only, not original inventory panel geometry; logical slot metadata not localized button labels",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405;https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L1261-L1288",
+      "keyboard_mode": "container",
+      "esc_or_back": "Esc or mapped Inventory key closes, reconciles staged cursor/grid; back to gameplay",
+      "esc_native": "E/I both real open/close, direct Esc not isolated",
+      "focus_mode": "row"
+    },
+    "workbench": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Donor click transaction analogy only, not Java 3x3 geometry; logical slots",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405;https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L1261-L1288",
+      "keyboard_mode": "container",
+      "esc_or_back": "Esc or Inventory key closes reconciled grid/cursor -> gameplay",
+      "esc_native": "food route closes ordinary workbench; see action proof",
+      "focus_mode": "row"
+    },
+    "furnace": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Donor click transaction analogy only, ordinary Atomic thermal slots logical; exact Java geometry unknown",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/normal_furnace_view.rs;https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L1261-L1288",
+      "keyboard_mode": "container",
+      "esc_or_back": "Esc or Inventory key closes reconciled cursor -> gameplay",
+      "esc_native": "117e Linux opens ordinary furnace via real block ray, closes via E and reopens; Esc specifically not isolated",
+      "focus_mode": "row"
+    },
+    "creative": {
+      "audit": "docs/menus/pause-settings-audit264.md",
+      "donor_geometry": "Donor Creative screen reference; Atomic bounded 99 cubes in three pages, missing original tabs/content; page-local item.N",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/creative_palette.rs#L541-L586",
+      "keyboard_mode": "creative",
+      "esc_or_back": "Esc or mapped Inventory closes palette -> gameplay",
+      "esc_native": "117e actual palette pages and closure; arrow/Enter not individually driven",
+      "focus_mode": "row"
+    }
+  },
+  "actions": {
+    "title.singleplayer": {
+      "action": "Fresh empty profile -> Create; existing saves -> Solo",
+      "condition": "successful actual save scan",
+      "persistence": "No save written for Cancel",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-create-game-ru.png",
+            "survival-2-menu-solo-populated.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.empty_create_cancel_and_escape_direct_title": true,
+            "menu.managed_worlds.populated_create_cancel_and_escape_back_to_list": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "empty/populated and actual parent paths",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L310-L330"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "title.language": {
+      "action": "Open Language directly from Title",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [],
+      "native_keyboard": "unobserved"
+    },
+    "title.accessibility": {
+      "action": "Open Accessibility directly from Title",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-accessibility-ru.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "real title icon clicked",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L303-L309"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "title.settings": {
+      "action": "Open Options",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-settings-ru.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L331-L343"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "title.quit": {
+      "action": "Quit game client back to launcher",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "edge117W"
+          ],
+          "frames": [],
+          "facts": {
+            "extension.report.own_focus_window_closed": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "actual Win32 quit and unconfined clip; no Linux action proof",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-capture-edge.py#L201-L221"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "solo.search": {
+      "action": "Edit actual name/folder filter; clear hidden selection",
+      "condition": "visible selector; actual registered saves",
+      "persistence": "No world mutation",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-search-empty.png",
+            "survival-2-menu-search-filter-selected.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.physical_search_and_scroll.search_empty_no_selection": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "actual zero results and exact filtered seed74",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-search-cleared-by-keyboard.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.physical_select_all_presentations": "present"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "physical Ctrl+A/text/Backspace/Enter",
+          "scope": "fresh select-all + clear + retype",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "117e Windows fresh Ctrl+A, Backspace, Enter; 606 both physical text/Enter; not native Tab focus"
+    },
+    "solo.world.N": {
+      "action": "Select one visible absolute-index saved world row; does not auto-play",
+      "condition": "matching real row visible inside viewport",
+      "persistence": "No save mutation",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-solo-populated.png",
+            "survival-2-menu-search-filter-selected.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.physical_search_and_scroll.filtered_world_played_seed": 74
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "sample selected original/copied/filtered identities; not every member",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "solo.play": {
+      "action": "Play selected validated live world",
+      "condition": "visible selected real save; re-read metadata",
+      "persistence": "save/reopen compared",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-search-filter-selected.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.physical_search_and_scroll.filtered_world_played_seed": 74,
+            "menu.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "selected filtered seed74 and prior reopen",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "solo.create": {
+      "action": "Open new Create with Solo as parent",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-populated-create-cancel.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.populated_create_cancel_and_escape_back_to_list": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "solo.edit": {
+      "action": "Open selected world's real rename dialog",
+      "condition": "managed selected world",
+      "persistence": "checked metadata only on Save",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-edit-rename.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.renamed": "present"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "solo.delete": {
+      "action": "Open selected managed world's confirmation",
+      "condition": "managed selected world",
+      "persistence": "No deletion until explicit confirm",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-delete-cancel.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.delete_cancel_preserved": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "solo.recreate": {
+      "action": "Read validated selected seed/mode into fresh Create",
+      "condition": "managed selected and validated seed/mode; legacy or corrupt disabled",
+      "persistence": "new unique save only on Create; original preserved",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-recreate-confirm-world.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.recreate_cancel_preserved": true,
+            "menu.managed_worlds.recreated_seed": 2
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "solo.back": {
+      "action": "Back to Title",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-final-title.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "create.tab.game": {
+      "action": "Show Game tab; preserve draft",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-create-keyboard-game-ru.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "Ctrl+1 actual; also default Game",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "Ctrl+1 actual both OS; reverse/Tab focus not native"
+    },
+    "create.tab.world": {
+      "action": "Show World tab; preserve draft",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-create-world-ru.png",
+            "survival-2-menu-create-world-en.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "Ctrl+Tab and mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "Ctrl+Tab actual both OS"
+    },
+    "create.tab.more": {
+      "action": "Show More tab; preserve draft",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-create-more-ru.png",
+            "survival-2-menu-create-more-en.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "create.name": {
+      "action": "Edit name, valid 1..34 chars; actual text caret",
+      "condition": "editable field during Game",
+      "persistence": "draft; not saved until Create",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-create.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "physical text and Enter",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu117W"
+          ],
+          "frames": [],
+          "facts": {
+            "menu.managed_worlds.physical_select_all_presentations": "present"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "fresh actual Ctrl+A and typed replacement",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "117e Windows select-all receipt, actual text/Enter both; Tab focus unverified"
+    },
+    "create.mode": {
+      "action": "Cycle supported Survival/Creative (not Hardcore)",
+      "condition": "two actual modes only",
+      "persistence": "created world stores selected mode",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "creative-view-bobbing/creative-43-create.png"
+          ],
+          "facts": {
+            "creative.reopens": "positive"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "ordinary separate Creative route toggles mode, actual world reopened",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "create.seed": {
+      "action": "Enter signed numeric/text seed; blank means random",
+      "condition": "editable World field",
+      "persistence": "committed seed verified in actual created/recreated save",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-create.png",
+            "survival-2-menu-recreate-confirm-world.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.recreated_seed": 2
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "physical text and Enter",
+          "scope": "positive numeric seeds in selected archives; signed/text source tests are not native parity",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "physical typing/Enter; Ctrl+A of existing seed/Tab unverified here"
+    },
+    "create.commit": {
+      "action": "Create unique ordinary named seeded save then start play",
+      "condition": "valid nonblank name",
+      "persistence": "world/meta actual files, seed/mode and reopen proof",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-create.png",
+            "survival-2-menu-recreate-confirm-world.png"
+          ],
+          "facts": {
+            "menu.saved_world_version": 17,
+            "menu.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "new and Re-create; existing source preserved",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "create.back": {
+      "action": "Cancel draft to actual parent",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-empty-create-cancel-title.png",
+            "survival-2-menu-populated-create-cancel.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.empty_create_cancel_and_escape_direct_title": true,
+            "menu.managed_worlds.populated_create_cancel_and_escape_back_to_list": true,
+            "menu.managed_worlds.recreate_cancel_preserved": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "physical Cancel and Esc from empty/populated/recreate",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "Esc direct actual; no native focused Enter/Space activation proof"
+    },
+    "edit.name": {
+      "action": "Edit real selected world display name",
+      "condition": "managed world edit",
+      "persistence": "metadata rename only when Save",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-edit-rename.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.renamed": "present"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "physical text",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu117W"
+          ],
+          "frames": [],
+          "facts": {
+            "menu.managed_worlds.physical_select_all_presentations": "present"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "fresh Ctrl+A",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "117e Windows Ctrl+A actual; both physical text/Enter; Tab focus not proven"
+    },
+    "edit.save": {
+      "action": "Commit validated rename of selected snapshot",
+      "condition": "valid nonblank name; checked world identity/lock",
+      "persistence": "exact world bytes unchanged; metadata new name",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-edit-rename.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.renamed": "present",
+            "menu.managed_worlds.source_world_sha256": "present"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "rename actual and world bytes checked",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "edit.cancel": {
+      "action": "Cancel rename and return Solo",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [],
+      "native_keyboard": "unobserved"
+    },
+    "delete.confirm": {
+      "action": "Retire selected managed metadata only (not permanent delete)",
+      "condition": "explicit confirmation; current snapshot identity/lock",
+      "persistence": "world bytes retained; other save intact; tombstone",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-delete-confirm.png",
+            "survival-2-menu-retired-original-copy-intact.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.retired_only_selected_metadata": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "actual disposable world only",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "delete.cancel": {
+      "action": "Cancel removal; return Solo",
+      "condition": "enabled live row",
+      "persistence": "world/meta/source copy all unchanged",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-delete-cancel.png"
+          ],
+          "facts": {
+            "menu.managed_worlds.delete_cancel_preserved": true
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "pause.resume": {
+      "action": "Resume same captured world; refresh changed view options",
+      "condition": "alive local world pause",
+      "persistence": "persisted FOV/language/bobbing reapplied",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-live-ru-fov80.png",
+            "survival-2-menu-live-en-fov70.png"
+          ],
+          "facts": {
+            "menu.live_world_view_receipts": "present"
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "actual view changes after real Resume",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "pause.settings": {
+      "action": "Open Settings while retaining world",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-settings.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "pause.world_options": {
+      "action": "Open actual offline World Options page",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-world-options.png"
+          ],
+          "facts": {},
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "pause.save_quit": {
+      "action": "Save real world and return Title",
+      "condition": "named world pause",
+      "persistence": "save/reopen equality, source retirement isolation",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "native-survival-2-save1-pause.png"
+          ],
+          "facts": {
+            "menu.native_reopens": "positive",
+            "menu.saved_world_version": 17
+          },
+          "context": {},
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.fov": {
+      "action": "Cycle persisted FOV 30..110; applies to world on resume",
+      "condition": "prefs write succeeds",
+      "persistence": "client-options v2 + actual resumed world FOV",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-fov80.png",
+            "survival-2-menu-live-ru-fov80.png"
+          ],
+          "facts": {
+            "menu.live_world_view_receipts": "present"
+          },
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "pause changed FOV80 then original70, live receipts; title change not tested",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.online": {
+      "action": "Open Online Options offline categories",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-online.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-online.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.graphics": {
+      "action": "Open Video Settings",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-graphics-before.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-video-settings.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.controls": {
+      "action": "Open Controls",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-controls-15.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-controls-34.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.language": {
+      "action": "Open Language",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-language-ru.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-language-ru.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.packs": {
+      "action": "Open local Resource Packs panel",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-resource-packs.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-resource-packs.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.accessibility": {
+      "action": "Open Accessibility",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-view-bobbing-en-off.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "settings.done": {
+      "action": "Return to actual Title/Pause caller",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-en.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "Pause Esc back observed, not Done activation"
+    },
+    "graphics.scale": {
+      "action": "Cycle menu scale 85/100/115",
+      "condition": "prefs path writable",
+      "persistence": "client-options v2; roundtrip geometry and persisted values",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-graphics-changed.png",
+            "survival-2-menu-graphics-reopened.png"
+          ],
+          "facts": {
+            "menu.graphics_scale_roundtrip": [
+              100,
+              115,
+              85,
+              100
+            ]
+          },
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "actual title origin cycle; pause only read restored 100",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "graphics.done": {
+      "action": "Return Settings",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-graphics-reopened.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-video-settings.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "controls.bindings": {
+      "action": "Open actual editable Key Binds",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-bindings-i.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-bindings-restored.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "controls.done": {
+      "action": "Return actual Settings / Accessibility caller",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu.rs#L348-L545",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-accessibility-controls-ru.png",
+            "survival-2-menu-settings-en.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-controls-34.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "language.en": {
+      "action": "Select English locale",
+      "condition": "actual available En; mutable only when differs",
+      "persistence": "client-options and actual resumed world",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-language-en.png"
+          ],
+          "facts": {
+            "menu.language_roundtrip": [
+              "ru",
+              "en",
+              "ru",
+              "en"
+            ]
+          },
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-live-en-fov70.png"
+          ],
+          "facts": {
+            "menu.language_roundtrip": [
+              "ru",
+              "en",
+              "ru",
+              "en"
+            ]
+          },
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "language.ru": {
+      "action": "Select Russian locale",
+      "condition": "actual available Ru; mutable only when differs",
+      "persistence": "client-options and actual resumed world",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-language-ru.png",
+            "survival-2-menu-live-ru-fov80.png"
+          ],
+          "facts": {
+            "menu.language_roundtrip": [
+              "ru",
+              "en",
+              "ru",
+              "en"
+            ]
+          },
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "title starts default Ru; no title RU click proof",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "language.done": {
+      "action": "Return actual title icon or Settings caller",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-language-en.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-language-ru.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "accessibility.controls": {
+      "action": "Open actual Controls from Accessibility",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-accessibility-controls-ru.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "accessibility.view_bobbing": {
+      "action": "Toggle persisted camera bobbing",
+      "condition": "prefs writable",
+      "persistence": "client-options v2 and actual resumed Motion flag; F7 no hidden toggle",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-view-bobbing-en-off.png",
+            "survival-2-menu-view-bobbing-ru-on.png"
+          ],
+          "facts": {
+            "menu.view_bobbing": [
+              true,
+              false,
+              true
+            ],
+            "menu.normal_f7_hidden_toggle": false
+          },
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "pause actual off/on in Survival+Creative; title only default observed",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "accessibility.done": {
+      "action": "Return actual Title icon/Settings caller",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-accessibility-ru.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-view-bobbing-ru-on.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "online.done": {
+      "action": "Return Settings, no network action",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-online.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-online.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "packs.folder": {
+      "action": "Reveal actual local resource-packs directory using OS",
+      "condition": "valid ordinary profile directory",
+      "persistence": "External file-browser action; actual pack reload occurs next open, not live",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [],
+      "native_keyboard": "unobserved"
+    },
+    "packs.done": {
+      "action": "Return Settings",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-title-resource-packs.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-pause-resource-packs.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "worldoptions.done": {
+      "action": "Return Pause (configuration remains unchanged)",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/pause264.rs#L38-L129",
+      "proofs": [],
+      "native_keyboard": "Escape from real screen verified; Done click not verified"
+    },
+    "bindings.key.forward": {
+      "action": "Select exact binding editor row for move forward; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.back": {
+      "action": "Select exact binding editor row for move backward; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.left": {
+      "action": "Select exact binding editor row for move left; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.right": {
+      "action": "Select exact binding editor row for move right; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.jump": {
+      "action": "Select exact binding editor row for jump; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.attack": {
+      "action": "Select exact binding editor row for attack/mine; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.use": {
+      "action": "Select exact binding editor row for use/place; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.inventory": {
+      "action": "Select exact binding editor row for open/close inventory; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-bindings-i.png"
+          ],
+          "facts": {
+            "menu.inventory_bind_roundtrip": [
+              "e",
+              "i",
+              "e"
+            ]
+          },
+          "context": {
+            "origin": "title",
+            "offset": "0"
+          },
+          "kind": "native_action",
+          "via": "mouse selects row, physical I",
+          "scope": "persisted E->I and reopen editor, actual inventory uses I",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-bindings-restored.png"
+          ],
+          "facts": {
+            "menu.inventory_bind_roundtrip": [
+              "e",
+              "i",
+              "e"
+            ]
+          },
+          "context": {
+            "origin": "pause",
+            "offset": "0"
+          },
+          "kind": "native_action",
+          "via": "mouse selects row, physical E",
+          "scope": "restore default and actual inventory E",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "actual physical I/E for inventory only; Tab focus/per-other bindings not observed"
+    },
+    "bindings.key.hotbar.1": {
+      "action": "Select exact binding editor row for select hotbar 1; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.2": {
+      "action": "Select exact binding editor row for select hotbar 2; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.3": {
+      "action": "Select exact binding editor row for select hotbar 3; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.4": {
+      "action": "Select exact binding editor row for select hotbar 4; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.5": {
+      "action": "Select exact binding editor row for select hotbar 5; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.6": {
+      "action": "Select exact binding editor row for select hotbar 6; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.7": {
+      "action": "Select exact binding editor row for select hotbar 7; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.8": {
+      "action": "Select exact binding editor row for select hotbar 8; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.hotbar.9": {
+      "action": "Select exact binding editor row for select hotbar 9; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.key.toggleperspective": {
+      "action": "Select exact binding editor row for cycle perspective; capture physical next key/button",
+      "condition": "visible binding row, not during another capture; reserved F/Enter refused",
+      "persistence": "checked client-bindings.json and live assignment; per-key behavior not inferred",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved for this binding edit"
+    },
+    "bindings.reset": {
+      "action": "Reset all actual editable assignments to defaults",
+      "condition": "current bindings differ from default",
+      "persistence": "checked binding write; Reset All not clicked in supplied routes",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [],
+      "native_keyboard": "unobserved"
+    },
+    "bindings.done": {
+      "action": "Return Controls",
+      "condition": "enabled live row",
+      "persistence": "none; navigation or preview",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/rebel-launcher/src/client_menu/bindings.rs#L69-L175",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-bindings-i.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "title",
+            "offset": "0"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [
+            "survival-2-menu-bindings-restored.png"
+          ],
+          "facts": {},
+          "context": {
+            "origin": "pause",
+            "offset": "0"
+          },
+          "kind": "native_action",
+          "via": "mouse",
+          "scope": "",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "inventory.hot.N": {
+      "action": "Transfer cursor stack to/from hotbar; normal quick-move",
+      "condition": "modal open, real Hot index0..8; stack validation",
+      "persistence": "reconciled on close and save",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "food117L",
+            "food117W"
+          ],
+          "frames": [],
+          "facts": {
+            "extension.report.bowls": 4,
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual ordinary seed2792 craft and save/reopen; sampled indices, not every click variant",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-food.py#L300-L395"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "inventory.bag.N": {
+      "action": "Transfer cursor stack to/from storage; quick-move",
+      "condition": "modal open, real Bag index0..26; stack validation",
+      "persistence": "reconciled on close; armor117L actual bag index0 after unequip/reopen",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "armor117L"
+          ],
+          "frames": [
+            "armor-05-returned-to-bag.png"
+          ],
+          "facts": {
+            "extension.report.os_input_digs": 96,
+            "extension.report.armor_points": [
+              0,
+              1,
+              1,
+              0
+            ],
+            "extension.report.earned_item": "minecraft:copper_boots",
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "physical bag index0 return after unequip; assert no duplication in reopened save",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-armor.py#L397-L439"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "inventory.ingredient.N": {
+      "action": "Move ingredients into actual grid; recipe preview updates",
+      "condition": "2x2 indices0,1,3,4",
+      "persistence": "reconciled input remainder on close",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "food117L",
+            "food117W"
+          ],
+          "frames": [],
+          "facts": {
+            "extension.report.bowls": 4,
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual ordinary seed2792 craft and save/reopen; sampled indices, not every click variant",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-food.py#L300-L395"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "inventory.output": {
+      "action": "Take actual matching crafting output; consume inputs",
+      "condition": "matching recipe, destination/cursor capacity",
+      "persistence": "actual table/bowl/stew transactions, saved inventory",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "food117L",
+            "food117W"
+          ],
+          "frames": [],
+          "facts": {
+            "extension.report.bowls": 4,
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual ordinary seed2792 craft and save/reopen; sampled indices, not every click variant",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-food.py#L300-L395"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "workbench.hot.N": {
+      "action": "Transfer cursor stack to/from hotbar; normal quick-move",
+      "condition": "modal open, real Hot index0..8; stack validation",
+      "persistence": "reconciled on close and save",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "food117L",
+            "food117W"
+          ],
+          "frames": [],
+          "facts": {
+            "extension.report.bowls": 4,
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual ordinary seed2792 craft and save/reopen; sampled indices, not every click variant",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-food.py#L300-L395"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "workbench.bag.N": {
+      "action": "Transfer cursor stack to/from storage; quick-move",
+      "condition": "modal open, real Bag index0..26; stack validation",
+      "persistence": "reconciled on close; no bag click sampled in selected runs",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [],
+      "native_keyboard": "unobserved"
+    },
+    "workbench.ingredient.N": {
+      "action": "Move ingredients into actual grid; recipe preview updates",
+      "condition": "3x3 indices0..8",
+      "persistence": "reconciled input remainder on close",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "food117L",
+            "food117W"
+          ],
+          "frames": [],
+          "facts": {
+            "extension.report.bowls": 4,
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual ordinary seed2792 craft and save/reopen; sampled indices, not every click variant",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-food.py#L300-L395"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "workbench.output": {
+      "action": "Take actual matching crafting output; consume inputs",
+      "condition": "matching recipe, destination/cursor capacity",
+      "persistence": "actual table/bowl/stew transactions, saved inventory",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "food117L",
+            "food117W"
+          ],
+          "frames": [],
+          "facts": {
+            "extension.report.bowls": 4,
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual ordinary seed2792 craft and save/reopen; sampled indices, not every click variant",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-food.py#L300-L395"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "inventory.armor.N": {
+      "action": "Equip/unequip exact matching armor slot; normal click/shift transfer",
+      "condition": "ordinary seeded survival, live vitals/Hands, compatible gear and count; head/chest/legs/feet",
+      "persistence": "Linux117e feet gear persists through ordinary reopen and returns to inventory when unequipped; sampled one earned piece",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/survival_app.rs#L360-L405",
+      "proofs": [
+        {
+          "runs": [
+            "menu606L",
+            "menu606W",
+            "menu117W"
+          ],
+          "frames": [],
+          "facts": {
+            "menu.empty_armor_hover_receipts": "present"
+          },
+          "context": {},
+          "kind": "hover_only",
+          "via": "actual physical hover",
+          "scope": "four separate actual hint masks; NOT equip or protection evidence",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L300-L800"
+        },
+        {
+          "runs": [
+            "armor117L"
+          ],
+          "frames": [
+            "armor-02-in-feet-slot.png",
+            "armor-03-one-half-pip.png",
+            "armor-04-reopened-wearing.png",
+            "armor-05-returned-to-bag.png"
+          ],
+          "facts": {
+            "extension.report.os_input_digs": 96,
+            "extension.report.armor_points": [
+              0,
+              1,
+              1,
+              0
+            ],
+            "extension.report.earned_item": "minecraft:copper_boots",
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual boots reject chest, equip feet, live one half-pip, save/reopen wearing, unequip to bag and reopen. Head/legs equip untested; no armor damage-path claim",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-armor.py#L397-L439"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "furnace.hot.N": {
+      "action": "Transfer hotbar stack to/from thermal cursor",
+      "condition": "ordinary furnace open; 0..8",
+      "persistence": "close/reopen furnace during session + downstream owned boots in saved world; process-restart thermal state not isolated",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/normal_furnace_view.rs",
+      "proofs": [
+        {
+          "runs": [
+            "armor117L"
+          ],
+          "frames": [
+            "container-receipts.json",
+            "armor-01-crafted-not-equipped.png"
+          ],
+          "facts": {
+            "extension.report.os_input_digs": 96,
+            "extension.report.armor_points": [
+              0,
+              1,
+              1,
+              0
+            ],
+            "extension.report.earned_item": "minecraft:copper_boots",
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual copper source hotbar 7 and planks hotbar 1; furnace closed/reopened via normal UI; no claim in-progress furnace state survived process restart",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-armor.py#L410-L419"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "furnace.bag.N": {
+      "action": "Transfer storage stack to/from thermal cursor",
+      "condition": "ordinary furnace open; 0..26",
+      "persistence": "ordinary thermal storage transaction code; actual selected route uses only hotbar1/7, no bag click proven",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/normal_furnace_view.rs",
+      "proofs": [],
+      "native_keyboard": "unobserved"
+    },
+    "furnace.input": {
+      "action": "Put valid smelting source into furnace input",
+      "condition": "ordinary furnace open; compatible recipe",
+      "persistence": "close/reopen furnace during session + downstream owned boots in saved world; process-restart thermal state not isolated",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/normal_furnace_view.rs",
+      "proofs": [
+        {
+          "runs": [
+            "armor117L"
+          ],
+          "frames": [
+            "container-receipts.json",
+            "armor-01-crafted-not-equipped.png"
+          ],
+          "facts": {
+            "extension.report.os_input_digs": 96,
+            "extension.report.armor_points": [
+              0,
+              1,
+              1,
+              0
+            ],
+            "extension.report.earned_item": "minecraft:copper_boots",
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual transfer of 4 mined raw copper to input; furnace closed/reopened via normal UI; no claim in-progress furnace state survived process restart",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-armor.py#L410-L419"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "furnace.fuel": {
+      "action": "Put valid fuel into furnace fuel slot",
+      "condition": "ordinary furnace open; accepted fuel",
+      "persistence": "close/reopen furnace during session + downstream owned boots in saved world; process-restart thermal state not isolated",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/normal_furnace_view.rs",
+      "proofs": [
+        {
+          "runs": [
+            "armor117L"
+          ],
+          "frames": [
+            "container-receipts.json",
+            "armor-01-crafted-not-equipped.png"
+          ],
+          "facts": {
+            "extension.report.os_input_digs": 96,
+            "extension.report.armor_points": [
+              0,
+              1,
+              1,
+              0
+            ],
+            "extension.report.earned_item": "minecraft:copper_boots",
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "actual transfer of 3 planks as fuel; furnace closed/reopened via normal UI; no claim in-progress furnace state survived process restart",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-armor.py#L410-L419"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "furnace.output": {
+      "action": "Take actual available smelted result",
+      "condition": "ordinary furnace open; free destination and output",
+      "persistence": "close/reopen furnace during session + downstream owned boots in saved world; process-restart thermal state not isolated",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/normal_furnace_view.rs",
+      "proofs": [
+        {
+          "runs": [
+            "armor117L"
+          ],
+          "frames": [
+            "container-receipts.json",
+            "armor-01-crafted-not-equipped.png"
+          ],
+          "facts": {
+            "extension.report.os_input_digs": 96,
+            "extension.report.armor_points": [
+              0,
+              1,
+              1,
+              0
+            ],
+            "extension.report.earned_item": "minecraft:copper_boots",
+            "extension.native_reopens": "positive"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "physical L/R click",
+          "scope": "wait actual 4 ingots then take result; ingots used to craft earned boots; furnace closed/reopened via normal UI; no claim in-progress furnace state survived process restart",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-loop-armor.py#L410-L419"
+        }
+      ],
+      "native_keyboard": "unobserved"
+    },
+    "creative.item.N": {
+      "action": "Choose admitted cube into nonlocked active/free Creative hotbar slot; wheel/PgUp/PgDn pages, arrows/Enter also implemented",
+      "condition": "actual page, existing logical cell; page-local ID reused",
+      "persistence": "selected palette slot actual; full selection persistence across save not asserted",
+      "code": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/atomic-client/src/creative_palette.rs#L541-L586",
+      "proofs": [
+        {
+          "runs": [
+            "menu117W"
+          ],
+          "frames": [
+            "creative-view-bobbing/container-receipts.json"
+          ],
+          "facts": {
+            "creative.creative_choices": 99,
+            "creative.creative_selected_key": "present"
+          },
+          "context": {},
+          "kind": "sampled_action",
+          "via": "mouse",
+          "scope": "99 distinct presented cube keys in 3 pages, one actual chosen key, no proof all 99 chosen or original Creative parity",
+          "route": "https://github.com/RebelGun222/minecraft-for-rust/blob/b83bfde224c13e6d82dd6d24de87a37259220a35/.github/atomic-seeded-window.py#L560-L605"
+        }
+      ],
+      "native_keyboard": "actual wheel pages; Arrow/Enter code/unit only; no Tab navigation"
+    }
+  },
+  "aliases": {
+    "settings.option.4": "settings.sounds",
+    "settings.unavailable.4": "settings.sounds",
+    "settings.option.6": "settings.appearance",
+    "settings.unavailable.6": "settings.appearance",
+    "graphics.option.2": "graphics.render_distance",
+    "graphics.unavailable.2": "graphics.render_distance",
+    "graphics.option.3": "graphics.max_framerate",
+    "graphics.unavailable.3": "graphics.max_framerate",
+    "graphics.option.4": "graphics.vsync",
+    "graphics.unavailable.4": "graphics.vsync",
+    "graphics.option.5": "graphics.fullscreen",
+    "graphics.unavailable.5": "graphics.fullscreen",
+    "controls.option.1": "controls.mouse",
+    "controls.unavailable.1": "controls.mouse",
+    "controls.option.2": "controls.auto_jump",
+    "controls.unavailable.2": "controls.auto_jump",
+    "accessibility.option.0": "accessibility.narrator",
+    "accessibility.unavailable.0": "accessibility.narrator",
+    "accessibility.option.1": "accessibility.subtitles",
+    "accessibility.unavailable.1": "accessibility.subtitles",
+    "accessibility.option.2": "accessibility.high_contrast",
+    "accessibility.unavailable.2": "accessibility.high_contrast",
+    "accessibility.option.3": "accessibility.panorama_speed",
+    "accessibility.unavailable.3": "accessibility.panorama_speed",
+    "accessibility.option.5": "accessibility.damage_tilt",
+    "accessibility.unavailable.5": "accessibility.damage_tilt",
+    "accessibility.option.6": "accessibility.hide_lightning",
+    "accessibility.unavailable.6": "accessibility.hide_lightning",
+    "accessibility.option.7": "accessibility.distortion",
+    "accessibility.unavailable.7": "accessibility.distortion",
+    "accessibility.option.8": "accessibility.fov_effects",
+    "accessibility.unavailable.8": "accessibility.fov_effects",
+    "accessibility.option.9": "accessibility.notification_time",
+    "accessibility.unavailable.9": "accessibility.notification_time",
+    "graphics.fov": "settings.fov",
+    "create.commands@tab=more": "create.commands@tab=game",
+    "language.option.3": "language.font (conceptual successor; direct Unicode removed)",
+    "language.unavailable.3": "language.font (conceptual successor; direct Unicode removed)"
+  },
+  "pending": {
+    "menu117L": {
+      "commit": "117e577668ef30a611111f24a1ca85a55bac0e93",
+      "run": 52002515907,
+      "job": 160785861423,
+      "state": "pending at audit cut; not counted"
+    },
+    "armor117": {
+      "state": "Linux archive ingested; Windows armor not counted (no matching green ingested)"
+    }
+  }
+}
