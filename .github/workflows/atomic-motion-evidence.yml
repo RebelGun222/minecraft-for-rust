@@ -53,6 +53,8 @@ jobs:
           $archive=Join-Path $env:RUNNER_TEMP 'atomic-motion-mesa.7z'
           curl.exe -q -fsSL --retry 2 --max-time 90 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
           if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') {throw 'CI Mesa digest mismatch'}
+          $env:GALLIUM_DRIVER='llvmpipe'
+          $env:LIBGL_ALWAYS_SOFTWARE='true'
           foreach ($ver in 'baseline','candidate') {
             $cmd=(Resolve-Path "$ver/atomic-client/target/release/examples/motion_capture.exe").Path
             $parent=Split-Path $cmd
@@ -61,6 +63,9 @@ jobs:
             $p=Start-Process $cmd -ArgumentList 'results' -Wait -PassThru -NoNewWindow
             if ($p.ExitCode -ne 0) {throw "Capture failed: $ver $($p.ExitCode)"}
           }
+          python -m pip install Pillow
+          python candidate/tools/motion-probe264/compare_native.py results --frames-only
+          if ($LASTEXITCODE) {throw 'Windows frame and mechanics comparison failed'}
       - if: always()
         uses: actions/upload-artifact@v6
         with:

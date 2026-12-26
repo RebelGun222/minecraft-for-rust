@@ -28,6 +28,8 @@ assert ledger['held-dig-switch']['maximum_breaks']==1 and ledger['held-dig-switc
 assert ledger['view-wall']['third']>0
 assert ledger['bare-hit']['maximum_breaks']==0
 assert ledger['profile-walk']['third']>=24 and ledger['profile-walk']['first']>=32
+if '--frames-only' in sys.argv[2:]:
+ (out/'outcomes.json').write_text(json.dumps(ledger,indent=2));print(ledger);sys.exit(0)
 with subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1280x268','-r','40','-i','-','-an','-c:v','libx264','-crf','17','-pix_fmt','yuv420p',str(out/'motion-ABC.mp4')],stdin=subprocess.PIPE) as p:
  for m in mov:p.stdin.write(m.tobytes())
  p.stdin.close();assert p.wait()==0
