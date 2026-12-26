@@ -41,7 +41,45 @@ fn gradient(rect: Rect, top: Color, bottom: Color, bands: usize) {
         );
     }
 }
-fn background() { panorama::draw(); }
+// One capture per real pause, shared by every nested options renderer.
+thread_local! {
+    static PAUSED_FRAME: std::cell::RefCell<Option<Texture2D>> = const { std::cell::RefCell::new(None) };
+}
+pub(super) struct PauseBackground;
+impl PauseBackground {
+    pub(super) fn capture() -> Self {
+        // Called after the actual world draw, before Macroquad clears the next frame.
+        let image = get_screen_data();
+        let texture = Texture2D::from_image(&image);
+        texture.set_filter(FilterMode::Linear);
+        PAUSED_FRAME.with(|frame| {
+            debug_assert!(frame.borrow().is_none());
+            *frame.borrow_mut() = Some(texture);
+        });
+        Self
+    }
+}
+impl Drop for PauseBackground {
+    fn drop(&mut self) { PAUSED_FRAME.with(|frame| { frame.borrow_mut().take(); }); }
+}
+fn background() {
+    let paused = PAUSED_FRAME.with(|frame| {
+        let frame = frame.borrow();
+        let Some(texture) = frame.as_ref() else { return false; };
+        clear_background(BLACK);
+        // Macroquad screenshot data is GL bottom-up (Image::export_png
+        // flips it on disk). Render the uploaded pixels with flip_y.
+        let (w,h) = (screen_width(),screen_height());
+        let scale = (w / texture.width()).max(h / texture.height());
+        let size = vec2(texture.width()*scale,texture.height()*scale);
+        draw_texture_ex(texture,(w-size.x)*0.5,(h-size.y)*0.5,WHITE,DrawTextureParams{
+            dest_size:Some(size),flip_y:true,..Default::default()
+        });
+        draw_rectangle(0.,0.,w,h,Color::new(0.,0.,0.,0.60));
+        true
+    });
+    if !paused { panorama::draw(); }
+}
 fn size_to_fit(font: &Font, label: &str, size: f32, max: f32) -> u16 {
     let nominal = size.round().max(1.) as u16;
     let base = measure_text(label, Some(font), nominal, 1.).width.max(1.);

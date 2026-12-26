@@ -29,7 +29,6 @@ fn settings_rows(page:Page,prefs:&Options)->Vec<Row>{
     for row in &mut r {
         if let Some(Action::Open(p))=row.action {
             if !matches!(p,Page::Graphics|Page::Language|Page::Controls|Page::Bindings) {
-                row.action=None;
                 row.enabled=false;
                 row.detail.clear();
             }
@@ -39,7 +38,7 @@ fn settings_rows(page:Page,prefs:&Options)->Vec<Row>{
 }
 fn screen(page:Page)->&'static str{
     match page {Page::Pause=>"pause",Page::Settings=>"settings",Page::Graphics=>"graphics",
-        Page::Controls=>"controls",Page::Language=>"language",_=>"pause_subpage"}
+        Page::Controls=>"controls",Page::Language=>"language",Page::Bindings=>"bindings",Page::Packs=>"packs",_=>"pause_subpage"}
 }
 fn id(page:Page,i:usize,r:&Row)->String {
     if page==Page::Pause{return PAUSE_IDS[i].into();}
@@ -62,6 +61,7 @@ fn snapshot(page:Page,layout:&Layout,prefs:Options,rows:&[Row])->serde_json::Val
 }
 
 pub(super) async fn run(view:ClientView)->ReturnChoice {
+    let _background=theme::PauseBackground::capture();
     let fonts=Fonts::load();
     let mut prefs=Options{lang:if view.russian{Lang::Ru}else{Lang::En},fov:view.fov_degrees,scale:view.menu_scale};
     let paths=GamePaths::discover().ok();
@@ -143,6 +143,11 @@ mod tests {
             for other in &rows[i+1..]{assert!(!row.place.overlaps(&other.place));}
             assert_eq!(model::row_at(&rows,&layout,rect.center()),row.enabled.then_some(i));
         }
+        let settings=snapshot(Page::Settings,&layout,Options::default(),&settings_rows(Page::Settings,&Options::default()));
+        let packs=settings["controls"].as_array().unwrap().iter().find(|r|r["id"]=="settings.packs").unwrap();
+        assert_eq!(packs["enabled"],false);
+        let controls=snapshot(Page::Controls,&layout,Options::default(),&settings_rows(Page::Controls,&Options::default()));
+        assert!(controls["controls"].as_array().unwrap().iter().any(|r|r["id"]=="controls.bindings" && r["enabled"]==true));
         assert_eq!(snapshot(Page::Pause,&layout,Options::default(),&rows)["controls"][5]["id"],"pause.save_quit");
         for page in [Page::Settings,Page::Controls,Page::Graphics,Page::Language]{
             assert!(settings_rows(page,&Options::default()).iter().all(|r|r.action!=Some(Action::Open(Page::LocalRules))));

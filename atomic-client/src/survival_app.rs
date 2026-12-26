@@ -1166,7 +1166,11 @@ pub async fn play_with_profile(
             clear_input=crate::controls264::ACTIONS.iter().any(|(a,_)|crate::controls264::active().down(*a))
                 || is_key_down(KeyCode::Enter) || is_mouse_button_down(MouseButton::Left);
         }
-        if (return_to_client || !practice)
+        let pause_requested = view.pause_menu.is_some() && (return_to_client || !practice)
+            && menu.is_none()
+            && (!captured || !practice)
+            && is_key_pressed(KeyCode::Escape);
+        if !pause_requested && (return_to_client || !practice)
             && menu.is_none()
             && (!captured || !practice)
             && is_key_pressed(KeyCode::Escape)
@@ -1187,12 +1191,12 @@ pub async fn play_with_profile(
                 continue;
             }
         }
-        let mut switched = clear_input;
-        let dt = get_frame_time().clamp(0., 0.1);
+        let mut switched = clear_input || pause_requested;
+        let dt = if pause_requested {0.} else {get_frame_time().clamp(0., 0.1)};
         tick_carry += f64::from(dt) * 20.;
         let ticks = tick_carry as u16;
         tick_carry -= f64::from(ticks);
-        let escape = is_key_pressed(KeyCode::Escape);
+        let escape = !pause_requested && is_key_pressed(KeyCode::Escape);
         use crate::controls264::Action as Bind;
         let binds=crate::controls264::active();
         let e=!clear_input && binds.pressed(Bind::Inventory);
@@ -1225,7 +1229,7 @@ pub async fn play_with_profile(
             captured = false;
             capture(false);
             switched = true;
-        } else if is_key_pressed(KeyCode::Enter) && !captured && !state.vitals_dead() {
+        } else if !pause_requested && is_key_pressed(KeyCode::Enter) && !captured && !state.vitals_dead() {
             captured = true;
             capture(true);
             switched = true;
@@ -1437,14 +1441,14 @@ pub async fn play_with_profile(
             None
         };
         let existing_drops = state.drops.len();
-        let work = state.mine_with_grounded(
+        let work = if pause_requested { Mining::Idle } else { state.mine_with_grounded(
             &mut world,
             target.map(|(cell, _)| cell),
             held,
             selected,
             ticks,
             grounded,
-        );
+        ) };
         let mut action = match &work {
             Mining::Progress(..) => MotionAction::Mining,
             Mining::Broken => MotionAction::Broken,
@@ -1540,7 +1544,7 @@ pub async fn play_with_profile(
             eprintln!("Atomic normal furnace: produced {smelted}");
             message = format!("Smelted {smelted} item(s)");
         }
-        let taken = if !state.vitals_dead() && editor.is_none() && thermal_editor.is_none() {
+        let taken = if pause_requested {0} else if !state.vitals_dead() && editor.is_none() && thermal_editor.is_none() {
             if practice {
                 state.pickup(player.position().to_array(), ticks)
             } else {
@@ -1560,7 +1564,7 @@ pub async fn play_with_profile(
             }
             message = format!("Picked up {taken}");
         }
-        if practice && editor.is_none() && thermal_editor.is_none() && is_key_pressed(KeyCode::F5) {
+        if !pause_requested && practice && editor.is_none() && thermal_editor.is_none() && is_key_pressed(KeyCode::F5) {
             // Optional read-only native acceptance telemetry, from exactly the ray used for mining.
             // No simulation state, timing or input changes; never log names or profile paths.
             if practice && gui_probe {
@@ -1825,6 +1829,23 @@ pub async fn play_with_profile(
                 );
             }
             None => {}
+        }
+        if pause_requested {
+            food_use.cancel();
+            capture(false);
+            match crate::client_nav::ask_return(view).await {
+                crate::client_nav::ReturnChoice::Stay => {}
+                crate::client_nav::ReturnChoice::Leave => return,
+                crate::client_nav::ReturnChoice::Save => {player.remember(&mut world,yaw,pitch);match state.save(&world, &path) {
+                    Ok(()) => return,
+                    Err(e) => message = format!("Save failed: {e}"),
+                }},
+            }
+            capture(captured);
+            motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
+            if !practice {
+                continue;
+            }
         }
         next_frame().await;
         if gui_probe {

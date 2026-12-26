@@ -482,7 +482,9 @@ pub async fn play_with_profile(
             }
             _ => {}
         }
-        if world_input && (!captured || view.pause_menu.is_some()) && is_key_pressed(KeyCode::Escape) {
+        let pause_requested = world_input && view.pause_menu.is_some() && is_key_pressed(KeyCode::Escape);
+        let world_input = world_input && !pause_requested;
+        if world_input && !captured && is_key_pressed(KeyCode::Escape) {
             set_cursor_grab(false);show_mouse(true);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
@@ -591,7 +593,7 @@ pub async fn play_with_profile(
         }
 
         clear_background(Color::from_rgba(110, 150, 178, 255));
-        tick_carry += f64::from(get_frame_time().clamp(0., 0.1)) * 20.;
+        tick_carry += if pause_requested {0.} else {f64::from(get_frame_time().clamp(0., 0.1)) * 20.};
         let ticks = tick_carry as u16;
         tick_carry -= f64::from(ticks);
         let pose = motion.advance(MotionInput {
@@ -642,6 +644,25 @@ pub async fn play_with_profile(
             },
         );
         palette.draw(&layout, pointer, &textures, russian, ui_font);
+        if pause_requested {
+            set_cursor_grab(false);show_mouse(true);
+            match crate::client_nav::ask_return(view).await {
+                crate::client_nav::ReturnChoice::Stay => {}
+                crate::client_nav::ReturnChoice::Leave => return,
+                crate::client_nav::ReturnChoice::Save => {
+                    player.remember(&mut world,yaw,pitch);
+                    match save_creative_status(&world, &path, player.position()) {
+                        Ok(()) => return,
+                        Err(e) => status = format!("Save failed: {e}"),
+                    }
+                }
+            }
+            if view.pause_menu.is_some(){
+                set_cursor_grab(captured);show_mouse(!captured);
+                motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
+                continue;
+            }
+        }
         next_frame().await;
         probe.observe(player.position().to_array());
     }
