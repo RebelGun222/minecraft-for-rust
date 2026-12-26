@@ -1,0 +1,75 @@
+name: Atomic focused native Russian menu label and tooltip evidence
+on:
+  push:
+    branches: [atomic/survival-loop264]
+    # Activate this dedicated checkpoint only after the real hover helper is integrated.
+    paths: ['.github/ru-labels-checkpoint']
+permissions:
+  contents: read
+jobs:
+  ru-labels:
+    name: ${{ matrix.os }} · RU labels and tooltips only
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '2641704'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: rustup override set 1.101.0
+      - name: Build temporary runner binary only, never distribute
+        run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Native Linux desktop
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python -m pip install Pillow==12.0.0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xdotool xauth imagemagick libgl1-mesa-dri
+      - name: Native Windows desktop (CI-only Mesa)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir=Resolve-Path rebel-launcher/target/release
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-ru-labels-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive "-o$dir" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path "$dir/opengl32.dll")){throw 'CI Mesa unavailable'}
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Genuine Russian labels and popup tooltips, cancel-only disposable world
+        id: labels
+        timeout-minutes: 12
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-menu-ru-labels.py rebel-launcher/target/release/Atomic.exe evidence/ru-labels --with-tooltips
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-menu-ru-labels.py rebel-launcher/target/release/Atomic evidence/ru-labels --with-tooltips
+          fi
+      - name: Require sourced controls on the three actual target screens
+        if: steps.labels.outcome == 'success'
+        shell: bash
+        run: |
+          python -B .github/atomic_menu_contract264.py --proofs evidence/ru-labels/ru-label-outcomes.json --report evidence/ru-labels/documented-target-controls.json --require-case 'graphics:origin=title;language=ru' --require-case 'editworld:origin=solo;worlds=nonempty;language=ru' --require-case 'deleteconfirm:origin=solo;worlds=nonempty;language=ru'
+      - name: Retain unmodified native frames and observations, not executable or saves
+        if: ${{ !cancelled() && (steps.labels.outcome == 'success' || steps.labels.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-RU-labels-${{ runner.os }}-${{ steps.labels.outcome }}-${{ github.sha }}
+          path: evidence/ru-labels/
+          if-no-files-found: error
+          retention-days: 10
