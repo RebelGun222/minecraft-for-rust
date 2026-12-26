@@ -3,6 +3,7 @@ Seed and waypoints come from the actual collision/ray/pickup replay
 food264_seed2792_route. No injected inventory, terrain or health.
 """
 import math
+import json
 import os
 import re
 import time
@@ -152,6 +153,53 @@ def step_heading(px, pz, cell, observed_step=None):
     return min(angles,key=score)%(2*math.pi)
 
 
+def applied_walk(text):
+    """Only fully written post-physics receipts. A buffered OS event alone is not movement."""
+    for line in text.split("\n")[:-1]:
+        if not line.startswith("Atomic walk input: "):continue
+        fields=line[19:].split()
+        if len(fields)!=4 or fields[0] not in ("0","1"):continue
+        try: xyz=tuple(map(float,fields[1:]))
+        except ValueError: continue
+        if all(map(math.isfinite,xyz)):yield int(fields[0]),xyz
+
+
+def observed_forward(nav, lines, out, cell, before, heading, distance, jump):
+    """Drive physical Windows keys until the ordinary controller consumes them.
+    Real-time durations are only hard bounds on a stalled poll, not a movement
+    model. Shorter pulses must still have at least one applied key-down frame.
+    """
+    x,y,z=before[:3]
+    projection=lambda q:(q[0]-x)*math.sin(heading)-(q[2]-z)*math.cos(heading)
+    desired=min(.80,max(.045,distance-.065))
+    mark=len(lines());start=time.monotonic();consumed=None;goal=False
+    if jump:nav.key("space",True)
+    nav.key("w",True)
+    try:
+        while time.monotonic()-start<2.5:
+            for down,q in applied_walk(lines()[mark:]):
+                if not down:continue
+                consumed=q
+                if projection(q)>=desired:
+                    goal=True;break
+            if goal:break
+            # A jump/obstacle can prevent motion. Limit every real hold;
+            # use fresh traces to steer again; never accept stillness.
+            if consumed is not None and time.monotonic()-start>.75:break
+            time.sleep(.018)
+    finally:
+        nav.key("w",False)
+        if jump:nav.key("space",False)
+    def release():
+        return next((q for down,q in applied_walk(lines()[mark:]) if down==0),None)
+    released=nav.wait(release,f"no physical forward-up frame after {cell}: before={before[:3]} down={consumed}",seconds=5) if consumed is not None else None
+    with (Path(out)/"food-walk-steps.jsonl").open("a",encoding="utf8") as trace:
+        trace.write(json.dumps(dict(cell=cell,start=before[:3],down_pose=consumed,release_pose=released,goal=goal,requested_blocks=desired,wall_seconds=round(time.monotonic()-start,3)))+"\n")
+    if released is None:
+        raise AssertionError(("Windows game did not consume real forward input even once",cell,before[:3]))
+    return released
+
+
 def run(gui,win,log,out,win32,nav):
     def lines():
         return log() if callable(log) else Path(log).read_text(encoding="utf8",errors="replace")
@@ -202,13 +250,18 @@ def run(gui,win,log,out,win32,nav):
             heading=step_heading(px,pz,cell,observed_step if settle else None)
             nav.aim(heading,0.)
             jump=y-py>.5
-            if jump:nav.key("space",True)
-            try:nav.press("w",seconds=min(.24,max(.04,d/4.5)))
-            finally:
-                if jump:nav.key("space",False)
+            if win32:
+                # A short down/up pair can arrive between two software-GPU
+                # frames; use the post-physics witness instead of blind sleeps.
+                observed_forward(nav,lines,out,cell,(px,py,pz),heading,d,jump)
+            else:
+                if jump:nav.key("space",True)
+                try:nav.press("w",seconds=min(.24,max(.04,d/4.5)))
+                finally:
+                    if jump:nav.key("space",False)
             if jump or descending:time.sleep(.45)
-            elif not settle:time.sleep(.10)
-            if settle:
+            elif not settle and not win32:time.sleep(.10)
+            if settle or win32:
                 # Use a NEW complete sight receipt after key release. A
                 # stale sample cannot steer the next reverse impulse.
                 start=len(lines())

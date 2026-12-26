@@ -576,3 +576,30 @@ fn food264_native_step_down_requires_whole_body_to_clear_upper_support() {
     assert!(p.position().z+0.3<13.0 && dry_grounded(&p,&w));
     eprintln!("seed2792 source geometry: real native fixture {failed:?} waits unchanged, actual walk descends/settles at {:?}",p.position());
 }
+
+// Reproduce actual Win32 stops from the second food evidence on seed 2792.
+// An isolated geometry/controller test, not a replacement for native inputs.
+#[cfg(test)]
+#[test]
+fn food264_windows_approach_third_log_allows_a_grounded_west_step() {
+    use crate::{movement::Player,survival_app::{dry_grounded,ordinary_target}};
+    use macroquad::prelude::vec3;
+    let (mut w,mut state)=Survival::for_exploration(2792).unwrap();
+    for cell in [[2,17,13],[1,17,14],[0,17,15],[0,18,15]]{
+        assert_eq!(state.mine(&mut w,Some(cell),true,0,1000),super::Mining::Broken);
+        state.pickup([2.49,17.,14.55],100);
+    }
+    let stopped=vec3(2.0414,17.,14.5332);
+    let mut p=Player::at_world_spawn(&w,stopped).expect("real Win32 stop is grounded");
+    let yaw=4.7688_f32;
+    state.advance_vitals_player(&mut p,&w,vec3(yaw.sin(),0.,-yaw.cos()),false,0.10);
+    let q=p.position();
+    assert!(q.x>1.58 && q.x<1.61 && (q.z-14.508).abs()<0.010, "actual west step: {q:?}");
+    assert!(dry_grounded(&p,&w) && (q.y-17.).abs()<0.005);
+    let offset=vec3(0.5,19.5,15.5)-p.eye();
+    let ray=ordinary_target(&w,p.eye().to_array().map(f64::from),offset.to_array().map(f64::from)).unwrap();
+    assert_eq!(ray.cell,[0,19,15]);
+    assert_eq!(state.mine(&mut w,Some(ray.cell),true,0,1000),super::Mining::Broken);
+    assert_eq!(state.pickup(q.to_array(),100),1);
+    eprintln!("Seed 2792 real Win32 failure reproduced at {stopped:?}; next grounded input reaches {q:?}, sees and earns the third natural oak.");
+}

@@ -1154,6 +1154,8 @@ pub async fn play_with_profile(
     let mut previous_view=None;
     let sight_trace=gui_probe && world.terrain.is_some() && std::env::var("ATOMIC_TEST_SIGHT").as_deref()==Ok("1");
     let mut last_trace=-1f64;
+    let walk_receipts = sight_trace && world.terrain.as_ref().is_some_and(|t|t.seed()==2792);
+    let mut previous_forward=false;
     let mut report_geo_frame = gui_probe && geo_world;
     let mut probe=crate::exploration264::FrameProbe::new(&world);
     let mut dead_since=None::<f64>;
@@ -1298,6 +1300,18 @@ pub async fn play_with_profile(
                 player.tick(&world, dir, binds.pressed(Bind::Jump), dt);
             } else {
                 state.advance_vitals_player(&mut player,&world,dir,binds.pressed(Bind::Jump),dt);
+                // Read-only input probe in an opted-in QA world. The GPU may
+                // take longer than an entire synthetic tap between two frames.
+                // Record the actual consumed key and its post-physics feet;
+                // never enqueue a movement, alter dt, or move the character.
+                if walk_receipts {
+                    let forward=binds.down(Bind::Forward);
+                    if forward || previous_forward {
+                        let p=player.position();
+                        eprintln!("Atomic walk input: {} {:.4} {:.4} {:.4}", u8::from(forward),p.x,p.y,p.z);
+                    }
+                    previous_forward=forward;
+                }
             }
         }
         let air_before=state.air_supply();

@@ -24,6 +24,10 @@ def at_height(p,cell=CELL):
     return food.footprint_in_column(p,cell) and abs(p[1]-cell[1])<.04
 
 def self_test():
+    trace="Atomic walk input: 1 2.0414 17.0 14.5332\r\nAtomic walk input: 0 1.5921 17.0 14.5078"
+    assert list(food.applied_walk(trace))==[(1,(2.0414,17.,14.5332))]
+    assert list(food.applied_walk(trace+"\n"))[-1]==(0,(1.5921,17.,14.5078))
+    assert list(food.applied_walk("Atomic walk input: 1 nan 14 0\n"))==[]
     # Exact coordinates printed by the two native failures, and the
     # alternate final-height overshoot from the later Windows log.
     good=(3.4763,17.,12.6986)
