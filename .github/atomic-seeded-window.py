@@ -144,7 +144,7 @@ def run(exe,out,seed,mode,track=None,custom=False):
                 damaged=gui.wait_for(visible_hurt,'damaged B3 hearts not physically visible',4)
                 recovered=gui.wait_for(lambda:next((v for v in observed() if hurt[0]<v[0]<20),None),'no natural recovery',12)
                 fall_receipt={'physical_key':'D','hurt':hurt,'rendered':damaged,'later_recovered':recovered}
-            if track is not None or custom:
+            if '--skin-abc' in sys.argv[3:]:  # include a fresh default B with no override
                 (out/'profile-linked.json').write_text(json.dumps({'source':'synthetic asymmetric profile PNG' if custom else 'fresh profile, no skin override','track':track or 'default'}))
             # Occupancy in a save cannot prove the player sees a landscape. Reject monochrome worlds,
             # using a rectangle that excludes the hand, reticle and HUD; never modify the images.
