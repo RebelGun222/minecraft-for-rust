@@ -314,18 +314,29 @@ pub struct FrameState {
 // Hover must include disabled icons, independently of the actionable
 // hit-test. Keyboard tooltips follow actual enabled focus; unavailable
 // Friends does not become an additional focus stop or action.
-pub(super) fn icon_tooltip(
-    rows: &[Row], layout: &Layout, mouse: Vec2, focus: Option<usize>, lang: Lang,
-) -> Option<(Rect, String)> {
-    let row = rows.iter().find(|r| r.icon.is_some() && layout.rect(r.place).contains(mouse))
-        .or_else(|| focus.and_then(|i| rows.get(i)).filter(|r| r.enabled && r.icon.is_some()))?;
-    let text = if row.enabled {
-        row.visible_label(lang).to_owned()
+pub(super) struct IconTooltip<'a> {
+    pub id: &'a str,
+    pub anchor: Rect,
+    pub label: &'a str,
+    pub detail: Option<&'static str>,
+    pub trigger: &'static str,
+}
+pub(super) fn icon_tooltip<'a>(
+    rows: &'a [Row], layout: &Layout, mouse: Vec2, focus: Option<usize>, lang: Lang,
+) -> Option<IconTooltip<'a>> {
+    let hovered = rows.iter().find(|r| r.icon.is_some() && layout.rect(r.place).contains(mouse));
+    let (row,trigger) = if let Some(row) = hovered {
+        (row,"hover")
     } else {
-        format!("{} · {}", row.visible_label(lang),
-            lang.text("Недоступно в этой сборке", "Unavailable in this build"))
+        (focus.and_then(|i| rows.get(i)).filter(|r| r.enabled && r.icon.is_some())?,"focus")
     };
-    Some((layout.rect(row.place), text))
+    Some(IconTooltip {
+        id: &row.id,
+        anchor: layout.rect(row.place),
+        label: row.visible_label(lang),
+        detail: (!row.enabled).then(||lang.text("Недоступно в этой сборке","Unavailable in this build")),
+        trigger,
+    })
 }
 
 // Anchor the transient popup beside its icon (not a permanent second
@@ -350,16 +361,33 @@ fn tooltip_rect(anchor: Rect, dimensions: Vec2, screen: Vec2, k: f32) -> Rect {
         size.x, size.y,
     )
 }
-fn draw_icon_tooltip(font: &Font, layout: &Layout, anchor: Rect, label: &str) {
+fn draw_icon_tooltip(font: &Font, layout: &Layout, tip: &IconTooltip<'_>) -> Rect {
     let k = layout.scale;
     let screen = vec2(screen_width(), screen_height());
     let padding = 6. * k;
-    let size = size_to_fit(font, label, 12. * k, (screen.x - 18. * k).max(1.));
-    let bounds = measure_text(label, Some(font), size, 1.);
-    let r = tooltip_rect(anchor, vec2(bounds.width + 2. * padding, bounds.height + 2. * padding), screen, k);
+    let gap = 3. * k;
+    let max_width = (screen.x - 18. * k).max(1.);
+    let size = size_to_fit(font, tip.label, 12. * k, max_width);
+    let bounds = measure_text(tip.label, Some(font), size, 1.);
+    let secondary = tip.detail.map(|label| {
+        let size = size_to_fit(font,label,10.5*k,max_width);
+        (label,size,measure_text(label,Some(font),size,1.))
+    });
+    let width = secondary.as_ref().map_or(bounds.width, |(_,_,b)| b.width.max(bounds.width));
+    let height = bounds.height + secondary.as_ref().map_or(0., |(_,_,b)|gap+b.height);
+    let r = tooltip_rect(tip.anchor,vec2(width+2.*padding,height+2.*padding),screen,k);
     draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(20, 17, 27, 248));
     draw_rectangle_lines(r.x, r.y, r.w, r.h, k.max(0.75), Theme::BEVEL_TOP);
-    center(font, label, r.center(), size as f32, (r.w - 2. * padding).max(1.), Theme::FG);
+    let limit=(r.w-2.*padding).max(1.);
+    if let Some((label,detail_size,detail_bounds))=secondary {
+        center(font,tip.label,vec2(r.center().x,r.y+padding+bounds.height/2.),size as f32,limit,Theme::FG);
+        center(font,label,vec2(r.center().x,r.bottom()-padding-detail_bounds.height/2.),detail_size as f32,limit,Theme::MUTED);
+    } else {
+        center(font,tip.label,r.center(),size as f32,limit,Theme::FG);
+    }
+    // Return the same rectangle used by the actual draw, not a guessed
+    // independently computed automation target.
+    r
 }
 
 pub fn render(
@@ -450,26 +478,44 @@ pub fn render(
         );
 
     }
-    if let Some((anchor, tip)) = icon_tooltip(rows, layout, mouse_position().into(), state.focus, lang) {
-        draw_icon_tooltip(&fonts.ui, layout, anchor, &tip);
-    }
-    queue_probe(page,lang,layout,rows);
+    let tip=icon_tooltip(rows,layout,mouse_position().into(),state.focus,lang);
+    let drawn_rect=tip.as_ref().map(|tip|draw_icon_tooltip(&fonts.ui,layout,tip));
+    queue_probe(page,lang,layout,rows,state.focus,tip.as_ref().zip(drawn_rect));
 }
 
 thread_local! {
     static PENDING_PROBE:std::cell::RefCell<Option<String>>=const{std::cell::RefCell::new(None)};
     static LAST_PROBE:std::cell::RefCell<Option<String>>=const{std::cell::RefCell::new(None)};
 }
-fn queue_probe(page:Page,lang:Lang,layout:&Layout,rows:&[Row]){
-    if std::env::var("ATOMIC_GUI_PROBE").as_deref()!=Ok("1"){return}
+pub(super) fn rendered_snapshot(
+    page: Page, lang: Lang, layout: &Layout, rows: &[Row], focus: Option<usize>,
+    drawn: Option<(&IconTooltip<'_>,Rect)>,
+) -> serde_json::Value {
     let controls:Vec<_>=rows.iter().map(|row|{
         let r=layout.rect(row.place);
-        serde_json::json!({"id":row.id,"label":row.visible_label(lang),
+        let mut value=serde_json::json!({"id":row.id,"label":row.visible_label(lang),
             "detail":if row.icon.is_some(){""}else{row.visible_status(lang)},
             "presentation":if row.icon.is_some(){"icon"}else{"text"},
-            "rect":[r.x,r.y,r.w,r.h],"enabled":row.enabled,"selected":row.selected})
+            "rect":[r.x,r.y,r.w,r.h],"enabled":row.enabled,"selected":row.selected});
+        if let Some((tip,actual))=drawn.filter(|(tip,_)|tip.id==row.id){
+            value["tooltip"]=serde_json::json!(tip.label);
+            if let Some(detail)=tip.detail { value["tooltip_detail"]=serde_json::json!(detail); }
+            value["tooltip_rect"]=serde_json::json!([actual.x,actual.y,actual.w,actual.h]);
+            value["tooltip_trigger"]=serde_json::json!(tip.trigger);
+        }
+        value
     }).collect();
-    let snapshot=serde_json::json!({"screen":screen_id(page),"controls":controls,"language":lang.text("ru","en")}).to_string();
+    serde_json::json!({"screen":screen_id(page),"controls":controls,"language":lang.text("ru","en"),
+        "focus":focus.and_then(|i|rows.get(i)).filter(|row|row.enabled).map(|row|row.id.as_str())})
+}
+fn queue_probe(
+    page: Page,lang: Lang,layout: &Layout,rows: &[Row],focus: Option<usize>,
+    drawn: Option<(&IconTooltip<'_>,Rect)>,
+){
+    if std::env::var("ATOMIC_GUI_PROBE").as_deref()!=Ok("1"){return}
+    // Freeze the observation for this drawn frame. publish_probe emits it
+    // only after the caller's matching next_frame/present.
+    let snapshot=rendered_snapshot(page,lang,layout,rows,focus,drawn).to_string();
     PENDING_PROBE.with(|p|*p.borrow_mut()=Some(snapshot));
 }
 /// Observation-only: call immediately after the matching next_frame/present.
@@ -562,16 +608,34 @@ mod icon_tooltip_tests {
         let layout = Layout::new(1000., 680., 100);
         let point = |i: usize| layout.rect(rows[i].place).center();
         let outside = vec2(0., 0.);
-        for (lang, friends, enabled) in [
-            (Lang::Ru, "Друзья · Недоступно в этой сборке", "Смена языка"),
-            (Lang::En, "Friends · Unavailable in this build", "Language..."),
+        for (lang, friends, note, enabled) in [
+            (Lang::Ru, "Друзья", "Недоступно в этой сборке", "Смена языка"),
+            (Lang::En, "Friends", "Unavailable in this build", "Language..."),
         ] {
             assert!(icon_tooltip(&rows, &layout, outside, None, lang).is_none());
             assert!(icon_tooltip(&rows, &layout, outside, Some(friend), lang).is_none());
             let hovered = icon_tooltip(&rows, &layout, point(friend), None, lang).unwrap();
-            assert_eq!(hovered, (layout.rect(rows[friend].place), friends.to_owned()));
-            assert_eq!(icon_tooltip(&rows, &layout, outside, Some(language), lang).unwrap().1, enabled);
-            assert_eq!(icon_tooltip(&rows, &layout, point(language), None, lang).unwrap().1, enabled);
+            assert_eq!(hovered.anchor,layout.rect(rows[friend].place));
+            assert_eq!(hovered.label,friends);
+            assert_eq!(hovered.detail,Some(note));
+            assert_eq!(hovered.trigger,"hover");
+            let focused=icon_tooltip(&rows,&layout,outside,Some(language),lang).unwrap();
+            assert_eq!((focused.label,focused.detail,focused.trigger),(enabled,None,"focus"));
+            let hover=icon_tooltip(&rows,&layout,point(language),None,lang).unwrap();
+            assert_eq!((hover.label,hover.detail,hover.trigger),(enabled,None,"hover"));
+            // Pure unit fixture for the serialization contract: actual native
+            // rectangles must instead come from draw_icon_tooltip/present.
+            let drawn=Rect::new(100.,120.,200.,50.);
+            let frame=rendered_snapshot(Page::Title,lang,&layout,&rows,Some(language),Some((&hovered,drawn)));
+            assert_eq!(frame["focus"],"title.language");
+            let controls=frame["controls"].as_array().unwrap();
+            assert_eq!(controls.iter().filter(|r|r.get("tooltip").is_some()).count(),1);
+            assert_eq!(controls[friend]["tooltip"],friends);
+            assert_eq!(controls[friend]["tooltip_detail"],note);
+            assert_eq!(controls[friend]["tooltip_rect"],serde_json::json!([100.,120.,200.,50.]));
+            assert_eq!(controls[friend]["tooltip_trigger"],"hover");
+            let away=rendered_snapshot(Page::Title,lang,&layout,&rows,None,None);
+            assert!(away["controls"].as_array().unwrap().iter().all(|r|r.get("tooltip").is_none()));
             assert!(icon_tooltip(&rows, &layout, point(0), None, lang).is_none());
         }
     }

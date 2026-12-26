@@ -26,6 +26,19 @@ class Control:
     rect: tuple
     detail: str = ""
     selected: bool = False
+    presentation: str = "text"
+    tooltip: object = None
+    tooltip_detail: object = None
+    tooltip_rect: object = None
+    tooltip_trigger: object = None
+
+    def record(self):
+        value={"id":self.id,"label":self.label,"enabled":self.enabled,"rect":self.rect,
+               "detail":self.detail,"selected":self.selected,"presentation":self.presentation}
+        if self.tooltip is not None:
+            value.update(tooltip=self.tooltip,tooltip_rect=self.tooltip_rect,tooltip_trigger=self.tooltip_trigger)
+            if self.tooltip_detail is not None:value["tooltip_detail"]=self.tooltip_detail
+        return value
 
 @dataclass(frozen=True)
 class Menu:
@@ -33,9 +46,15 @@ class Menu:
     language: str
     controls: tuple
     offset: int
+    focus: object = None
 
     def control(self, name):
         return next((c for c in self.controls if c.id == name), None)
+
+def valid_rect(rect):
+    return (type(rect) is list and len(rect)==4
+            and all(type(v) in (int,float) and math.isfinite(v) for v in rect)
+            and all(v>=0 for v in rect[:2]) and all(v>0 for v in rect[2:]))
 
 def read_menus(text, *, start_offset=0):
     # The newline commits a complete eprintln! receipt. Parsing a partial
@@ -57,15 +76,30 @@ def read_menus(text, *, start_offset=0):
                 name,label,enabled,bounds = (c[k] for k in ("id","label","enabled","rect"))
                 detail,selected=c.get("detail"),c.get("selected",False)
                 if detail is None:detail=""
+                presentation=c.get("presentation","text")
+                tooltip,tooltip_detail=c.get("tooltip"),c.get("tooltip_detail")
+                tooltip_rect,tooltip_trigger=c.get("tooltip_rect"),c.get("tooltip_trigger")
+                has_fields=any(k in c for k in ("tooltip","tooltip_detail","tooltip_rect","tooltip_trigger"))
                 if (type(detail) is not str or type(selected) is not bool or type(name) is not str or not re.fullmatch(r"[a-z0-9_.-]+",name)
                         or name in ids or type(label) is not str or not label.strip()
-                        or type(enabled) is not bool or type(bounds) is not list
-                        or len(bounds) != 4 or any(type(v) not in (int,float) or not math.isfinite(v) for v in bounds)
-                        or any(v < 0 for v in bounds[:2]) or any(v <= 0 for v in bounds[2:])):
+                        or type(enabled) is not bool or not valid_rect(bounds) or presentation not in ("text","icon")):
                     raise ValueError("invalid or duplicate rendered control: "+str(name))
+                if has_fields and (presentation!="icon" or type(tooltip) is not str or tooltip!=label
+                        or not valid_rect(tooltip_rect) or tooltip_trigger not in ("hover","focus")
+                        or (enabled and "tooltip_detail" in c)
+                        or (not enabled and (type(tooltip_detail) is not str or not tooltip_detail.strip()))
+                        or (tooltip_trigger=="focus" and not enabled)):
+                    raise ValueError("invalid presented icon tooltip: "+str(name))
                 ids.add(name)
-                controls.append(Control(name,label,enabled,tuple(bounds),detail,selected))
-            yield Menu(screen,language,tuple(controls),offset)
+                controls.append(Control(name,label,enabled,tuple(bounds),detail,selected,presentation,
+                                        tooltip,tooltip_detail,tuple(tooltip_rect) if tooltip_rect else None,tooltip_trigger))
+            focus=row.get("focus")
+            if focus is not None and not any(c.id==focus and c.enabled for c in controls):
+                raise ValueError("invalid actual keyboard focus")
+            tips=[c for c in controls if c.tooltip is not None]
+            if len(tips)>1 or any(c.tooltip_trigger=="focus" and c.id!=focus for c in tips):
+                raise ValueError("ambiguous or stale presented tooltip")
+            yield Menu(screen,language,tuple(controls),offset,focus)
         except (ValueError, KeyError, TypeError, OverflowError) as e:
             # A fully terminated malformed receipt is a genuine probe defect.
             # Fail rather than silently reusing a previous valid page.
@@ -151,7 +185,7 @@ class MenuInput:
                     crop=f.convert("RGB").crop((math.floor(x),math.floor(y),math.ceil(x+rw),math.ceil(y+rh)))
                     assert max(ImageStat.Stat(crop).stddev)>2.,("blank ordinary control pixels",label,c.id)
         self.proofs.append({"screen":m.screen,"language":m.language,"frame":path.name,
-                            "controls":[{"id":c.id,"label":c.label,"enabled":c.enabled,"rect":c.rect,"detail":c.detail,"selected":c.selected} for c in m.controls]})
+                            "controls":[c.record() for c in m.controls]})
         return m
     def choose_world(self, expected_name, *, require_single=True):
         # A single click on one actual visible named row only selects it.

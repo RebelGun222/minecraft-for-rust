@@ -49,8 +49,12 @@ contexts, not the historical standalone/practice two-button dialog.
   button, Atomic uses its existing original Title Friends glyph (30x30
   in Atomic layout units) centered in the reduced strip. No permanent
   name/detail is painted. Its disabled local icon explains unavailability
-  on hover through a real anchored RU/EN tooltip; the shared icon renderer
-  also handles keyboard focus on enabled icons. The explanatory disabled
+  on hover through a real anchored RU/EN tooltip; the primary label is
+  independently rendered from the smaller unavailable note. The shared
+  icon renderer also handles keyboard focus on enabled icons. Its
+  observation-only receipt is emitted after present, names only the
+  actually drawn tooltip on its corresponding icon row, and includes the
+  actual returned draw rectangle; pointer-away removes these fields. The explanatory disabled
   Friends tooltip is an Atomic accessibility choice, not a claim of exact
   Java or Horizon tooltip parity. The disabled local Other Players icon
   visible in the donor is **intentionally not shown** by Atomic in its
@@ -106,3 +110,17 @@ exercise all 99 actual existing choices plus modal/input geometry. The
 separate native contract validator parsed the full table without injecting
 proofs. Actual native test receipts, Windows/Linux playability, and exact Java
 UI are not claimed on the basis of these local tests.
+
+
+The targeted native tooltip helper `.github/atomic-menu-hover264.py` consumes
+only that actual post-present observation and physical focused-client pointer
+movement / ordinary Tab. It preserves raw hover/focus/away PNGs, receipt
+offsets, pointer receipts, and rejected attempts. The seven screenshot gates
+check client consistency, the visible square icon and bounded disjoint popup,
+dark panel fill, primary glyphs, separate disabled note glyphs when applicable,
+visible outline, and disappearance of the popup pixels. Native text evidence
+is the actual rendered receipt; pixel masks are not OCR. Disabled Friends
+must be excluded from a complete physical Tab cycle; enabled Title icons
+must display their corresponding actual tooltip on keyboard focus and clear
+when focus leaves. The synthetic Python fixtures only exercise rejection
+logic; they are not native observations.

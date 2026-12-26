@@ -2,7 +2,6 @@
 //! implementation, compiled as its nested module to reuse the real theme,
 //! keyboard hit testing and options writer without parallel settings state.
 use super::*;
-use serde_json::json;
 
 fn row(place:Rect,ru:&'static str,en:&'static str,action:Option<Action>)->Row {
     Row{place,label:model::Label::new(ru,en),action,detail:String::new(),icon:None,enabled:action.is_some(),id:String::new(),selected:false,custom_label:None}
@@ -29,15 +28,9 @@ fn pause_rows()->Vec<Row>{
 fn settings_rows(page:Page,prefs:&Options)->Vec<Row>{
     model::options_page(page,prefs)
 }
+#[cfg(test)]
 fn snapshot(page:Page,layout:&Layout,prefs:Options,rows:&[Row])->serde_json::Value {
-    json!({"screen":model::screen_id(page),"language":prefs.lang.text("ru","en"),
-        "controls":rows.iter().map(|row|{
-            let rect=layout.rect(row.place);
-            json!({"id":row.id,"label":row.visible_label(prefs.lang),
-                "rect":[rect.x,rect.y,rect.w,rect.h],"enabled":row.enabled,
-                "detail":if row.icon.is_some(){""}else{row.visible_status(prefs.lang)},
-                "presentation":if row.icon.is_some(){"icon"}else{"text"},"selected":row.selected})
-        }).collect::<Vec<_>>()})
+    theme::rendered_snapshot(page,prefs.lang,layout,rows,None,None)
 }
 
 pub(super) async fn run(view:ClientView)->ReturnChoice {
@@ -52,9 +45,9 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
     let mut nav=Nav::new(Page::Pause);
     let mut input=Input::default();
     let mut note=String::new();
-    let mut previous=None;
     let probe=std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1");
     if probe{eprintln!("Atomic client pause screen: {:?}",nav.page());}
+    theme::reset_probe();
     // Do not process the same Esc press that opened the screen.
     next_frame().await;
     loop {
@@ -77,16 +70,10 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
                 theme::pack_lines(&fonts,&layout,&lines);
             }
         }
-        // A receipt describes only the rows actually submitted to the shared
-        // renderer; never accepts actions or adds hidden coordinates/buttons.
-        let receipt=probe.then(||snapshot(page,&layout,prefs,&rows));
+        // Same renderer and post-present receipt as Title. Never publish
+        // the independent pre-present snapshot of a possibly stale tooltip.
         next_frame().await;
-        if let Some(receipt)=receipt {
-            if previous.as_ref()!=Some(&receipt) {
-                eprintln!("Atomic menu frame: {receipt}");
-                previous=Some(receipt);
-            }
-        }
+        theme::publish_probe();
         match action {
             Some(Action::Stay)=>return ReturnChoice::Stay,
             Some(Action::Save)=>return ReturnChoice::Save,
@@ -96,7 +83,7 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
                 if probe{eprintln!("Atomic client pause screen: {:?}",nav.page());}
             }
             Some(Action::Open(Page::Bindings))=>{
-                if let Some(path)=&key_path {bindings::open(&fonts,prefs,path).await;input=Input::default();previous=None;}
+                if let Some(path)=&key_path {bindings::open(&fonts,prefs,path).await;input=Input::default();theme::reset_probe();}
                 else {note=prefs.lang.text("Не удалось открыть настройки управления","Could not open control settings").into();}
             }
             Some(Action::Open(Page::Packs))=>{
@@ -167,12 +154,23 @@ mod tests {
             let prefs=Options{lang,..Options::default()};
             let layout=Layout::new(1000.,680.,100);
             let hovered=theme::icon_tooltip(&rows,&layout,layout.rect(friend.place).center(),None,lang).unwrap();
-            assert_eq!(hovered.1,lang.text("Друзья · Недоступно в этой сборке","Friends · Unavailable in this build"));
+            assert_eq!(hovered.label,lang.text("Друзья","Friends"));
+            assert_eq!(hovered.detail,Some(lang.text("Недоступно в этой сборке","Unavailable in this build")));
+            assert_eq!(hovered.trigger,"hover");
             assert!(theme::icon_tooltip(&rows,&layout,Vec2::ZERO,None,lang).is_none());
             let frame=snapshot(Page::Pause,&layout,prefs,&rows);
             assert_eq!(frame["controls"][i]["presentation"],"icon");
             assert_eq!(frame["controls"][i]["detail"],"");
             assert_eq!(frame["controls"][i]["enabled"],false);
+            assert!(frame["controls"][i].get("tooltip").is_none());
+            // Pure receipt-schema unit fixture, not a presented native draw.
+            let r=Rect::new(550.,280.,230.,55.);
+            let observed=theme::rendered_snapshot(Page::Pause,lang,&layout,&rows,None,Some((&hovered,r)));
+            let controls=observed["controls"].as_array().unwrap();
+            assert_eq!(controls.iter().filter(|c|c.get("tooltip").is_some()).count(),1);
+            assert_eq!(controls[i]["tooltip"],hovered.label);
+            assert_eq!(controls[i]["tooltip_detail"],hovered.detail.unwrap());
+            assert_eq!(controls[i]["tooltip_rect"],serde_json::json!([550.,280.,230.,55.]));
         }
     }
     #[test]
