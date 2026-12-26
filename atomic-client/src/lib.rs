@@ -96,6 +96,8 @@ mod hotbar;
 mod materials;
 mod movement;
 mod motion;
+#[cfg(feature="motion-evidence")]
+pub use motion::capture as capture_motion_evidence;
 mod player_profile264;
 mod normal_crafting;
 mod normal_inventory_view;

@@ -1,0 +1,71 @@
+name: Atomic motion evidence (no release)
+on:
+  push:
+    branches: [atomic/motion-evidence-264]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '9990'
+    steps:
+      - uses: actions/checkout@v6
+        with: {path: candidate, persist-credentials: false}
+      - uses: actions/checkout@v6
+        with:
+          ref: f36783575701bb8c0667b1aa1209c902522185a6
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: python -B candidate/tools/motion-probe264/stage_baseline.py baseline
+      - name: Full client and launcher regression
+        working-directory: candidate
+        run: |
+          cargo +1.101.0 test --locked --manifest-path atomic-client/Cargo.toml
+          cargo +1.101.0 test --features integration-preview --locked --manifest-path rebel-launcher/Cargo.toml
+          python -B -m unittest discover -s tools
+      - name: Build both native capture programs
+        run: |
+          cargo +1.101.0 build --release --features motion-evidence --locked --manifest-path baseline/atomic-client/Cargo.toml --example motion_capture
+          cargo +1.101.0 build --release --features motion-evidence --locked --manifest-path candidate/atomic-client/Cargo.toml --example motion_capture
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends xvfb xdotool xauth imagemagick libgl1-mesa-dri ffmpeg
+          python -m pip install Pillow
+          cargo +1.101.0 build --release --locked --features integration-preview --manifest-path candidate/rebel-launcher/Cargo.toml
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' baseline/atomic-client/target/release/examples/motion_capture results
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' candidate/atomic-client/target/release/examples/motion_capture results
+          python candidate/tools/motion-probe264/compare_native.py results
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' python candidate/tools/motion-probe264/controls_native.py candidate/rebel-launcher/target/release/Atomic results/controls
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($ver in 'baseline','candidate') {
+            $cmd=(Resolve-Path "$ver/atomic-client/target/release/examples/motion_capture.exe").Path
+            $p=Start-Process $cmd -ArgumentList 'results' -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0) {throw "Capture failed: $ver $($p.ExitCode)"}
+          }
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: motion-evidence-${{ runner.os }}
+          path: |
+            results/motion-ABC.mp4
+            results/outcomes.json
+            results/keyframes/
+            results/controls/
+            results/**/frames.json
+            results/*/view-wall/012.png
+            results/*/bare-hit/007.png
+            results/*/held-dig-switch/018.png
+          if-no-files-found: warn
+          retention-days: 7

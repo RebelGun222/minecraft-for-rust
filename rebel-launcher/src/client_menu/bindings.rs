@@ -158,7 +158,7 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
                 if let Some(k) = physical {
                     if matches!(
                         k,
-                        Button::Key(KeyCode::F | KeyCode::F5 | KeyCode::F6 | KeyCode::F7 | KeyCode::Enter)
+                        Button::Key(KeyCode::F | KeyCode::F7 | KeyCode::Enter)
                     ) {
                         note = l
                             .text(

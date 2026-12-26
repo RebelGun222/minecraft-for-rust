@@ -393,7 +393,9 @@ impl Pose {
             return;
         }
         set_camera(&Foreground(screen_width() / screen_height().max(1.)));
-        avatar.forearm(self.grip);
+        if self.track == super::Track::Donor {
+            if self.held.is_none() {avatar.donor_bare(self.grip);}
+        } else {avatar.forearm(self.grip);}
         if let Some(item) = self.held {
             let model = match item {
                 Held::Stack(stack) if stack_model(stack).is_none() => carried(self.grip, stack),

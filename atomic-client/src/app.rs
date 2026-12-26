@@ -446,7 +446,7 @@ pub async fn play_with_profile(
             }
             _ => {}
         }
-        if world_input && return_to_client && !captured && is_key_pressed(KeyCode::Escape) {
+        if world_input && !captured && is_key_pressed(KeyCode::Escape) {
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
@@ -506,13 +506,6 @@ pub async fn play_with_profile(
             );
         }
         let pos = player.eye();
-        if world_input && is_key_pressed(KeyCode::F5) {
-            status = match save_creative_status(&world, &path, player.position()) {
-                Ok(()) => "World saved".into(),
-                Err(e) => format!("Save failed: {e}"),
-            };
-        }
-
         let active = world_input && captured && !just_grabbed;
         if active {
             avatar.controls(binds);
@@ -549,7 +542,7 @@ pub async fn play_with_profile(
             if edited {
                 action = if binds.pressed(Bind::Attack) { MotionAction::Broken } else { MotionAction::Placed };
                 geometry = mesh(&world, &textures);
-                status = "Edited; F5 to save".into();
+                status = "Edited; save from pause menu".into();
             }
         }
 
@@ -586,9 +579,9 @@ pub async fn play_with_profile(
             Color::from_rgba(13, 20, 28, 210),
         );
         let controls = if captured && player.flying {
-            "Fly: WASD Space/Shift | E bag | F5 save | F6 camera"
+            "Fly: WASD Space/Shift | E bag | Esc: pause / save"
         } else if captured {
-            "Walk: WASD Space | E bag | F5 save | F6 camera"
+            "Walk: WASD Space | E bag | Esc: pause / save"
         } else {
             if return_to_client {
                 "E: inventory | Enter: play | Esc: game menu"

@@ -880,7 +880,7 @@ fn furnace_panel(
         Color::from_rgba(244, 179, 104, 255),
     );
     draw_text(
-        "One item per action. E / Esc: close    F5: save",
+        "One item per action. E / Esc: close",
         x,
         y + 97. * k,
         15. * k,
@@ -1069,7 +1069,7 @@ pub async fn play_with_profile(
     let mut report_geo_frame = gui_probe && geo_world;
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
-        if return_to_client
+        if (return_to_client || !practice)
             && menu.is_none()
             && (!captured || !practice)
             && is_key_pressed(KeyCode::Escape)
@@ -1253,7 +1253,7 @@ pub async fn play_with_profile(
         let active = captured && !switched && menu.is_none();
         // Recovery flight has no physical support or normal jump context.
         let held = active && (practice || !player.flying) && binds.down(Bind::Attack);
-        if active {
+        if active && !practice {
             avatar.controls(binds);
         }
         if active && is_key_pressed(KeyCode::F7) {
@@ -1378,7 +1378,7 @@ pub async fn play_with_profile(
             }
             message = format!("Picked up {taken}");
         }
-        if editor.is_none() && thermal_editor.is_none() && is_key_pressed(KeyCode::F5) {
+        if practice && editor.is_none() && thermal_editor.is_none() && is_key_pressed(KeyCode::F5) {
             // Optional read-only native acceptance telemetry, from exactly the ray used for mining.
             // No simulation state, timing or input changes; never log names or profile paths.
             if practice && gui_probe {
@@ -1441,7 +1441,7 @@ pub async fn play_with_profile(
             Color::from_rgba(18, 23, 31, 213),
         );
         let hint = if !practice && return_to_client {
-            "LMB mine | RMB use | E inventory | F5 save | F6 view | Esc"
+            "LMB mine | RMB use | E inventory | Esc: pause / save"
         } else if !captured && menu.is_none() {
             if return_to_client {
                 "Enter: play | Esc: game menu | E: craft"

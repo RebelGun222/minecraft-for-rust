@@ -3,7 +3,7 @@
 use super::{GpuArt, Held, Pose, carried, display_item, glove, part, rgb, stack_model};
 use crate::{
     ClientView, World,
-    controls264::{ACTIONS, Bindings, Button},
+    controls264::{Action as Binding, Bindings},
     geometry::Aabb,
 };
 use ::image::RgbaImage;
@@ -148,13 +148,10 @@ impl Avatar {
             skin: pixels.and_then(Skin::new),
         }
     }
+    #[cfg(feature="motion-evidence")]
+    pub(crate) fn evidence_view(&mut self, n:usize) { self.view = [View::Eyes,View::Follow,View::Front][n]; }
     pub(crate) fn controls(&mut self, binds: Bindings) {
-        // Preserve F5 quicksave and any existing custom F6 binding.
-        if is_key_pressed(KeyCode::F6)
-            && !ACTIONS
-                .iter()
-                .any(|&(a, _)| binds.get(a) == Button::Key(KeyCode::F6))
-        {
+        if binds.pressed(Binding::Perspective) {
             self.view = self.view.next();
             if std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1") {
                 eprintln!("Atomic camera: {:?}", self.view);
@@ -208,12 +205,49 @@ impl Avatar {
         }
     }
 
+    pub(super) fn donor_bare(&self, m:Mat4) {
+        let size=vec3(0.25,0.75,0.25);
+        if let Some(s)=&self.skin { s.draw(Region::RightArm,m,size); }
+        else {
+            // Same original surveyor jacket + cuff colors on the classic rigid forearm.
+            part(m,Vec3::ZERO,size,rgb(29,123,132));
+            part(m,vec3(0.,-0.205,0.),vec3(0.252,0.085,0.252),rgb(255,165,50));
+            part(m,vec3(0.,-0.30,0.),vec3(0.252,0.15,0.252),rgb(43,55,65));
+        }
+    }
+
     pub(crate) fn draw(&self, pose: Pose, art: &GpuArt, first_person: bool) {
         if !pose.visible {
             return;
         }
         if first_person {
             pose.draw_hand(art, self);
+            return;
+        }
+        if let Some(b)=pose.donor_body {
+            let sizes=super::super::donor_pose::SIZES;
+            let regions=[Region::Head,Region::Body,Region::RightArm,Region::LeftArm,Region::RightLeg,Region::LeftLeg];
+            if let Some(s)=&self.skin {
+                for (i,r) in regions.into_iter().enumerate() { s.draw(r,b.pose[i],sizes[i]); }
+            } else {
+                // Existing original suit geometry/materials, reattached at donor part centers.
+                fn fit(m:Mat4, target:Vec3, original:Vec3, center:Vec3)->Mat4 {
+                    m*Mat4::from_scale(target/original)*Mat4::from_translation(-center)
+                }
+                suit(&Joints {
+                    head:fit(b.pose[0],sizes[0],vec3(0.441,0.414,0.424),Vec3::ZERO),
+                    chest:fit(b.pose[1],sizes[1],vec3(0.427,0.635,0.239),vec3(0.,0.325,0.)),
+                    right:fit(b.pose[2],sizes[2],vec3(0.20,0.68,0.20),vec3(0.,-0.24,0.)),
+                    left:fit(b.pose[3],sizes[3],vec3(0.20,0.68,0.20),vec3(0.,-0.24,0.)),
+                    legs:[4,5].map(|i|fit(b.pose[i],sizes[i],vec3(0.21,0.72,0.22),vec3(0.,-0.36,0.))),
+                });
+            }
+            if let Some(held)=pose.held {
+                let wrist=b.pose[2]*shift(0.,-sizes[2].y*0.5,0.);
+                let model=match held { Held::Stack(item) if stack_model(item).is_none() =>
+                    wrist*carried(Mat4::IDENTITY,item), _=>wrist*Mat4::from_scale(Vec3::splat(0.25)) };
+                display_item(model,held,art);
+            }
             return;
         }
         let joints = pose.body.joints(pose.held.is_some(), pose.lower);
