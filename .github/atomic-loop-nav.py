@@ -1,0 +1,84 @@
+"""Shared physical input and read-only observation for throwaway native Survival worlds."""
+from pathlib import Path
+import math,time,json,re
+class Nav:
+    def __init__(self,gui,win,log,out,win32,data,btn,seed):
+        self.gui=gui;self.win=win;self.log=log;self.out=out;self.windows=win32;self.data=data;self.btn=btn;self.seed=seed;self.gains=[.012,.012];self.pressed=set();self.buttons=set();self.reopens=0
+    def wait(self,fn,why,seconds=35):return self.gui.wait_for(fn,why,seconds)
+    time=staticmethod(time.monotonic)
+    def focus(self):
+        if self.windows:
+            import win32gui as g
+            if g.GetForegroundWindow()!=self.win:raise RuntimeError('game lost focus')
+        elif self.gui.xdo('getwindowfocus')!=str(self.win):raise RuntimeError('game lost focus')
+    def key(self,name,down):
+        self.focus();name=str(name).lower()
+        if self.windows:
+            import win32api as a,win32con as k
+            vk={'return':13,'enter':13,'escape':27,'space':32,'shift':16,'shift_l':16,'control':17,'ctrl':17,'control_l':17,'f5':116}.get(name)
+            if vk is None:
+                if len(name)!=1:raise KeyError(name)
+                vk=ord(name.upper())
+            a.keybd_event(vk,a.MapVirtualKey(vk,0),0 if down else k.KEYEVENTF_KEYUP,0)
+        else:
+            key={'return':'Return','enter':'Return','escape':'Escape','shift':'Shift_L','ctrl':'Control_L','control':'Control_L','f5':'F5'}.get(name,name)
+            self.gui.xdo('keydown' if down else 'keyup',key)
+        if down:self.pressed.add(name)
+        else:self.pressed.discard(name)
+    def press(self,name,seconds=.12):
+        self.key(name,True)
+        try:time.sleep(seconds)
+        finally:self.key(name,False)
+        time.sleep(.10)
+    def mouse(self,name,down):
+        self.focus();k={'left':1,'right':3,'middle':2};n=k[name]
+        if self.windows:
+            import win32api as a,win32con as w
+            d,u={'left':(w.MOUSEEVENTF_LEFTDOWN,w.MOUSEEVENTF_LEFTUP),'right':(w.MOUSEEVENTF_RIGHTDOWN,w.MOUSEEVENTF_RIGHTUP),'middle':(w.MOUSEEVENTF_MIDDLEDOWN,w.MOUSEEVENTF_MIDDLEUP)}[name];a.mouse_event(d if down else u,0,0,0,0)
+        else:self.gui.xdo('mousedown' if down else 'mouseup',n)
+        if down:self.buttons.add(name)
+        else:self.buttons.discard(name)
+    def release(self):
+        for k in list(self.pressed):self.key(k,False)
+        for k in list(self.buttons):self.mouse(k,False)
+    def pose(self):
+        obs=[l for l in self.log().splitlines() if l.startswith('Atomic sight:')]
+        if not obs:return None
+        v=obs[-1].split()[2:];return (*map(float,v[:5]),*map(int,v[5:]))
+    def move_relative(self,dx,dy):
+        self.focus()
+        if self.windows:
+            import win32api as a,win32con as w
+            a.mouse_event(w.MOUSEEVENTF_MOVE,dx,dy,0,0)
+        else:self.gui.xdo('mousemove_relative','--',dx,dy)
+    def aim(self,yaw,pitch,cell=None):
+        wrap=lambda x:(x+math.pi)%(2*math.pi)-math.pi
+        self.wait(self.pose,'no native camera/ray trace',20)
+        for _ in range(48):
+            p=self.pose();dx,dy=wrap(yaw-p[3]),pitch-p[4]
+            if cell is not None and tuple(p[5:])==tuple(cell):return p
+            if cell is None and abs(dx)<.022 and abs(dy)<.035:return p
+            mx=int(max(-80,min(80,round(.82*dx/self.gains[0]))));my=int(max(-55,min(55,round(-.82*dy/self.gains[1]))))
+            if mx==my==0:break
+            self.move_relative(mx,my);time.sleep(.50);q=self.pose()
+            for i,(px,d) in enumerate(zip([mx,my],[wrap(q[3]-p[3]),p[4]-q[4]])):
+                if abs(px)>=2 and .0005<d/px<.08:self.gains[i]=.25*self.gains[i]+.75*d/px
+        raise RuntimeError(('cannot physically acquire target',cell or [yaw,pitch],self.pose(),self.gains))
+    def frame(self,label):
+        if not re.fullmatch('[A-Za-z0-9_.-]{1,120}',label):raise ValueError(label)
+        self.gui.frame(self.out,self.win,label);return self.out/(label+'.png')
+    def read_save(self):
+        p=list(self.data.rglob('created/world-0001/world.json'));assert len(p)==1,p
+        d=json.loads(p[0].read_bytes());assert d['world']['terrain']['seed']==self.seed and d['version']==17
+        return d
+    def after(self,at,needle,secs=45):
+        return self.wait(lambda:needle in self.log()[at:],'new event absent: '+needle,secs)
+    def reopen(self):
+        self.release();at=len(self.log());self.gui.click(self.win,500,328);self.after(at,'Atomic client menu screen: Solo')
+        at=len(self.log());self.btn(4)
+        self.wait(lambda:'Atomic death screen: pending' in self.log()[at:] or f'Atomic seeded first frame: {self.seed} ' in self.log()[at:],'world did not reopen alive or dead',100)
+        self.reopens+=1;return self.read_save()
+    def save_and_reopen(self):
+        self.release();at=len(self.log());self.press('Escape');self.after(at,'Atomic client pause screen: Pause')
+        at=len(self.log());self.btn(2);self.after(at,'Atomic client menu: returned')
+        saved=self.read_save();assert self.reopen()==saved,'reopen changed the persisted world';return saved

@@ -57,7 +57,7 @@ else:
             img=ImageGrab.grab((x,y,x+w,y+h)).convert('RGB')
             if w<500 or h<300 or len(img.resize((160,100)).getcolors(16000) or [])<18:raise RuntimeError('blank/undersized '+label)
             img.save(out/(label+'.png'))
-def run(exe,out,seed,mode,track=None,custom=False):
+def run(exe,out,seed,mode,track=None,custom=False,extension=None):
     with tempfile.TemporaryDirectory() as td:
         home=Path(td); data=home/'data';data.mkdir()
         env=dict(os.environ,HOME=td,APPDATA=str(data),LOCALAPPDATA=str(data),USERPROFILE=td,XDG_DATA_HOME=str(data),XDG_CACHE_HOME=str(home/'cache'),XDG_CONFIG_HOME=str(home/'cfg'),ATOMIC_GUI_PROBE='1',LIBGL_ALWAYS_SOFTWARE='1')
@@ -76,7 +76,7 @@ def run(exe,out,seed,mode,track=None,custom=False):
             skin.save(profile/'skin.png')
             (profile/'settings.json').write_text(json.dumps({'Nickname':'AuditSkin','Skin':str(profile/'skin.png')}))
         log=home/'events.log'
-        if seed==2 and mode=='survival':env['ATOMIC_TEST_SIGHT']='1'
+        if mode=='survival' and (seed==2 or extension):env['ATOMIC_TEST_SIGHT']='1'
         def lines():return log.read_text(encoding='utf8',errors='replace')
         def event(s,count=1):return gui.wait_for(lambda:lines().count(s)>=count,f'missing #{count} {s}',125)
         with log.open('wb') as fp:child=subprocess.Popen([exe],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not WIN)
@@ -96,7 +96,7 @@ def run(exe,out,seed,mode,track=None,custom=False):
         try:
             launch=gui.find('^Atomic Preview');gui.click(launch,314,337);event('Atomic client menu screen: Title')
             win=gui.find('^Atomic Client')
-            if not WIN and seed==2 and mode=='survival':
+            if not WIN and seed==2 and mode=='survival' and not extension:
                 # Capture ONLY the disposable native game window. No desktop, music or injected frames.
                 rec=subprocess.Popen(['ffmpeg','-y','-hide_banner','-loglevel','error','-f','x11grab','-framerate','16','-window_id',str(win),'-draw_mouse','0','-i',os.environ['DISPLAY'],'-an','-c:v','libx264','-preset','veryfast','-crf','22','-pix_fmt','yuv420p','-movflags','+faststart',str(capture)],stdin=subprocess.PIPE)
                 time.sleep(.35)
@@ -123,6 +123,16 @@ def run(exe,out,seed,mode,track=None,custom=False):
             if mode=='survival':
                 hud_meters=hud_witness.read_meters(out/(label+'-spawn.png'))
                 assert hud_meters=={'heart_normal':20,'food':20},hud_meters
+            if extension is not None:
+                ns=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
+                nm=importlib.util.module_from_spec(ns);ns.loader.exec_module(nm)
+                nav=nm.Nav(gui,win,lines,out,WIN,data,btn,seed);nav.wait(nav.pose,'no fresh in-game pose')
+                try:receipt=extension.run(gui,win,lines,out,WIN,nav)
+                finally:nav.release()
+                assert isinstance(receipt,dict) and receipt and nav.reopens>=1,'normal save/reopen required'
+                (out/'outcomes.json').write_text(json.dumps({'source':'normal native OS input in a clean disposable launcher profile','seed':seed,'mode':mode,'host':'Windows' if WIN else 'Linux','report':receipt,'native_reopens':nav.reopens},indent=2))
+                print('Survival normal route',seed,receipt,flush=True)
+                return
             fall_receipt=None
             if mode=='survival' and seed==42:
                 # Actual slope next to this seed's default spawn. Digital input only; no teleport,
@@ -257,7 +267,11 @@ def run(exe,out,seed,mode,track=None,custom=False):
             child.wait(timeout=15)
 if __name__=='__main__':
     exe=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
-    if '--skin-abc' in sys.argv[3:]:
+    if '--loop' in sys.argv[3:]:
+        name=sys.argv[sys.argv.index('--loop')+1];assert name in ['air','death','food','armor']
+        ex=importlib.util.spec_from_file_location('atomic_case_'+name,Path(__file__).with_name('atomic-loop-'+name+'.py'))
+        mod=importlib.util.module_from_spec(ex);ex.loader.exec_module(mod);run(exe,out,mod.SEED,'survival',extension=mod)
+    elif '--skin-abc' in sys.argv[3:]:
         for n,track,custom in [('A','Integration',False),('B',None,False),('C','Authored',False),('B-profile',None,True)]:
             d=out/n;d.mkdir(exist_ok=True);run(exe,d,2,'survival',track,custom)
     else:
