@@ -29,7 +29,7 @@ function Test-CreativeMasonry264($Launcher) {
         $cube='atomic:andesite'
         $game=Start-Client $Launcher
         $w=$game.MainWindowHandle
-        $stock='Atomic GUI texture upload: block/andesite.png 32x32 rgba=3914734019e61115e67cbc03c5942d6990720c8782f4d6d6e97656e867795d4a'
+        $stock='Atomic GUI texture upload: block/andesite.png 64x64 rgba=c1c25629264adabb3a363973e3d55288b4e3b42916577b90e3290a662143b1f5'
         $textures=Get-MarkerCount $stock
         Select-World $w 1
         Wait-UpdateLog "$root/start.log" $stock ($textures+1)

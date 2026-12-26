@@ -159,7 +159,6 @@ pub fn block_pixels(art: &ArtInput, legacy: Option<&RgbaImage>, key: Key) -> Pix
     if let Some(rgba) = crate::ore_visual264::texture_pixels(key.relative_path()) {
         return Pixels { rgba, source: Source::LicensedDonor };
     }
-    if let Some(rgba)=crate::atelier264::pixels(key.relative_path()) {return Pixels {rgba,source:Source::Own};}
     let (tile, source) =
         built_in.map_or((fallback(key), Source::Placeholder), |t| (t, Source::Own));
     Pixels {
@@ -181,6 +180,19 @@ pub fn icon_pixels(art: &ArtInput, key: Key) -> Option<Pixels> {
                 rgba, source: Source::LicensedDonor,
             })
         })
+}
+
+fn equipment_pixels(art: &ArtInput, path: &str) -> Option<Pixels> {
+    // A stick and the two starter picks share the pack-aware icon map.
+    if ICONS.iter().any(|key| key.relative_path() == path)
+        || !crate::atelier264::ICONS.lines().any(|entry| entry == path)
+    {
+        return None;
+    }
+    let rgba = art.root.as_deref()
+        .and_then(|root| crate::resource_packs::read_owned_atelier_sprite(root, path))
+        .or_else(|| crate::atelier264::resources::pixels(path))?;
+    Some(Pixels { rgba, source: Source::Own })
 }
 
 // Deliberately exact full registry IDs, never prefixes or a name inferred
@@ -294,7 +306,6 @@ fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
 fn shared_resolved(art: &ArtInput, key: &str) -> Option<Pixels> {
     shared_block_pixels(art, key)
         .or_else(|| resource(key))
-        .or_else(|| crate::atelier264::pixels(key).map(|rgba| Pixels { rgba, source: Source::Own }))
         .or_else(|| expansion_placeholder(key).map(|rgba| Pixels { rgba, source: Source::Placeholder }))
 }
 
@@ -455,8 +466,7 @@ impl GpuArt {
                     pixels.source
                 );
             }
-            // One GL texture per visual key, so both a 16px Atomic face and
-            // a 32px pack face keep their bytes, nearest filter and edge clamp.
+            // Each face keeps its native resolution, nearest filter and edge clamp.
             (app::upload(&pixels.rgba), pixels.source)
         };
         let blocks = SURFACES
@@ -472,12 +482,10 @@ impl GpuArt {
             blocks,
             icons,
             vary_stock_grass: legacy.is_none() && own(art, Key::GrassTop).is_none(),
-            equipment: crate::atelier264::ICONS.lines().filter_map(|path|{
-                // The two starter picks and stick already use the pack-aware icon map.
-                if ICONS.iter().any(|k| k.relative_path() == path) { return None; }
-                let id=path.strip_prefix("item/")?.strip_suffix(".png")?;
-                let rgba=art.root.as_deref().and_then(|r|crate::resource_packs::read_owned_atelier_sprite(r,path)).or_else(||crate::atelier264::pixels(path))?;
-                Some((id,app::upload(&rgba)))
+            equipment: crate::atelier264::ICONS.lines().filter_map(|path| {
+                let id = path.strip_prefix("item/")?.strip_suffix(".png")?;
+                let pixels = equipment_pixels(art, path)?;
+                Some((id, app::upload(&pixels.rgba)))
             }).collect(),
             shared: HashMap::new(),
         }
@@ -593,8 +601,11 @@ mod shared_tests {
         for path in resources::paths() {
             let selected = if path.starts_with("item/") {
                 let key = ICONS.into_iter().chain(Key::ADDITIONAL_ITEM_FROM_PACK)
-                    .find(|key| key.relative_path() == path).expect(path);
-                icon_pixels(&art, key).expect(path)
+                    .find(|key| key.relative_path() == path);
+                match key {
+                    Some(key) => icon_pixels(&art, key).expect(path),
+                    None => equipment_pixels(&art, path).expect(path),
+                }
             } else if let Some(key) = SURFACES.into_iter().find(|key| key.relative_path() == path) {
                 block_pixels(&art, None, key)
             } else {
@@ -604,6 +615,36 @@ mod shared_tests {
             assert_eq!(selected.source, Source::Own, "{path}");
             assert!(selected.rgba == resources::pixels(path).unwrap(), "wrong tile: {path}");
         }
+    }
+
+    #[test]
+    fn equipment_keys_and_local_art_keep_their_own_slots() {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join("textures/item")).unwrap();
+        let art = ArtInput { root: Some(home.path().into()), ..ArtInput::default() };
+        let mut count = 0;
+        for path in crate::atelier264::ICONS.lines() {
+            if ICONS.iter().any(|key| key.relative_path() == path) {
+                assert!(equipment_pixels(&art, path).is_none());
+                continue;
+            }
+            let name = path.strip_prefix("item/").unwrap().strip_suffix(".png").unwrap();
+            let id = format!("minecraft:{name}");
+            let item = catalog().item_from_java(&id).expect(path);
+            assert_eq!(catalog().item(item).java_key, id);
+            assert!(item_block(item).is_none(), "{id}");
+            assert_eq!(equipment_pixels(&art, path).unwrap().rgba.dimensions(), (64,64));
+            count += 1;
+        }
+        assert_eq!(count, 53);
+        let path = "item/diamond_sword.png";
+        fs::write(home.path().join("textures").join(path), rgba_png(71)).unwrap();
+        let custom = equipment_pixels(&art, path).unwrap().rgba;
+        assert_eq!(custom.dimensions(), (16, 16));
+        assert!(custom.pixels().all(|px| px[0] == 71));
+        assert!(equipment_pixels(&art, "item/../diamond_sword.png").is_none());
+        assert!(equipment_pixels(&art, "item/diamond_axe.png").unwrap().rgba
+            == crate::atelier264::resources::pixels("item/diamond_axe.png").unwrap());
     }
 
     #[test]

@@ -54,3 +54,103 @@ ROW THREE from left: (1) broken piece of CHARCOAL, matte charred dark brown-blac
 ROW FOUR from left: (1) one long jagged violet AMETHYST SHARD pointing upward right, purple and lavender facets, (2) a plain thin brown wooden STICK diagonal bottom left to top right, (3) a rustic WOODEN PICKAXE with arched head all made of honey brown oak and handle pointing down-left (4) a gray STONE PICKAXE with rough chipped granite gray head and wooden handle pointing down-left. Both pickaxes distinctly double pointed.
 Every silhouette carefully designed, no background whatsoever, no words. Center each at 12.5%, 37.5%, 62.5%, 87.5% on each axis. Exact 4-by-4 equally spaced inventory icons, not Minecraft sprites, original designs.
 ```
+
+## Древесина, камень, цветные материалы и снаряжение
+
+Шесть дополнительных листов сгенерированы для Atomic. Для досок, кладки и окрашиваемых материалов ориентиром служил `terrain.png`, для металла и брони использован `loot.png`. Деревянные и каменные инструменты следуют формам нового листа металлических инструментов. Ниже приведены запросы и SHA-256 исходных листов до обработки. Файлы для запуска уже упакованы в репозитории.
+
+### timber.png · 1254×1254
+
+SHA-256 `849324b9067ea2d5753bd48e3ddb4f0a1864444d2864815f128937cbe56fb37a`
+
+```text
+Create a NEW square 4 by 4 atlas of 16 original game terrain textures for Atomic. Match the rich handcrafted crisp pixel-art style of the reference, particularly the oak plank texture in row two column three. Replace ALL cells with the materials below. Only flat tileable material faces, no objects, no perspective, no cube view. The 16 equal squares touch and fill the entire canvas, no margins, no grout between cells, no outlines around cells, no text, no letters or labels. Production sheet with EXACT 4 columns and 4 rows. Each tile full bleed to all edges. High quality readable voxel RPG pixel art designed for downsampling to 64x64 per tile, deliberate clusters of angular stepped pixels, deep material colors, subtle bevels, overhead diffuse light, no gradients, no glow, no vignettes. Do not turn individual boards into square frames.
+The top THREE rows are 12 types of wooden floor planks. Each cell shows FOUR equally tall HORIZONTAL courses of full length sawn planks. Use staggered butt joints, tiny pinholes, handsome long fibers, small knot or two, subtle nicks. Each species distinct. Keep the seams horizontal with equal spacing and small bevel at top.
+ROW 1 from left: (1) Spruce planks, rich toasted medium dark walnut brown, fine tight black-brown knots. (2) Birch planks very light warm pale straw and ivory with subtle flowing fine grain. (3) Jungle wood planks, dusty pinkish brown cinnamon with irregular darker grain. (4) Acacia wood planks deep vivid burnt orange with swirls.
+ROW 2: (1) Dark oak planks deep espresso dark chocolate brown, heavy grain. (2) Mangrove planks dark red brick russet with red swirling grain. (3) Cherry planks soft warm blush petal pink, rosewood knots. (4) Pale oak planks cool silvery near-white gray driftwood with tight subtle gray grain.
+ROW 3: (1) Bamboo planks, yellow-gold narrow strips of split bamboo in horizontal courses with a few staggered nodes and notches. (2) Crimson fungal planks, rich purple burgundy mulberry, wavering fibers. (3) Warped fungal planks, deep saturated blue-green teal with wavy turquoise grain. (4) Poplar planks warm light khaki yellow with a hint of pale sage olive and darker tiny eyes.
+ROW 4, no wood here: (1) Chiseled stone bricks with ancient concentric stepped square geometric decorative engraving on neutral charcoal-gray cut rock, no face. (2) Ruddy tan dried mud bricks with straw flecks, staggered three horizontal courses. (3) Porous End stone, light butter-yellow with faint olive pitted holes scattered on softly angular rocky surface. (4) End stone bricks, light cream buttery-yellow staggered stone masonry with warm chiseled bevels, 3 courses.
+```
+
+### masonry.png · 1254×1254
+
+SHA-256 `fe655c019557a5217bb79a5c5b6c01ba5eba074248d45fc20edb75ea1d2f6550`
+
+```text
+Create a completely NEW original square seamless game material texture sheet for Atomic, following the style of the supplied outdoor materials. REPLACE ALL reference cells with the following EXACT FIVE COLUMNS BY FIVE ROWS GRID of 25 equal-sized stone surface textures. No border gaps, no dividing lines or frames. Align every column and row perfectly. Every square flat front-on with its own texture running right to the edges of the cell. No cube illustrations. Rich handcrafted pixel art for 64x64 tiles, dimensional angular facets, subtle chiseled highlights, shaded dark fissures in joints. Small bright polished glints but diffuse lighting. No text.
+ROW ONE, 5 polished full smooth wall faces, no seams or bricks, slight directional crystalline grain with restrained reflections.
+1) Polished granite, warm salmon brown with dark flecks. 2) Polished diorite, white with gray-black speckles. 3) Polished andesite, medium ash gray with pepper. 4) Polished tuff, distinct mossy green gray large grains. 5) Tuff BRICKS staggered, visible dark joints and mossy gray-green color.
+ROW TWO, 5 dark blue-gray layered slate variants.
+1) Polished deep slate, one smooth full blue charcoal slab with horizontal laminations. 2) Deep slate bricks in 3 horizontal offset courses. 3) The same slate bricks with obvious jagged cracks splitting the bricks diagonally. 4) Slate tiles, 4 rows of neat small dark blue-gray squared tiles. 5) Same small slate tiles but fractured and visibly cracked.
+ROW THREE, 5 deep rich purple-black volcanic and deep red materials.
+1) Polished black volcanic stone with dark violet reflective veins, single seamless slab. 2) Polished purple-black stone bricks. 3) Same purple-black polished bricks but with pronounced diagonal fractures. 4) Deep dark dried-blood maroon thin staggered fortress bricks. 5) Same maroon brickwork with visible torn, cracked edges.
+ROW FOUR, 5 materials, in order: 1) Saturated deep fire red fortress bricks. 2) Rough bright snowy white calcite with milky blocky raw crystal facets. 3) Polished white calcite slab, pearly limestone with ivory veins, no seams. 4) Staggered milky white polished calcite stone bricks with light gray mortar. 5) Rough vivid vermilion cinnabar with dark red chunky scarlet stone crystals.
+ROW FIVE, 5 materials, in order: 1) Polished cinnabar seamless sleek smooth cinnabar slab with veins of red, bright orange and deep red. 2) Cinnabar bricks in fiery vermilion. 3) Rough yellow sulfur stone with bright chunky lemon yellow crystal facets and ochre shadow. 4) Polished sulfur stone, smooth golden lemon slab with pale veins, no bricks. 5) Bright sulfur yellow bricks with ochre recessed seams.
+Keep rows and columns exactly 5 and 5. Every texture is only a flat edge-to-edge material, full bleed.
+```
+
+### dyes.png · 1254×1254
+
+SHA-256 `63331df04d136a44f945270cbbd4f52c559c000006ff225c1e0cdffcbd1011e8`
+
+```text
+Create a completely NEW square game material sheet for the same Atomic hand-pixelled voxel fantasy game. Replace every old cell. The grid is now a simple TWO columns by TWO rows grid. Four equal squares of perfectly flat, front-on seamless surface material filling the image. Absolutely no seams, dividers, text, borders, edges of tiles, frames, side faces or perspective. 4 full-bleed square albedo texture samples. Use artistic stepped pixel clusters and keep contrast legible at 64x64. Even diffuse light throughout with natural small shadow details, no lighting gradients. Each surface evenly busy all the way to the corners, tileable on both axes.
+TOP LEFT quadrant: Warm white ivory dense spun SHEEP WOOL with tightly curled clusters of plush woolly fleece seen very close up. Strong pixelated rounded tufts like tightly packed little curls of yarn, about 12 little tufts across this cell. Soft medium gray shadows in the nooks, creamy highlights. No knit patterns.
+TOP RIGHT quadrant: medium cool gray fine cast CONCRETE. An even smooth unbroken slab with very subtle trowel noise and sparse tiny pinholes, tiny scattered specks of charcoal and pale aggregate. Fine and clean, no cracks.
+BOTTOM LEFT quadrant: flat unglazed light tan fired CLAY. Soft subtle sinuous horizontal wavy strata flowing from edge to edge in the clay, low contrast, matte hand-worked striations with small variations, only a few grains. No brickwork or cracks.
+BOTTOM RIGHT quadrant: natural unglazed matte solid baked red ochre TERRACOTTA, warm burnt sienna orange-brown with subtle flowing fired mineral marbling, small pores and scattered fired dark ochre particles. No bricks. No cracks.
+Exactly FOUR distinct surfaces, 2 by 2.
+```
+
+### starter.png · 1774×887
+
+SHA-256 `13e55575e07e8a656ca2f75d467bfbb20e3e650dadd0dcc9ad7c18b29e92c2ba`
+
+```text
+Make a new WIDE LANDSCAPE inventory sheet with exactly 8 distinct items for the same Atomic game as the reference. Use the same chunky crisp fantasy pixel art, bold edge glints, deep dark outlines, proportions and matching silhouettes as the reference, but ONLY the earthiest two material sets. Transparent background. Canvas aspect 2:1, four equal columns, two equal rows. Each icon centered in its own equal square cell with 10 percent transparent padding on every side. Wide clear gaps, every object in full, handles completely visible and none touching. No lighting effects outside the objects. No text or borders, no grid strokes or drop shadows. 45-degree diagonal handles pointing towards lower left, heads upper right. These basic starter tools are primitive, handcrafted with wooden handles, visible grain and tight hemp bindings. No metal, no gemstones.
+TOP ROW, 4 tools from left to right. All made from honey-colored warm golden brown oak including their blades, carved wood bevels and a few fiber lines:
+1) wooden axe with broad single chopping edge. 2) Spade with rounded wooden shovel head. 3) Simple right angled gardening hoe with very slender long haft and a single short narrow perpendicular wooden blade. 4) Long straight wooden sword with neat wood cross guard, beveled double-edged blade and dark brown grip.
+BOTTOM ROW, 4 tools in same order, with dark-to-medium gray rough chipped flint STONE blades and heads flecked with pale gray highlights, hemp wrapping, same warm brown wooden handles:
+1) chipped flint stone woodcutter's axe, broad single head. 2) Flint shovel with rounded spade head. 3) Stone gardening HOE with long slender haft and short perpendicular narrow slate blade only on ONE side. 4) Stone sword with weathered dark gray chipped blade, clear guard and wooden grip.
+Four columns in the order AXE SHOVEL HOE SWORD. Two rows. No pickaxes.
+```
+
+### metal.png · 1254×1254
+
+SHA-256 `c75e9d0a7692eeb9684eb386c3b19a8da755e50b6b8769745b80604c02e64dfe`
+
+```text
+Design a new high quality original transparent background sprite sheet for the same Atomic voxel fantasy RPG. Reference shows the artistic style for loot and starter picks. Replace every cell, new grid size. EXACTLY FIVE EQUAL COLUMNS and FIVE EQUAL ROWS of separate centered tool icons in a SQUARE. 25 icons total, evenly spaced exactly within five rows. No text, no labels, no badges, no panels, no visible grid, no scenery or glow, alpha transparency in every gap. ONE WHOLE ISOLATED OBJECT per slot, leaving a clear 9% transparent margin inside each slot. No touching, no cropped handles. The columns must stay in exactly the same order in every row. Each column has a very different and legible silhouette. Beautiful bold hand-pixeled RPG pixel art with stepped pixel contours, deep dark 2px colored outlines, big angular planes of color, brightest tiny sharp upper edge glints, shadows underneath and individual leather wrappings and studs. Each icon to read at 32px. All tools lean at 45 degrees, their walnut wood and leather grips pointing towards bottom LEFT, tool heads towards upper RIGHT. Shape and construction always match from row to row. No magic, no floating specks.
+COLUMNS from left to right:
+Column 1 PICKAXE with twin long tapering curved points on both sides of the haft, like the two reference picks in bottom row.
+Column 2 one-handed broad woodcutter's AXE, hefty single flared wedge blade with one sweeping silver-sharp edge.
+Column 3 digging SHOVEL with a broad rounded spade and raised central ridge.
+Column 4 small garden HOE with a single narrow straight flat blade hooked down from top of a very long narrow handle like a right angle. NOT a pickaxe, only one thin offset tine, no rear blade.
+Column 5 long double-edged SWORD pointing up right with cross guard, leather hilt, pommel, pointed straight blade and central beveled ridge.
+ROWS from top to bottom are five material sets. Color the full head/blade distinctly.
+ROW 1 bright orange COPPER pickaxe, axe, shovel, hoe, sword. Warm orange reflective copper faces with one tiny turquoise verdigris rivet.
+ROW 2 bright silver polished cold IRON pickaxe, axe, shovel, hoe, sword. White highlights with steely gray shadows.
+ROW 3 rich yellow GOLD pickaxe, axe, shovel, hoe, sword. Brilliant yellow gold bevels with amber shadows.
+ROW 4 luminous blue cyan DIAMOND pickaxe, axe, shovel, hoe, sword. Faceted ice turquoise with pale aqua highlights and sapphire shadows.
+ROW 5 dark obsidian alloy pickaxe, axe, shovel, hoe, sword. Blackened gunmetal with muted violet highlights, sharp lavender glints and a small rose-gold rivet.
+Absolutely 5x5 icons. Fill the square evenly.
+```
+
+### armor.png · 1122×1402
+
+SHA-256 `761fdaa67b8967119d1f8d8b1f6a5712f16039b078b1612f0d3f36d83562352e`
+
+```text
+Make an entirely new inventory sprite sheet for Atomic using the attached loot art as a style and material reference. A VERTICAL 4:5 portrait rectangle. EXACT grid FOUR columns wide by FIVE rows tall, 20 isolated fantasy armor icons total. Transparent empty background. No grid, frames, drop shadows, text, swatches, numbers, humans or mannequins. Every cell has exactly one centered wearable item (boots are one pair), and 9% of the cell remains transparent margin on all four sides. All twenty icons complete, no touching, no cropping. Perfectly aligned clean orthographic front view. Premium cohesive epic medieval fantasy pixel art with bold chunky stepped clusters, deep colored outlines, strong bevels, broad polished planes and small bright angular specular highlights along top left edges. Tiny leather straps with rivets, a formal etched line or two, no other embellishments. Keep purposeful clean shapes legible at icon scale. No floating extras.
+Every row contains, left to right, exactly these four DISTINCT equipment slots from one matching armor set:
+FIRST COLUMN = one armored HELMET with brow ridge, cheek guards and dark empty T opening.
+SECOND COLUMN = one solid broad armored CHESTPLATE with matching pauldrons, angular breastplate, at waist ends in small V, no arms, no head.
+THIRD COLUMN = one pair of full long LEG ARMOR trousers with belt, two distinct symmetrical plated trouser legs, cut off straight at ankles with a gap between, no feet.
+FOURTH COLUMN = matching pair of short armored BOOTS placed slightly offset beside one another, both toes visible pointing left, soles, no legs. All boot pairs stay within their own cell.
+ROW 1: COPPER helmet, copper chestplate, copper leg armor, pair of copper boots. Bright fiery orange copper with deep bronze shadows and a tiny teal stud.
+ROW 2: IRON helmet, iron chestplate, iron leg armor, pair of iron boots. Gleaming white silver steel, dark cold gray shadows.
+ROW 3: GOLD helmet, golden chestplate, golden leg armor, pair of golden boots. Brilliant rich yellow gold with amber shadows.
+ROW 4: DIAMOND helmet, diamond chestplate, diamond leg armor, pair of diamond boots. Faceted saturated light blue cyan crystal with brilliant aqua highlights and sapphire shadows.
+ROW 5: BLACKENED ALLOY helmet, blackened alloy chestplate, blackened alloy leg armor, pair of blackened alloy boots. Very dark obsidian gunmetal with smoky violet bevels and thin lavender glints, tiny rose-gold studs.
+Use 4 columns by 5 rows of evenly spaced icons to fill portrait canvas.
+```

@@ -324,7 +324,8 @@ function Test-LocalPacks($Game,$Launcher) {
     $bw=$bad.MainWindowHandle
     Wait-UpdateLog "$root/start.log" 'Atomic resources: Invalid 0/12' ($n+1)
     Select-World $bw 1
-    Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 16x16 / LicensedDonor'
+    if ($integration) {Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 64x64 / Own'}
+    else {Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/coal_ore.png / 16x16 / LicensedDonor'}
     if ((Get-FileHash $canonical).Hash -ne $badHash -or (Get-FileHash $world).Hash -ne $worldBefore) {
         throw 'Invalid package blocked play or changed existing files'
     }
@@ -353,7 +354,7 @@ function Test-LocalPacks($Game,$Launcher) {
     foreach ($key in @('block/coal_ore','block/iron_ore','block/crafting_table_top','block/crafting_table_front','block/crafting_table_side','item/wooden_pickaxe')) {
         Wait-UpdateLog "$root/start.log" "Atomic game texture: $key.png / 32x32 / LocalPack"
     }
-    if ($integration) {Wait-UpdateLog "$root/start.log" 'Atomic GUI texture upload: block/cobblestone.png 32x32 rgba=e2a24da583619b8900baca5ac73b98a5417b57dc7d36dcd803bbec1ef19fbe66'}
+    if ($integration) {Wait-UpdateLog "$root/start.log" 'Atomic GUI texture upload: block/cobblestone.png 64x64 rgba=1b7de9724ad8d49aca53c5773c177a645f10686ee187e884c57333b5a4da6633'}
     else {Wait-UpdateLog "$root/start.log" 'Atomic game texture: block/cobblestone.png / 16x16 / Placeholder'}
     Start-Sleep -Milliseconds 750
     Save-ClientScreenshot $pw 'Atomic-821-synthetic-ore-render' -RequireSyntheticOre
