@@ -375,13 +375,31 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                     delta=ImageStat.Stat(ImageChops.difference(ru.convert('RGB').crop(box),en.convert('RGB').crop(box))).mean
                     assert max(delta)>1,('rendered language did not change',delta)
             def field(screen,id,value):
+                # The ordinary editor's actual post-present detail contains
+                # a caret only while the physical click owns text focus.
+                # Do not type into a prior frame on a coarse native renderer.
+                caret='▏'
                 at=panel.click(screen,id)
+                focused=panel.wait(screen,after=at,predicate=lambda m:bool(
+                    m.control(id) and m.control(id).detail.endswith(caret)))
+                typed_at=panel.mark()
                 if not value:
                     control_chord('a');gui.press('BackSpace')
                 else:
-                    for key in value:gui.press('minus' if key=='-' else key)
+                    for key in value:gui.press({'-':'minus',' ':'space'}.get(key,key))
+                active_value=value+caret
+                # Ctrl+A/Backspace on an already empty field need not generate
+                # a new identical snapshot. Otherwise require new real text.
+                panel.wait(screen,after=0 if focused.control(id).detail==active_value else typed_at,
+                           language=focused.language,predicate=lambda m:bool(
+                               m.control(id) and m.control(id).detail==active_value))
+                # Enter must close the editing caret, not start a world.
+                # A blank seed shows the genuine localized Random placeholder.
+                committed=panel.mark()
+                expected=('Случайно' if focused.language=='ru' else 'Random') if id=='create.seed' and not value else value
                 gui.press('Return')
-                m=panel.wait(screen,after=at,predicate=lambda m:bool(m.control(id) and m.control(id).detail.strip()==value))
+                m=panel.wait(screen,after=committed,language=focused.language,predicate=lambda m:bool(
+                    m.control(id) and m.control(id).detail==expected))
                 assert 'Atomic client world:' not in lines()[at:],('field Enter started a game',screen,id)
                 return m
             def create_named(name,mode,seed,*,full=False,capture=True):
