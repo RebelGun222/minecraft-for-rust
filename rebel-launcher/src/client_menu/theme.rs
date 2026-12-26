@@ -355,11 +355,15 @@ fn tooltip_rect(anchor: Rect, dimensions: Vec2, screen: Vec2, k: f32) -> Rect {
     } else {
         (anchor.center().x - size.x / 2., anchor.bottom() + gap)
     };
-    Rect::new(
-        x.clamp(margin, (screen.x - margin - size.x).max(margin)),
-        y.clamp(margin, (screen.y - margin - size.y).max(margin)),
-        size.x, size.y,
-    )
+    let x = x.clamp(margin, (screen.x - margin - size.x).max(margin));
+    let y = y.clamp(margin, (screen.y - margin - size.y).max(margin));
+    // Snap the actual panel to whole framebuffer pixels. A fractional
+    // rectangle-lines stroke can fall between pixel centers on either side.
+    let left = x.floor();
+    let top = y.floor();
+    let right = (x + size.x).ceil().min(screen.x.floor());
+    let bottom = (y + size.y).ceil().min(screen.y.floor());
+    Rect::new(left, top, right-left, bottom-top)
 }
 fn draw_icon_tooltip(font: &Font, layout: &Layout, tip: &IconTooltip<'_>) -> Rect {
     let k = layout.scale;
@@ -376,8 +380,12 @@ fn draw_icon_tooltip(font: &Font, layout: &Layout, tip: &IconTooltip<'_>) -> Rec
     let width = secondary.as_ref().map_or(bounds.width, |(_,_,b)| b.width.max(bounds.width));
     let height = bounds.height + secondary.as_ref().map_or(0., |(_,_,b)|gap+b.height);
     let r = tooltip_rect(tip.anchor,vec2(width+2.*padding,height+2.*padding),screen,k);
-    draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(20, 17, 27, 248));
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, k.max(0.75), Theme::BEVEL_TOP);
+    // Solid outer rectangle and opaque, inset fill: all four sides have
+    // a genuine whole-pixel minimum width, independently of GL rasterization.
+    let border = k.round().max(1.).min(r.w.min(r.h) / 2.);
+    draw_rectangle(r.x, r.y, r.w, r.h, Theme::BEVEL_TOP);
+    draw_rectangle(r.x+border, r.y+border, r.w-2.*border, r.h-2.*border,
+        Color::from_rgba(20, 17, 27, 255));
     let limit=(r.w-2.*padding).max(1.);
     if let Some((label,detail_size,detail_bounds))=secondary {
         center(font,tip.label,vec2(r.center().x,r.y+padding+bounds.height/2.),size as f32,limit,Theme::FG);
@@ -651,6 +659,7 @@ mod icon_tooltip_tests {
                     let popup = tooltip_rect(anchor,vec2(236.,24.)*layout.scale,vec2(w,h),layout.scale);
                     assert!(popup.x >= 0. && popup.right() <= w && popup.y >= 0. && popup.bottom() <= h);
                     assert!(!popup.overlaps(&anchor));
+                    assert!([popup.x,popup.y,popup.right(),popup.bottom()].iter().all(|v| v.fract() == 0.));
                 }
                 let edge = Rect::new(w-30.,h-30.,25.,25.);
                 let popup = tooltip_rect(edge,vec2(236.,24.)*layout.scale,vec2(w,h),layout.scale);

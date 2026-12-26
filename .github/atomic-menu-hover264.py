@@ -82,21 +82,44 @@ def pixel_pair(shown, away, icon_rect, tooltip_rect, note, expected_size):
     else:
         primary=sum(a_mask);secondary=None
     fill=lambda pic:fraction(pic.getdata(),lambda p:near(p,(20,17,27),9))
-    # A real visible border, sampled near the drawn outer edge. Allow AA
-    # and platform rasterization; do not inspect the caption for this.
-    ring=max(2,math.ceil(icon_rect[3]/30))
+    # Measure continuity along each real edge, away from corners. New
+    # panels have integral bounds; for archived fractional receipts the
+    # old centered stroke can be either side of the reported coordinate.
     def edge(pic):
-        samples=[]
-        for rect in ((x,y,r,min(b,y+ring)),(x,max(y,b-ring),r,b),
-                     (x,y,min(r,x+ring),b),(max(x,r-ring),y,r,b)):
-            samples.extend(pic.crop(rect).getdata())
-        return fraction(samples,lambda p:near(p,(105,98,112),23))
+        x0,y0,w,h=tooltip_rect
+        x1,y1=x0+w,y0+h
+        integral=all(abs(v-round(v))<.001 for v in (x0,y0,x1,y1))
+        thickness=max(1,round(icon_rect[3]/30))
+        def band(v, inward):
+            start=round(v) if inward>0 else round(v)-1
+            if integral:
+                return [start+inward*i for i in range(thickness)]
+            return range(math.floor(v)-1,math.ceil(v)+1)
+        def inside_pixel(v,direction):
+            return (round(v) if direction>0 else round(v)-1)+direction*(thickness+1)
+        def match(x,y,color,tolerance):
+            return (0<=x<pic.width and 0<=y<pic.height
+                    and near(pic.getpixel((x,y)),color,tolerance))
+        # The panel edge includes its adjacent dark fill, so an unrelated
+        # icon bevel underneath a tooltip doesn't count as a stale border.
+        # An actual matching stale edge+fill in the away frame still fails.
+        def edge_sample(points,inner):
+            stroke=[match(i,j,(105,98,112),23) for i,j in points]
+            return ((all(stroke) if integral else any(stroke))
+                    and match(*inner,(20,17,27),9))
+        horizontal=lambda v,d:sum(edge_sample([(i,j) for j in band(v,d)],(i,inside_pixel(v,d)))
+            for i in range(x+3,r-3))/max(1,r-x-6)
+        vertical=lambda v,d:sum(edge_sample([(i,j) for i in band(v,d)],(inside_pixel(v,d),j))
+            for j in range(y+3,b-3))/max(1,b-y-6)
+        return dict(top=horizontal(y0,1),bottom=horizontal(y1,-1),
+                    left=vertical(x0,1),right=vertical(x1,-1))
     icon=lambda pic:pic.crop((ix+pad,iy+pad,ir-pad,ib-pad))
     visible_icons=[sum(glyphs(icon(pic))) for pic in (shown,away)]
     change=fraction(zip(a.getdata(),z.getdata()),lambda p:max(abs(i-j) for i,j in zip(*p))>=16)
     mask_change=sum(i!=j for i,j in zip(a_mask,z_mask))
     fill_shown,fill_away=fill(a),fill(z)
-    outline_shown,outline_away=edge(shown),edge(away)
+    shown_edges,away_edges=edge(shown),edge(away)
+    outline_shown=min(shown_edges.values());outline_away=min(away_edges.values())
     checks={
         'same_native_client':shown.size==away.size==tuple(expected_size),
         'square_icon_and_disjoint_popup_visible':geometry and min(visible_icons)>=6
@@ -104,7 +127,7 @@ def pixel_pair(shown, away, icon_rect, tooltip_rect, note, expected_size):
         'opaque_dark_popup':fill_shown>=.42,
         'primary_visible_glyphs':primary>=12,
         'separate_disabled_note_if_applicable':secondary is None if not note else secondary>=12,
-        'visible_popup_outline':outline_shown>=.08,
+        'visible_popup_outline':all(shown_edges[k]>=.90 and shown_edges[k]-away_edges[k]>=.50 for k in shown_edges),
         # Actual receipt already says the tooltip disappeared. Reject a
         # stale matching screenshot by requiring the original popup pixels,
         # including caption mask, to change in the second image.
@@ -114,6 +137,7 @@ def pixel_pair(shown, away, icon_rect, tooltip_rect, note, expected_size):
     return {'checks':checks,'primary_glyph_pixels':primary,'secondary_glyph_pixels':secondary,
             'icon_glyph_pixels':visible_icons,'shown_fill_fraction':fill_shown,'away_fill_fraction':fill_away,
             'shown_outline_fraction':outline_shown,'away_outline_fraction':outline_away,
+            'shown_outline_edges':shown_edges,'away_outline_edges':away_edges,
             'changed_crop_fraction':change,'changed_glyph_pixels':mask_change,
             'shown_glyph_sha256':hashlib.sha256(a_mask).hexdigest(),
             'away_glyph_sha256':hashlib.sha256(z_mask).hexdigest(),'observed_box':outer}

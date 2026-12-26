@@ -109,6 +109,16 @@ class PixelTests(unittest.TestCase):
         self.assertFalse(self.check(shown,away)['visible_popup_outline'])
         ImageDraw.Draw(shown).rectangle((103,113,126,136),fill=(45,42,53))
         self.assertFalse(self.check(shown,away)['square_icon_and_disjoint_popup_visible'])
+    def test_each_missing_side_and_matching_away_rejected(self):
+        for line in ((138,100,297,100),(138,149,297,149),
+                     (138,100,138,149),(297,100,297,149)):
+            shown,away=self.fixture()
+            ImageDraw.Draw(shown).line(line,fill=(20,17,27))
+            self.assertFalse(self.check(shown,away)['visible_popup_outline'],line)
+        shown,away=self.fixture()
+        ImageDraw.Draw(away).rectangle((295,100,297,149),fill=(20,17,27))
+        ImageDraw.Draw(away).line((297,100,297,149),fill=(105,98,112))
+        self.assertFalse(self.check(shown,away)['visible_popup_outline'])
     def test_clipped_or_overlapping_geometry_not_accepted(self):
         shown,away=self.fixture()
         for tip in [(120.,110.,160.,50.),(440.,100.,160.,50.)]:
