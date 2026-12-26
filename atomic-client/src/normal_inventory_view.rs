@@ -1,5 +1,5 @@
 //! Mouse hit regions for the ordinary 36-slot inventory/real crafting grid.
-use crate::normal_crafting::Slot;
+use crate::{armor264::BodySlot, normal_crafting::Slot};
 use macroquad::prelude::{Rect, Vec2};
 
 pub(crate) struct NormalLayout {
@@ -56,10 +56,57 @@ impl NormalLayout {
             .chain(hot)
             .collect()
     }
+    // Reserved visual-only strip over the armor group, never an input target.
+    pub fn armor_hint(&self, point: Vec2) -> Option<(BodySlot, Rect)> {
+        let Slot::Armor(slot) = self.target(point)? else { return None };
+        Some((slot, Rect::new(
+            self.panel.x + 248. * self.scale,
+            self.panel.y + 18. * self.scale,
+            57. * self.scale,
+            14. * self.scale,
+        )))
+    }
     pub fn target(&self, point: Vec2) -> Option<Slot> {
         self.slots()
             .into_iter()
             .find(|(_, r)| r.contains(point))
             .map(|(slot, _)| slot)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn armor_hover_hint_stays_outside_every_hit_region_and_requires_armor() {
+        for (w,h) in [(360.,280.),(800.,600.),(1280.,720.),(1920.,1080.)] {
+            let layout = NormalLayout::new(w,h,2,true);
+            let slots = layout.slots();
+            for (s,r) in &slots {
+                if let Slot::Armor(body) = s {
+                    // Existing input coordinates consumed by native tests.
+                    let i = body.index();
+                    assert_eq!(*r, layout.slot(248.+(i%2) as f32*33.,34.+(i/2) as f32*37.));
+                    assert_eq!(layout.target(r.center()), Some(*s));
+                    let (which,hint) = layout.armor_hint(r.center()).unwrap();
+                    assert_eq!(which,*body);
+                    assert!(layout.panel.contains(hint.point()));
+                    assert!(layout.panel.contains(hint.point()+hint.size()));
+                    for (_,other) in &slots {
+                        assert!(!hint.overlaps(other));
+                    }
+                    assert!(layout.target(hint.center()).is_none());
+                    assert!(layout.armor_hint(hint.center()).is_none());
+                } else {
+                    assert!(layout.armor_hint(r.center()).is_none());
+                }
+            }
+            for (side,armor) in [(2,false),(3,true)] {
+                let absent = NormalLayout::new(w,h,side,armor);
+                assert!(absent.slots().iter().all(|(s,r)| !matches!(s,Slot::Armor(_)) && absent.armor_hint(r.center()).is_none()));
+            }
+        }
     }
 }

@@ -327,6 +327,40 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
     }
 }
 
+fn armor_slot_label(slot:crate::armor264::BodySlot,russian:bool)->&'static str {
+    use crate::armor264::BodySlot;
+    if russian {
+        match slot { BodySlot::Head=>"Шлем", BodySlot::Chest=>"Кираса",
+            BodySlot::Legs=>"Поножи", BodySlot::Feet=>"Сапоги" }
+    } else { slot.label() }
+}
+
+// Original, muted pictograms indicate empty slot purpose, never a fake item stack.
+fn draw_empty_armor_slot(slot:crate::armor264::BodySlot,r:Rect,k:f32,hover:bool) {
+    use crate::armor264::BodySlot;
+    let color=if hover { Color::from_rgba(157,162,185,255) }
+        else { Color::from_rgba(107,113,137,255) };
+    let outline=|points:&[(f32,f32)]| {
+        for pair in points.windows(2) {
+            let a=r.center()+vec2(pair[0].0,pair[0].1)*k;
+            let b=r.center()+vec2(pair[1].0,pair[1].1)*k;
+            draw_line(a.x,a.y,b.x,b.y,1.25*k,color);
+        }
+    };
+    match slot {
+        BodySlot::Head => outline(&[(-7.,5.),(-7.,-4.),(-4.,-7.),(4.,-7.),(7.,-4.),
+            (7.,5.),(4.,5.),(4.,0.),(-4.,0.),(-4.,5.),(-7.,5.)]),
+        BodySlot::Chest => outline(&[(-4.,-7.),(-8.,-5.),(-9.,0.),(-5.,2.),(-5.,7.),
+            (5.,7.),(5.,2.),(9.,0.),(8.,-5.),(4.,-7.),(2.,-4.),(-2.,-4.),(-4.,-7.)]),
+        BodySlot::Legs => outline(&[(-6.,-7.),(6.,-7.),(6.,7.),(2.,7.),(0.,-2.),
+            (-2.,7.),(-6.,7.),(-6.,-7.)]),
+        BodySlot::Feet => {
+            outline(&[(-7.,-6.),(-3.,-6.),(-3.,2.),(-1.,4.),(-1.,7.),(-8.,7.),(-8.,4.),(-7.,2.),(-7.,-6.)]);
+            outline(&[(3.,-6.),(7.,-6.),(7.,2.),(9.,4.),(9.,7.),(2.,7.),(2.,4.),(3.,2.),(3.,-6.)]);
+        }
+    }
+}
+
 fn normal_inventory_panel(
     editor: &mut NormalCraft,
     pointer: Vec2,
@@ -408,11 +442,9 @@ fn normal_inventory_panel(
             InventorySlot::Ingredient(i) => editor.ingredients[i / 3][i % 3],
             InventorySlot::Output => preview,
             InventorySlot::Armor(slot) => {
-                let label=if russian{match slot{
-                    crate::armor264::BodySlot::Head=>"Шлем",crate::armor264::BodySlot::Chest=>"Кираса",
-                    crate::armor264::BodySlot::Legs=>"Поножи",crate::armor264::BodySlot::Feet=>"Сапоги",
-                }}else{slot.label()};
-                draw_text_ex(label,r.x,r.y-2.*k,TextParams{font,font_size:(10.*k).round().max(1.) as u16,color:LIGHTGRAY,..Default::default()});
+                if editor.equipped[slot.index()].is_none() {
+                    draw_empty_armor_slot(slot, r, k, hover);
+                }
                 editor.equipped[slot.index()]
             }
         };
@@ -422,6 +454,19 @@ fn normal_inventory_panel(
             }
             draw_stack(stack, r.center(), 18. * k, textures, icon);
         }
+    }
+    if let Some((slot, hint)) = layout.armor_hint(pointer) {
+        let label = armor_slot_label(slot,russian);
+        let padding = 3.*k;
+        let size = (11.*k).round().max(1.) as u16;
+        let measured = measure_text(label,font,size,1.);
+        let scale = ((hint.w-2.*padding)/measured.width.max(1.))
+            .min((hint.h-2.*k)/measured.height.max(1.)).clamp(0.01,1.);
+        draw_rectangle(hint.x,hint.y,hint.w,hint.h,Color::from_rgba(17,19,29,255));
+        draw_rectangle_lines(hint.x,hint.y,hint.w,hint.h,k,Color::from_rgba(116,119,135,255));
+        draw_text_ex(label,hint.center().x-measured.width*scale/2.,
+            hint.center().y+(measured.offset_y-measured.height/2.)*scale,
+            TextParams{font,font_size:size,font_scale:scale,color:WHITE,..Default::default()});
     }
     // The left of the crafting grid contains no mouse targets. The preview
     // only reads a stack, never equipping, consuming or moving it.
