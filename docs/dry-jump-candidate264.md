@@ -168,3 +168,15 @@ failed frame witness from being misreported as broken physics or a
 physical pass from being reported as visual/Java equivalence. No change
 to movement/render/input timing. The revised native artifact must be
 separately inspected; this is not a claim of its pass.
+
+Second Linux isolated run `471bb8b56e2804ccb0874669caaa9c4c950bd9d2`,
+artifact 17935748282: native renderer reached the clean seeded spawn, but
+runner ImageMagick 6 rejected `import -alpha off` (that switch is not in
+the import CLI). Therefore no Space was sent in this second run. Use the
+same explicit target window with binary PPM (lossless RGB, no alpha option,
+strict P6/mode/size decode), exact raw-pixel timing bracket unchanged.
+Visual failure no longer aborts the independent physical jumps or
+Save/Reopen route: completed physical witness and per-phase scalar audits
+are written even if any capture backend or bracket fails. Final native job
+still fails if either airborne visual witness or the reopen frame is absent.
+No game/clock/input change.

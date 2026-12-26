@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import sys
 import subprocess
+from io import BytesIO
 import threading
 import time
 from types import SimpleNamespace
@@ -63,10 +64,15 @@ class Capture:
         # The earlier gui.frame included PNG compression and a separate
         # identify subprocess inside the temporal bracket (0.33-0.39s).
         # Read the same real target's RGB pixels directly; no desktop grab.
+        # IM6's import command does not accept -alpha; PPM is naturally
+        # lossless RGB without an alpha channel, including on that runner.
         raw=subprocess.check_output(["import","-silent","-window",str(self.win),
-                                     "-depth","8","-alpha","off","RGB:-"],timeout=5)
-        assert len(raw)==w*h*3,("X11 raw client geometry changed",len(raw),(w,h))
-        return Image.frombytes("RGB",(w,h),raw)
+                                     "-depth","8","PPM:-"],timeout=5)
+        assert raw.startswith(b"P6"),"X11 capture is not binary lossless RGB PPM"
+        with Image.open(BytesIO(raw)) as image:
+            assert image.format=="PPM" and image.mode=="RGB" and image.size==(w,h),("X11 client geometry changed",image.size,(w,h))
+            image.load()
+            return image.copy()
 
     def run(self):
         try:
@@ -129,8 +135,14 @@ def run(gui,win,log,out,win32,nav):
         recorder.thread.start()
         rows=None
         input_time=None
+        capture_error=None
         try:
-            assert recorder.ready.wait(20) and not recorder.error,recorder.error
+            if not recorder.ready.wait(20) or recorder.error:
+                # Rendering evidence is independent of physical behavior.
+                # Never declare a jump failure just because a screenshot
+                # backend is unavailable. The final suite still fails visual.
+                capture_error=repr(recorder.error) if recorder.error else "capture readiness timeout"
+                recorder.stop.set()
             # KeyDown/KeyUp are sent to focused native window. An unobserved
             # Space is a failed witness, never an engine command fallback.
             input_time=time.monotonic()
@@ -154,6 +166,7 @@ def run(gui,win,log,out,win32,nav):
         finally:
             nav.release()
             try:recorder.finish()
+            except Exception as exc:capture_error=capture_error or str(exc)
             finally:
                 # Preserve actual tick receipts even if capture or comparator fails.
                 (out/(label+"-ticks.json")).write_text(json.dumps(read_rows(log()[start:],TICK),indent=2))
@@ -171,13 +184,17 @@ def run(gui,win,log,out,win32,nav):
         (out/(label+"-scalar-audit.json")).write_text(json.dumps(result,indent=2))
         visual_path=out/(label+"-visual-audit.json")
         try:
+            assert not capture_error,capture_error
             result["captured_airborne_frame"]=recorder.choose_airborne(rows[0]["before"][1])
             result["after_frame"]=nav.frame(label+"-after-landing").name
         except Exception as exc:
+            result["visual_verified"]=False
+            result["visual_error"]=str(exc)
             visual_path.write_text(json.dumps({"verified":False,"error":str(exc),"java_runtime_pair":False},indent=2))
-            raise
-        visual_path.write_text(json.dumps({"verified":True,"frame":result["captured_airborne_frame"],
-                                           "java_runtime_pair":False},indent=2))
+        else:
+            result["visual_verified"]=True
+            visual_path.write_text(json.dumps({"verified":True,"frame":result["captured_airborne_frame"],
+                                               "java_runtime_pair":False},indent=2))
         return result
 
     standing=arc("standing")
@@ -194,12 +211,17 @@ def run(gui,win,log,out,win32,nav):
         if rows and math.dist(rows[-1][:3],expected)<.02:return rows[-1]
         return None
     actual=nav.wait(reopened_pose,"saved position not presented after ordinary reopen",35)
-    nav.frame("reopened-actual-world")
-    return {"mode":"dry-jump candidate; no Java runtime observation","seed":SEED,
+    result={"mode":"dry-jump candidate; no Java runtime observation","seed":SEED,
             "ordinary_route":"launcher Play -> ordinary create -> Space -> D+Space -> Save & Quit -> select named world -> Play",
             "standing":standing,"moving":moving,"saved_feet":expected,"reopened_feet":actual[:3],
             "reopens":nav.reopens,"native_ceiling":"not verified on this short route; no fixture or artificial world state",
-            "held_space_repeat":"not compared; press edge only","music":False}
+            "held_space_repeat":"not compared; press edge only","music":False,
+            "physical_route_verified":True,"java_runtime_pair":False}
+    (out/"native-physical-route.json").write_text(json.dumps(result,indent=2))
+    # Reopen image remains a separate required visual evidence step.
+    nav.frame("reopened-actual-world")
+    assert standing["visual_verified"] and moving["visual_verified"],"physical route verified but strict airborne PNG gate failed (see separate audits)"
+    return result
 
 if __name__=="__main__":
     assert len(sys.argv)==3,"usage: atomic-dry-jump-native264.py Atomic[.exe] evidence/dry-jump"
