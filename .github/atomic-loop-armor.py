@@ -27,6 +27,18 @@ def _ray_count(text,slot,anchor,neighbor=None):
     n=",".join(map(str,neighbor)) if neighbor is not None else r"-?\d+,-?\d+,-?\d+"
     return len(re.findall(rf"^Atomic placement ray: slot={slot} item=[^\r\n]+ anchor={a} neighbor={n}\r?$",_complete(text),re.M))
 
+def _latest_ray_matches(text,slot,anchor,neighbor=None):
+    # A new exact receipt must belong to the latest complete sight. In
+    # particular, an earlier correct face cannot authorize a click after
+    # physical recentering or after a newer sight no longer hits the cell.
+    rows=_complete(text).splitlines()
+    for i in range(len(rows)-1,-1,-1):
+        if rows[i].startswith("Atomic sight: "):
+            if rows[i].split()[-3:]!=list(map(str,anchor)):
+                return False
+            return _ray_count("\n".join(rows[i+1:])+"\n",slot,anchor,neighbor)==1
+    return False
+
 def _mine_signal(text,slot,cell,key):
     expected=f"Atomic GUI ordinary broken: {key} at {cell}"
     rows=[x.rstrip("\r") for x in _complete(text).split("\n")]
@@ -86,6 +98,8 @@ def read_armor(path):
 
 def run(gui, win, log, out, win32, nav):
     out=Path(out)
+    from atomic_win_pointer import PhysicalPointer
+    pointer=PhysicalPointer(nav,win,out,win32,'armor')
     # A real game window is the only input target. Win32 and X11 movement
     # merely positions the ordinary pointer; clicks are never synthesized in Rust.
     if win32:
@@ -104,8 +118,8 @@ def run(gui, win, log, out, win32, nav):
     def click(x,y,right=False):
         px=round((w-320*scale)/2+x*scale);py=round((h-232*scale)/2+y*scale)
         if not right:gui.click(win,px,py);time.sleep(.14);return
-        to(px,py);time.sleep(.13);tap('right');time.sleep(.13)
-    def tap(button):
+        to(px,py);time.sleep(.13);tap_gui('right');time.sleep(.13)
+    def tap_gui(button):
         nav.mouse(button,True)
         try:time.sleep(.14)
         finally:nav.mouse(button,False)
@@ -120,7 +134,7 @@ def run(gui, win, log, out, win32, nav):
 
     def fresh_ray(cell,slot,neighbor=None,seconds=8):
         at=len(log())
-        nav.wait(lambda:_ray_count(log()[at:],slot,cell,neighbor)>0,
+        nav.wait(lambda:_latest_ray_matches(log()[at:],slot,cell,neighbor),
                  f"fresh exact native ray {cell} slot {slot} neighbour {neighbor}",seconds)
     def hold_dig(c,slot,key):
         attempts=[]
@@ -129,10 +143,12 @@ def run(gui, win, log, out, win32, nav):
             # observations without a single Mining action. The exact three
             # observed backend rays all succeeded normally in 60 hand ticks.
             # Re-issue physical input only if no accepted action was observed.
-            nav.mouse('left',False);time.sleep(.12)
-            aim(c);fresh_ray(c,slot)
-            at=len(log());nav.mouse('left',True)
+            label=f'mine-{c}-{attempt+1}'
+            pointer.up('left',label+'-prepare');time.sleep(.12)
+            ready_world(label,c,slot)
+            at=len(log())
             try:
+                pointer.down('left',label)
                 signal=nav.wait(lambda:_mine_signal(log()[at:],slot,c,key),
                                 f"no mining or stable ray receipt for {c}",8)
                 if signal=="mining":
@@ -142,7 +158,7 @@ def run(gui, win, log, out, win32, nav):
                 if signal=="broken":return
                 attempts.append((attempt,nav.pose()))
                 print("Armor physical attack not observed; release/retry exact ray",c,attempt+1,flush=True)
-            finally:nav.mouse('left',False)
+            finally:pointer.up('left',label)
             time.sleep(.2)
             # A late receipt after button release is still a real completed
             # action; never attack again if the target already broke.
@@ -176,11 +192,29 @@ def run(gui, win, log, out, win32, nav):
             except RuntimeError:
                 pass
         raise AssertionError(("cannot physically acquire exact placement face",support,c,nav.pose()))
+    def ready_world(label,cell,slot,neighbor=None):
+        # Guard only world-bound mouse input, never inventory GUI coordinates.
+        # Windows recentering itself may rotate the view. A matching block
+        # before guard_aim isn't enough: re-observe the exact slot and current
+        # physical face afterwards. No mouse-down on a rejected acquisition.
+        for _ in range(3):
+            if neighbor is None:aim(cell)
+            else:aim_place(cell,neighbor,slot)
+            pointer.guard_aim(label,cell)
+            try:
+                fresh_ray(cell,slot,neighbor,seconds=2)
+                if tuple(nav.pose()[5:])==tuple(cell):return
+            except RuntimeError:
+                pass
+        raise AssertionError(("no current exact ray after physical pointer guard",label,cell,neighbor,nav.pose()))
     def open_panel(c=None,furnace=False):
-        if c is not None:aim(c)
+        label=f'open-{"furnace" if furnace else "bench"}-{c}'
+        if c is not None:
+            assert selected is not None
+            ready_world(label,c,selected)
         start=len(log())
         if c is None:nav.press('e')
-        else:tap('right')
+        else:pointer.tap('right',label)
         waitnew(start,('Atomic normal furnace: opened' if furnace else 'Atomic survival inventory: Workbench') if c is not None else 'Atomic survival inventory: Hands')
     def close():
         nav.press('e');time.sleep(.28)
@@ -287,8 +321,10 @@ def run(gui, win, log, out, win32, nav):
                 stand=[math.floor(feet[0]),round(feet[1]),math.floor(feet[2])]
                 walk(stand,centered=True)
                 assert not _body_overlaps_target(nav.pose()[:3],c),(c,nav.pose())
-            aim_place(support,c,slot)
-            at=len(log());tap('right')
+            label=f'place-{c}'
+            ready_world(label,support,slot,c)
+            assert not _body_overlaps_target(nav.pose()[:3],c),(c,nav.pose())
+            at=len(log());pointer.tap('right',label)
             def placed():
                 rows=[line for line in _complete(log()[at:]).splitlines()
                       if line.startswith('Atomic ordinary placement:')]
