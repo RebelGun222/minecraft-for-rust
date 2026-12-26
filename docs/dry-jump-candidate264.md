@@ -1,0 +1,92 @@
+# Candidate dry vertical travel 26.4 (opt-in only)
+
+This package is not a release or an observation of a running Java edition.
+The feature `candidate-dry-jump264` selects a dry-only 20 Hz powered-jump vertical
+controller on ordinary seeded worlds, entered only by a grounded jump press
+and left on landing or reaching liquid. Unpowered ledge falls, ordinary
+walking and stepping remain the existing controller. Feature off is the existing controller;
+legacy and practice worlds/flight are not dispatched to the candidate. No
+save schema, terrain, collision provider, key binding, assets or HUD changes.
+
+## Pin and scope
+
+The permitted source is [Horizon MIT revision 59dff1a](https://github.com/horizon-rust/horizon/tree/59dff1a36bb3a2308f120480e57a2e01c4ba1aae).
+Its existing MIT notice is retained in `third_party/horizon-vitals/LICENSE`.
+
+| File | MIT blob | exact 26.4 final comparator blob |
+|---|---|---|
+| [living_motion.rs](https://github.com/horizon-rust/horizon/blob/59dff1a36bb3a2308f120480e57a2e01c4ba1aae/crates/horizon-world/src/living_motion.rs) | 9c496ed63ac75cc2f0000c8a738f4d99f9b46369 | 4ab7d010d23cac92ae7b08960c4a57f1b33447ca |
+| [living_air.rs](https://github.com/horizon-rust/horizon/blob/59dff1a36bb3a2308f120480e57a2e01c4ba1aae/crates/horizon-world/src/living_air.rs) | dec52f4bc624adc56b9cd3332bdcda3096f08e99 | 3e8037a3cd05591d051cb3c48d6b4f279b57f416 |
+
+Comparator revision `fdbb47cf967baeb810516332a19c79716f27cc39`: compare
+`jump_power`, `jump_from_ground`, `modified_friction`, and the dry no-effect
+vertical path of `travel_in_air` from the final 26.4 pin; MIT implementation
+is the source of the adapted scalar code. Scalar operation order is the
+same for jump strength 0.42, block jump factor 1, gravity 0.08, no boost,
+custom override, sprint impulse, levitation, slow falling, unloaded chunks
+or discard friction, and vertical air-drag modifier 1. Constants .42 and
+.98 narrow through f32 as in the donor. The exact scalar projection is
+tested in that domain; not all game attribute combinations are wired.
+
+## Measured difference
+
+Current ordinary seeded controller red test at first 50 ms:
+actual y=1.3650004 from y=1; donor projection y=1.4199999868869781.
+Legacy vertical jump uses 8 units/sec, integrated at 120 Hz before moving,
+gravity 24 / sec² and -24/sec cap. Its earlier documented 120 Hz continuous
+peak is 1.3; sampled 20 Hz peak 1.295.
+
+Donor projection (relative to starting floor, no contact): after ticks
+1/2/3/4/5/6: 0.419999986887, 0.753199980521, 1.001335979112,
+1.166109260938, 1.249187078745, 1.252203340254. The first 10 production
+controller logical coordinates are compared to that independent scalar
+projection at 2e-5 position tolerance (the engine renders feet in f32).
+A 2,000-tick scalar sequence checks terminal -3.9200038147009035
+blocks/tick, not the old -24 blocks/sec cap.
+
+The candidate clock carries frame remainder, latches an ordinary jump
+**press edge** until the next logical tick, and uses the existing AABB sweep
+and step-height decision. Contact clips the requested y in the existing
+resolver; post-contact vertical velocity is reset before donor drag/gravity.
+Vitalic exhaustion observes the real accepted delayed jump, not a stale
+frame-edge flag. Saving/restoring uses the existing pose scheme; as before,
+midair velocity is not persisted.
+
+## Explicit limits / next gate
+
+* Dry vertical candidate only; horizontal magnitude still uses existing 4.5
+  units/sec with digital normalized direction. Sampling acceleration and
+  horizontal input remains fractional-frame displacement through the existing
+  sweep (no 0.225-block horizontal jumps for short taps), not donor's
+  queue/inertia; vertical position presentation is not interpolated.
+* Existing ordinary press-edge binding preserved: no Java held-space repeat
+  or autojump schedule has been admitted. Midair press does not restart this
+  jump; a new accepted press after landing does.
+* Collision response and stepping are Atomic's existing swept world geometry,
+  not a verified Java callback equivalence. Wet, ladders, sprint, status
+  effects, custom block jump factors, flight are outside this candidate.
+  Crossing water switches back to existing ordinary wet movement for the
+  remaining frame; wet boundary timing is not a parity claim.
+* Headless tests include a controlled seeded dirt-contact fixture, use actual
+  world controller/ray/save APIs, not native
+  Windows/Linux OS input, no Java runtime pairing. Enable the feature on a
+  separate test build and rerun current genuine native world/menu/food/
+  armor/air/death/drop journeys before considering a default switch. In
+  particular short keys (sub-50ms) and jump-combined placement, ledge/step,
+  actual powered landing/fall damage must pass native tests; no gate relaxation.
+
+## Local regression results (b83bfde + this isolated candidate)
+
+* Default release lib: 414 passed, 0 failed, 1 existing ignored survey.
+* First overbroad dry-gravity prototype: 417 passed, 2 failed, 1 ignored;
+  the genuine seed42 dry-cliff route entered water, and the 96-dig armor
+  route's exact short x/z approach oscillated due to whole-tick 0.225-block
+  pulses. Neither assertion was changed.
+* Final narrowed powered-jump candidate release lib: 420 passed, 0 failed,
+  1 existing ignored survey (74.64 s). This includes the unmodified
+  seed42 cliff, seeded armor, food, air/death and all existing tests;
+  6 new deterministic tests cover exact scalar/position traces,
+  ceiling/landing and midair press, fractional frame partition,
+  150-frame non-jump baseline preservation, actual camera-ray attack and
+  exhaustion/save/reopen of the diagnostic seeded contact fixture.
+* No Java runtime pair or candidate OS-input CI was run.

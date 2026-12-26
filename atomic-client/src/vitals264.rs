@@ -100,7 +100,10 @@ impl Vitals {
             || delta.length()>3.0 {
             self.fall_distance=0.;return;
         }
-        if jump && ground && delta.y>0.001 { self.exhaust(0.05); }
+        let jumped=jump && ground && delta.y>0.001;
+        #[cfg(feature="candidate-dry-jump264")]
+        let jumped=player.dry_candidate_jump_started().unwrap_or(jumped);
+        if jumped { self.exhaust(0.05); }
         if delta.y<0. {self.fall_distance+=f64::from(-delta.y);}
         if dry_grounded(player,world) {
             let distance=std::mem::take(&mut self.fall_distance);

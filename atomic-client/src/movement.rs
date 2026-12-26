@@ -6,16 +6,35 @@ const LOW: Vec3 = vec3(-0.3, 0., -0.3);
 const HIGH: Vec3 = vec3(0.3, 1.8, 0.3);
 const EPS: f32 = 0.00001;
 
+#[cfg(feature="candidate-dry-jump264")]
+#[path="../../third_party/horizon-vitals/dry_jump_scalar.rs"]
+mod dry_jump_scalar;
+#[cfg(feature="candidate-dry-jump264")]
+#[derive(Default)]
+struct DryJump {
+    /// Blocks per logical tick (not legacy blocks per second).
+    velocity:f64,
+    remainder:f64,
+    pending_jump:bool,
+    active:bool,
+    observed:bool,
+    jumped:bool,
+}
+
 pub(crate) struct Player {
     feet: Vec3,
     speed_y: f32,
     pub flying: bool,
+    #[cfg(feature="candidate-dry-jump264")]
+    dry_jump:DryJump,
 }
 
 impl Player {
     pub fn for_opened_world(world:&World)->Self{
         if let Some(p)=world.terrain.as_ref().and_then(|t|t.pose){
-            Self{feet:Vec3::from_array(p.feet),speed_y:0.,flying:p.flying}
+            Self{feet:Vec3::from_array(p.feet),speed_y:0.,flying:p.flying,
+                #[cfg(feature="candidate-dry-jump264")]
+                dry_jump:DryJump::default()}
         }else{Self::spawn(world)}
     }
     pub fn remember(&self,world:&mut World,yaw:f32,pitch:f32){
@@ -52,6 +71,8 @@ impl Player {
             feet,
             speed_y: 0.,
             flying: floor.is_none(),
+            #[cfg(feature="candidate-dry-jump264")]
+            dry_jump:DryJump::default(),
         }
     }
 
@@ -81,7 +102,9 @@ impl Player {
         None
     }
     pub(crate) fn at_world_spawn(world:&World,feet:Vec3)->Option<Self> {
-        let player=Self {feet,speed_y:0.,flying:false};
+        let player=Self {feet,speed_y:0.,flying:false,
+            #[cfg(feature="candidate-dry-jump264")]
+            dry_jump:DryJump::default()};
         let body=player.body()?;
         let c=feet.floor().as_ivec3().to_array();
         if (c[1]-1..=c[1]+1).any(|y|world.collision_boxes([c[0],y,c[2]]).into_iter().flatten().any(|b|body.overlaps(b)))
@@ -113,6 +136,8 @@ impl Player {
 
     pub fn toggle(&mut self, world: &World) {
         self.speed_y = 0.;
+        #[cfg(feature="candidate-dry-jump264")]
+        {self.dry_jump=DryJump::default();}
         self.flying = !self.flying;
         if !self.flying && self.contact(world, 1, true).is_some() {
             *self = Self::spawn(world);
@@ -205,6 +230,18 @@ impl Player {
     /// The unmodified ordinary player baseline from the exact 26.4 registry.
     /// Keep the isolated stairs exercise's historical half-step independent.
     pub(crate) fn tick_ordinary(&mut self, world: &World, dir: Vec3, jump: bool, dt: f32) {
+        #[cfg(feature="candidate-dry-jump264")]
+        {
+            // Do not change walking, stepping or unpowered ledge falls.
+            // Only an accepted dry grounded jump enters the candidate.
+            if world.terrain.is_some() && !self.flying && !self.touches_liquid(world)
+                && (self.dry_jump.active || (jump && crate::survival_app::dry_grounded(self,world))) {
+                self.tick_dry_candidate(world,dir,jump,dt);
+                return;
+            }
+            // Preserve current ordinary wet / legacy / flight path.
+            self.dry_jump=DryJump::default();
+        }
         // The survival frame clock allows 100 ms. Keep each physics slice
         // bounded by 50 ms and consume a jump press only once per frame.
         let dt = dt.clamp(0., 0.1);
@@ -212,6 +249,86 @@ impl Player {
         self.tick_inner(world, dir, jump, dt.min(0.05), step);
         if dt > 0.05 {
             self.tick_inner(world, dir, false, dt - 0.05, step);
+        }
+    }
+
+    // This opt-in controller changes no collision geometry or input bindings.
+    // The donor is used only for vertical motion in a dry ordinary world.
+    #[cfg(feature="candidate-dry-jump264")]
+    fn touches_liquid(&self,world:&World)->bool {
+        use atomic_voxelgen::block as b;
+        use crate::BlockAt;
+        let lo=(self.feet+LOW+EPS).floor().as_ivec3();
+        let hi=(self.feet+HIGH-EPS).floor().as_ivec3();
+        (lo.x..=hi.x).any(|x|(lo.y..=hi.y).any(|y|(lo.z..=hi.z).any(|z|
+            matches!(world.block_at([x,y,z]),Some(BlockAt::Native(b::WATER|b::LAVA,_))))))
+    }
+
+    #[cfg(feature="candidate-dry-jump264")]
+    pub(crate) fn dry_candidate_jump_started(&self)->Option<bool>{
+        self.dry_jump.observed.then_some(self.dry_jump.jumped)
+    }
+
+    #[cfg(feature="candidate-dry-jump264")]
+    fn tick_dry_candidate(&mut self,world:&World,dir:Vec3,jump:bool,dt:f32){
+        use dry_jump_scalar::{TICK_SECONDS,jump_from_ground,post_move_velocity};
+        let mut remaining=f64::from(dt.clamp(0.,0.1));
+        if !self.dry_jump.active {
+            self.dry_jump.active=true;
+            self.dry_jump.velocity=f64::from(self.speed_y)*TICK_SECONDS;
+        }
+        self.dry_jump.observed=true;
+        self.dry_jump.jumped=false;
+        self.dry_jump.pending_jump|=jump;
+        let velocity=vec3(dir.x,0.,dir.z).normalize_or_zero()*4.5;
+        while remaining>0. {
+            // Fixed vertical tick, but consume the actual fractional frame
+            // duration for x/z using the existing sweep. The former whole
+            // tick x/z bursts overshot short movement pulses in the earned
+            // armor replay (0.1 remaining vs a 0.225-block burst).
+            let slice=remaining.min(TICK_SECONDS-self.dry_jump.remainder);
+            remaining=(remaining-slice).max(0.);
+            self.dry_jump.remainder+=slice;
+            let logical_tick=self.dry_jump.remainder+1e-8>=TICK_SECONDS;
+            let mut delta=velocity*slice as f32;
+            let grounded=crate::survival_app::dry_grounded(self,world);
+            let started=logical_tick && std::mem::take(&mut self.dry_jump.pending_jump) && grounded;
+            if logical_tick {
+                self.dry_jump.remainder=(self.dry_jump.remainder-TICK_SECONDS).max(0.);
+                if started {self.dry_jump.velocity=jump_from_ground(self.dry_jump.velocity);}
+                delta.y=self.dry_jump.velocity as f32;
+            }
+            // Keep candidate horizontal input continuous; do not step while
+            // the powered jump is in progress or awaiting its first tick.
+            let step=if logical_tick && grounded && !started {crate::player_profile264::STEP_HEIGHT} else {0.};
+            self.speed_y=if step>0. {0.} else {self.dry_jump.velocity as f32/TICK_SECONDS as f32};
+            let moved=self.resolve(world,delta,step);
+            if logical_tick {
+                self.dry_jump.jumped|=started && moved.y>0.001;
+                let actual_v=if moved.y!=delta.y {0.} else {self.dry_jump.velocity};
+                self.dry_jump.velocity=post_move_velocity(actual_v);
+                self.speed_y=self.dry_jump.velocity as f32/TICK_SECONDS as f32;
+            }
+            let edge=crate::exploration264::R as f32-0.301;
+            self.feet.x=self.feet.x.clamp(-edge,edge);self.feet.z=self.feet.z.clamp(-edge,edge);
+            if self.feet.y<world.void_y(){*self=Self::spawn(world);break;}
+            // Leave the candidate if the powered jump lands or reaches
+            // liquid, handing actual unconsumed frame time to the old path.
+            let landed=logical_tick && moved.y<=0. && crate::survival_app::dry_grounded(self,world);
+            if landed || self.touches_liquid(world) {
+                self.dry_jump.remainder=0.;
+                self.dry_jump.active=false;
+                self.dry_jump.pending_jump=false;
+                self.dry_jump.velocity=0.;
+                if landed {self.speed_y=0.;}
+                let remaining=remaining as f32;
+                if remaining>0. {
+                    let step=crate::player_profile264::STEP_HEIGHT;
+                    self.tick_inner(world,dir,false,remaining.min(0.05),step);
+                    if remaining>0.05 {self.tick_inner(world,dir,false,remaining-0.05,step);}
+                }
+                break;
+            }
         }
     }
 
@@ -383,6 +500,8 @@ mod gate_movement_tests {
             feet: vec3(0.5, 2.1, 4.2),
             speed_y: 0.,
             flying: false,
+            #[cfg(feature="candidate-dry-jump264")]
+            dry_jump:DryJump::default(),
         };
         assert!(p.slide(&w, 2, -0.5));
         assert!((p.feet.z - 3.925).abs() < 2. * EPS);
@@ -436,4 +555,173 @@ mod gate_spawn_migration_tests {
             assert_eq!(player.contact(&restored, 1, false), None);
         }
     }
+}
+
+#[cfg(all(test, feature="candidate-dry-jump264"))]
+mod dry_jump_candidate_tests {
+    use super::*;
+    // Seeded world, using the actual production collision controller.
+    fn flat_seeded() -> (World, Player) {
+        let (w,_) = crate::survival::Survival::for_exploration(2).unwrap();
+        let p=Player::spawn(&w);
+        (w,p)
+    }
+    fn reference_free_step(y:f64,v:f64)->(f64,f64) {
+        // Pinned final 26.4 Horizon: relative_friction_movement moves;
+        // subtract effective gravity; multiply by modified_friction(0.98,1).
+        (y+v,(v-0.08) * f64::from(0.98f32))
+    }
+    #[test]
+    fn candidate_first_tick_and_free_jump_trace() {
+        let (w,mut p)=flat_seeded();
+        let base=f64::from(p.position().y);
+        let (mut expected_y,mut velocity)=(base,f64::from(0.42f32));
+        for tick in 0..10 {
+            p.tick_ordinary(&w,Vec3::ZERO,tick==0,0.05);
+            (expected_y,velocity)=reference_free_step(expected_y,velocity);
+            assert!((f64::from(p.position().y)-expected_y).abs()<2e-5,
+                "tick {tick}: actual {} expected {expected_y}",p.position().y);
+        }
+    }
+    #[test]
+    fn candidate_frame_partitions_latch_a_press_once_and_finish_grounded() {
+        let (w,mut full)=flat_seeded();
+        let mut split=Player::spawn(&w);
+        let base=full.position();
+        // One actual press event per jump. Existing binding layer produces
+        // press edges, not Java's held-jump repeat schedule.
+        for tick in 0..35 {
+            full.tick_ordinary(&w,Vec3::ZERO,tick==0,0.05);
+            for (index,dt) in [0.011,0.017,0.022].into_iter().enumerate() {
+                split.tick_ordinary(&w,Vec3::ZERO,tick==0&&index==0,dt);
+            }
+            assert!((full.position()-split.position()).length()<2e-5,"partition tick {tick}");
+            assert!((full.dry_jump.velocity-split.dry_jump.velocity).abs()<1e-12);
+        }
+        assert_eq!(full.position(),base);
+        assert!(crate::survival_app::dry_grounded(&full,&w));
+        assert!(crate::survival_app::dry_grounded(&split,&w));
+    }
+
+    #[test]
+    fn candidate_ceiling_clips_then_lands_and_midair_press_cannot_reset() {
+        let (mut w,mut p)=flat_seeded();
+        let base=p.position();
+        let cell=(base+Vec3::Y*2.).floor().as_ivec3().to_array();
+        assert!(w.set(cell,true));
+        p.tick_ordinary(&w,Vec3::ZERO,true,0.05);
+        assert!((p.position().y-base.y-0.2).abs()<2e-5);
+        let ceiling=p.position().y;
+        p.tick_ordinary(&w,Vec3::ZERO,true,0.05);
+        assert!(p.position().y<ceiling);
+        for _ in 0..18 {p.tick_ordinary(&w,Vec3::ZERO,false,0.05);}
+        assert_eq!(p.position(),base);
+        assert!(crate::survival_app::dry_grounded(&p,&w));
+    }
+
+    #[test]
+    fn candidate_move_mine_vitals_and_reopen_seeded_contact_fixture() {
+        use crate::survival::{Survival,Mining};
+        let (mut w,mut state)=Survival::for_exploration(2).unwrap();
+        let mut p=Player::spawn(&w);
+        let base=p.position();
+        // Edge arrives before a full dry tick, but the accepted jump still
+        // accrues the single ordinary vitals cost when it really occurs.
+        state.advance_vitals_player(&mut p,&w,Vec3::X,true,0.02);
+        assert_eq!(state.vitals().unwrap().exhaustion,0.);
+        assert!((p.position().x-base.x-0.09).abs()<2e-5);
+        assert_eq!(p.position().y,base.y);
+        state.advance_vitals_player(&mut p,&w,Vec3::X,false,0.03);
+        assert!((p.position().x-base.x-0.225).abs()<2e-5);
+        assert!((p.position().y-base.y-0.42).abs()<2e-5);
+        assert_eq!(state.vitals().unwrap().exhaustion,0.05);
+        // Diagnostic obstacle fixture in real generated seed 2, not a
+        // claim of a natural mining route. Native sand/plant cells here
+        // have no shared ordinary dry mining plan. Place one supported dirt
+        // target outside the player body, then use the ordinary camera ray
+        // and one mining tick per movement tick until the exact target breaks.
+        let origin=p.position().floor().as_ivec3().to_array();
+        let ray=|w:&World,p:&Player,cell:Cell|{
+            let target=Vec3::from_array(cell.map(|x|x as f32))+Vec3::splat(0.5);
+            let dir=(target-p.eye()).normalize();
+            crate::survival_app::ordinary_target(w,p.eye().to_array().map(f64::from),dir.to_array().map(f64::from)).map(|s|s.cell)
+        };
+        let cell=[[-2,0],[2,0],[0,-2],[0,2],[-2,-1],[2,1]].into_iter()
+            .map(|[x,z]|[origin[0]+x,base.y.floor() as i32+1,origin[2]+z])
+            .find(|&c| {
+                if w.block_at(c).is_some() || !p.can_place(c) {return false;}
+                if !w.place(c,crate::Material::Dirt){return false;}
+                if ray(&w,&p,c)==Some(c){return true;}
+                assert!(w.set(c,false));
+                false
+            }).expect("reachable diagnostic dirt target");
+        let mut airborne_progress=false;
+        let mut broken=false;
+        for _ in 0..300 {
+            let grounded=crate::survival_app::dry_grounded(&p,&w);
+            let actual=ray(&w,&p,cell);
+            assert_eq!(actual,Some(cell));
+            let result=state.mine_with_grounded(&mut w,actual,true,0,1,grounded);
+            if !grounded && matches!(result,Mining::Progress(..)){airborne_progress=true;}
+            if result==Mining::Broken {broken=true;break;}
+            assert!(matches!(result,Mining::Progress(..)), "{result:?}");
+            state.advance_vitals_player(&mut p,&w,Vec3::ZERO,false,0.05);
+        }
+        assert!(airborne_progress && broken);
+        assert!(w.material(cell).is_none());
+        assert!((state.vitals().unwrap().exhaustion-0.055).abs()<1e-6);
+        for _ in 0..45 {state.advance_vitals_player(&mut p,&w,Vec3::ZERO,false,0.05);}
+        let feet=p.position();
+        assert!(crate::survival_app::dry_grounded(&p,&w));
+        assert_eq!(state.vitals().unwrap().health,20.);
+        assert!((state.vitals().unwrap().exhaustion-0.055).abs()<1e-6);
+        p.remember(&mut w,0.,0.);
+        let temp=tempfile::tempdir().unwrap();let path=temp.path().join("candidate-seed2.json");
+        state.save(&w,&path).unwrap();
+        let original=std::fs::read(&path).unwrap();
+        let (opened,mut reopened)=Survival::open(&path).unwrap();
+        let mut q=Player::for_opened_world(&opened);
+        assert_eq!(q.position(),feet);
+        assert!(opened.material(cell).is_none());
+        reopened.save(&opened,&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(),original);
+        let baseline=reopened.vitals().unwrap().exhaustion;
+        reopened.advance_vitals_player(&mut q,&opened,Vec3::ZERO,true,0.05);
+        assert!((q.position().y-feet.y-0.42).abs()<2e-5);
+        assert!((reopened.vitals().unwrap().exhaustion-baseline-0.05).abs()<1e-6);
+    }
+
+    #[test]
+    fn scalar_tick_drag_matches_final_donor_samples_and_terminal() {
+        let mut v=0.;
+        let mut y=0.;
+        for i in 0..2000 {
+            let (yn,vn)=reference_free_step(y,v);
+            assert_eq!(dry_jump_scalar::post_move_velocity(v),vn,"tick {i}");
+            y=yn;v=vn;
+        }
+        let terminal=-0.08*f64::from(0.98f32)/(1.-f64::from(0.98f32));
+        assert!((v-terminal).abs()<1e-10);
+        assert!((terminal+3.9200038).abs()<1e-6);
+    }
+
+    #[test]
+    fn candidate_unpowered_ground_and_cliff_movement_preserve_baseline() {
+        let (w,mut p)=crate::survival::Survival::for_exploration(42).map(|(w,_)|{
+            let p=Player::spawn(&w);(w,p)
+        }).unwrap();
+        let mut legacy=Player::spawn(&w);
+        let (yaw,_)=crate::exploration264::opening_angles(&w,p.eye());
+        let direction=vec3(yaw.sin(),0.,-yaw.cos()).cross(Vec3::Y);
+        for i in 0..150 {
+            let dt=if i%2==0{1./60.}else{1./30.};
+            let d=if i<74{direction}else{Vec3::ZERO};
+            p.tick_ordinary(&w,d,false,dt);
+            legacy.tick_inner(&w,d,false,dt,crate::player_profile264::STEP_HEIGHT);
+            assert_eq!(p.position(),legacy.position());
+            assert_eq!(p.speed_y,legacy.speed_y);
+            assert!(!p.dry_jump.active);
+        }
+    }
+
 }
