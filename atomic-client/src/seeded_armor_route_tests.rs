@@ -432,3 +432,68 @@ fn fresh_seed_2_earned_copper_boots_inventory_save_reopen_unequip() {
         r.frames, r.mined
     );
 }
+
+#[test]
+fn native_observed_shaft_offset_needs_body_inside_opening_before_descent() {
+    // Controlled regression from authentic Linux run 51988131128: the actual
+    // game trace stayed at (5.7434,2.0,2.7266) after breaking [5,1,2]. It was
+    // resting on the surrounding terrain, not a gravity or mining failure.
+    // Recreate only those already-observed world edits and compare physical
+    // collision outcomes. This is not the from-empty native acceptance route.
+    let (mut w, _) = Survival::for_exploration(2).unwrap();
+    for cell in [[5, 4, 2], [5, 3, 2], [5, 2, 2], [5, 1, 2]] {
+        assert!(w.terrain.as_mut().unwrap().remove(cell));
+    }
+    let settle = |world: &mut World, feet| {
+        world.terrain.as_mut().unwrap().pose = Some(crate::exploration264::SavedPose {
+            feet,
+            yaw: 0.,
+            pitch: 0.,
+            flying: false,
+        });
+        let mut p = Player::for_opened_world(world);
+        for _ in 0..60 {
+            p.tick_ordinary(world, Vec3::ZERO, false, 0.05);
+        }
+        p.position()
+    };
+    assert_eq!(settle(&mut w, [5.7434, 2., 2.7266]).y, 2.);
+    for feet in [[5.36, 2., 2.36], [5.5, 2., 2.5], [5.64, 2., 2.64]] {
+        assert_eq!(settle(&mut w, feet).y, 1.);
+    }
+}
+
+#[test]
+fn native_observed_ledge_requires_direction_held_through_jump_crest() {
+    // Reproduce the second authentic Windows route obstruction with ordinary
+    // movement. The native trace shows x=2.70 while y passes through 3.29:
+    // movement was released too early, not a need for teleport/step changes.
+    let (mut w, _) = Survival::for_exploration(2).unwrap();
+    w.terrain.as_mut().unwrap().pose = Some(crate::exploration264::SavedPose {
+        feet: [2.7000, 2., 2.3868],
+        yaw: 6.27339,
+        pitch: 0.,
+        flying: false,
+    });
+    let mut p = Player::for_opened_world(&w);
+    let yaw = 6.27339_f32;
+    let right = vec3(yaw.sin(), 0., -yaw.cos()).cross(Vec3::Y);
+    let mut crossed = false;
+    for frame in 0..8 {
+        p.tick_ordinary(&w, right, frame == 0, 0.10);
+        if p.position().x >= 3.31 && p.position().y >= 2.9 {
+            crossed = true;
+            break;
+        }
+    }
+    assert!(
+        crossed,
+        "holding real input must cross the ledge: {:?}",
+        p.position()
+    );
+    for _ in 0..12 {
+        p.tick_ordinary(&w, Vec3::ZERO, false, 0.10);
+    }
+    assert_eq!(p.position().y, 3.);
+    assert_eq!(p.position().floor().as_ivec3().to_array(), [3, 3, 2]);
+}

@@ -96,7 +96,7 @@ def run(gui, win, log, out, win32, nav):
         waitnew(start,('Atomic normal furnace: opened' if furnace else 'Atomic survival inventory: Workbench') if c is not None else 'Atomic survival inventory: Hands')
     def close():
         nav.press('e');time.sleep(.28)
-    def walk(cell):
+    def walk(cell, *, centered=False):
         dest=[cell[0]+.5,cell[2]+.5]
         # Face north and use actual cardinal keys. Re-observe after each pulse.
         nav.aim(0.,0.)
@@ -109,17 +109,45 @@ def run(gui, win, log, out, win32, nav):
             # Only require the expected interior/feet height and a plausible
             # displacement. Subsequent mining or placement still demands the
             # actual target ray and exact world-edit receipt, never a guessed ray.
-            if (.20 <= x-cell[0] <= .80 and .20 <= z-cell[2] <= .80
+            # Above a planned one-cell shaft, the whole standing collision
+            # box (half-width .30) must fit in its opening. The Linux trace of
+            # run 51988131128 reached (.7434,.7266) within the voxel, leaving
+            # its feet resting on neighbouring terrain after the dig below.
+            # Never relax this support geometry to pass a descent.
+            margin=.305 if centered else .20
+            if (margin <= x-cell[0] <= 1.-margin
+                    and margin <= z-cell[2] <= 1.-margin
                     and abs(y-cell[1]) < .12):
                 return
             d=delta[axis]
             if abs(d)<.07:time.sleep(.28);continue
             key=('d' if d>0 else 'a') if axis==0 else ('s' if d>0 else 'w')
             jumping=cell[1]>.2+y
-            if jumping:nav.key('space',True)
-            try:nav.press(key,min(.27,max(.035,abs(d)/4.5)))
-            finally:
-                if jumping:nav.key('space',False)
+            if jumping:
+                # Windows run 51988131128: the player really jumped above
+                # the step repeatedly, but the short direction pulse ended
+                # before the collision face opened. Hold both ordinary keys
+                # until actual position crosses the ledge at its height, or
+                # release and retry if blocked. No camera/position writes.
+                sign=1 if d>0 else -1
+                nav.key('space',True);nav.key(key,True)
+                try:
+                    until=time.monotonic()+1.10
+                    while time.monotonic()<until:
+                        now=nav.pose()
+                        coordinate=now[0 if axis==0 else 2]
+                        if (coordinate-dest[axis])*sign>=-.19 and now[1]>=cell[1]-.1:
+                            break
+                        time.sleep(.035)
+                finally:
+                    nav.key(key,False);nav.key('space',False)
+            elif centered:
+                # Approach the actual shaft centre along the diagonal as
+                # necessary. This also avoids two-axis tick quantisation.
+                nav.aim(math.atan2(delta[0],-delta[1]),0.)
+                nav.press('w',min(.15,max(.035,math.hypot(*delta)/4.5)))
+            else:
+                nav.press(key,min(.27,max(.035,abs(d)/4.5)))
             time.sleep(.30)
         raise AssertionError(('blocked ordinary walk',cell,nav.pose()))
     def assert_gear(doc,worn):
@@ -140,11 +168,23 @@ def run(gui, win, log, out, win32, nav):
         # Check the actual step label in Actions if native graphics or motion
         # diverges. The log contains only game actions in the disposable profile.
         print('Armor natural input',step,event,flush=True)
-        if kind=='walk':walk(v[0])
+        if kind=='walk':
+            walk(v[0])
         elif kind=='land':
-            c=v[0];nav.wait(lambda: abs(nav.pose()[1]-c[1])<.09, 'natural shaft landing '+str(c),12)
+            c=v[0]
+            def landed():
+                x,y,z=nav.pose()[:3]
+                return (abs(y-c[1])<.09 and math.floor(x)==c[0] and math.floor(z)==c[2])
+            nav.wait(landed, 'natural shaft landing '+str(c),12)
         elif kind=='dig':
-            c,slot,key=v;select(slot);aim(c);start=len(log())
+            c,slot,key=v
+            # A subsequent land action proves the next natural block is the
+            # player's floor. Center above that shaft *before* breaking it.
+            # All other waypoints retain their tolerance for physical offsets.
+            if step+1<len(events) and events[step+1][0]=='land':
+                assert events[step+1][1]==c, (event,events[step+1])
+                walk([c[0],c[1]+1,c[2]],centered=True)
+            select(slot);aim(c);start=len(log())
             nav.mouse('left',True)
             try:waitnew(start,f'Atomic GUI ordinary broken: {key} at {c}',20)
             finally:nav.mouse('left',False)
