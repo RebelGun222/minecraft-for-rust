@@ -21,3 +21,12 @@ Food-use addition: item_use_lifecycle.rs, exact source path
 crates/horizon-world/src/item_use_lifecycle.rs; MIT blob
 f0f15096faff8db2c5cc6d06f97a60787f5f9943, same blob in final Horizon 26.4.
 Used through Atomic's ordinary owned-hotbar adapter for effect-free food.
+
+First-person use visual addition: MIT source branch
+crates/horizon-client/src/first_person.rs::item_pose Eat, blob
+1dd53e52de19fb88ad1f6b5919b1037218a98b29, pre-relicense pinned commit above;
+the final Horizon 26.4 file is fb9b12cc5f14195ef28c9096309911d51826c27f,
+with the same Eat branch. Quantized cosine uses the MIT
+crates/horizon-core/src/geometry/trig.rs blob 16e57ac1cd4201bd5cfaf3ddd7cc7505204b8486;
+for one needed table entry, calculate the mathematically identical indexed value.
+No copied model, PNG, audio or other Java/Horizon resources.

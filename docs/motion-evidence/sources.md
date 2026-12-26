@@ -34,3 +34,34 @@ asymmetric, original diagnostic profile PNG. A/C compare historical same-world
 presentation, not the separate original pre-worldgen f367835 footage. No
 authorized Java runtime is available; no downloaded Java, paid skin, audio,
 game executable or release artifact is included in this proof.
+
+## Scoped first-person eating pose
+The permitted MIT Horizon pre-relicense commit
+59dff1a36bb3a2308f120480e57a2e01c4ba1aae has a ready first-person Eat transform
+(first_person.rs blob 1dd53e52de19fb88ad1f6b5919b1037218a98b29, lines 64–82).
+The corresponding final 26.4 commit fdbb47cf967baeb810516332a19c79716f27cc39
+(file blob fb9b12cc5f14195ef28c9096309911d51826c27f) has the identical Eat
+branch. Geometry and source/license receipts in third_party/horizon-vitals/ORIGIN.md.
+The x86_64 comparator tools/food264/compare_eat.py tests 8,602 complete
+finite Mat4 cases bit for bit against the extracted donor function, for the
+actual 16/32-tick supported items and fractional ticks/equip heights.
+This is source/numerical parity within the stated domain, NOT a Java client,
+model, visual FOV/display or overall use parity claim.
+
+The current B presenter now reads FoodUse's actual owned stack, remaining and
+total ticks, plus the existing rendering partial. Its first frame has no
+elapsed gameplay tick, so the held item remains at the prior idle transform;
+the donor's remaining-minus-partial-plus-one branch only begins once a real
+tick elapsed. No private animation timer or changes to consumption, input,
+models, planted textures, third-person pose, equipment interpolation, idle,
+attack swing, placement, F5 or legacy A/C. Use ends immediately on a cancel,
+completion, non-active frame, wrong item or recovery flight. Existing equip
+transition then displays the actual owned result. No added eating sleeve,
+sound, particles, offhand or alternate unsupported use pose.
+
+The native probe emits specifically after next_frame returns, and reports only
+a visible first-person stack for which the existing sprite is actually loaded.
+The GUI smoke's opt-in visual witness captures real before/mid/end frames in a
+normally earned and consumed mushroom stew loop; a missing sprite cannot create
+a passing visual receipt. The native frame comparison still needs execution on
+the combined asset branch; no user or Java runtime evidence is claimed here.

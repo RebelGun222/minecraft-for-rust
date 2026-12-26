@@ -4,6 +4,7 @@
 pub(crate) mod relief;
 mod render;
 mod donor_pose;
+mod eat;
 #[cfg(feature="motion-evidence")]
 mod evidence;
 #[cfg(feature="motion-evidence")]
@@ -95,9 +96,17 @@ pub(crate) struct Motion {
     visual_meter: Option<crate::atelier264::FrameMeter>,
 }
 
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct FoodPose {
+    pub item: Item,
+    pub remaining: i32,
+    pub total: i32,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Pose {
     track: Track,
+    food: Option<FoodPose>,
     donor_body: Option<donor_pose::Biped>,
     tilt: Mat4,
     grip: Mat4,
@@ -157,6 +166,25 @@ impl Motion {
         self.airborne = 0.;
         self.travel = Vec3::ZERO;
         self.previous_yaw = yaw;
+    }
+
+    /// Cosmetic adapter only. The active consumption clock belongs to
+    /// FoodUse, not to this visual system. Keep all existing swing and body
+    /// evolution exactly as before; override only the right-hand transform.
+    pub(crate) fn advance_using(&mut self,input:Input,food:Option<FoodPose>)->Pose {
+        let mut pose=self.advance(input);
+        if let Some(use_pose)=food.filter(|f|input.active && !input.flying && f.remaining>0
+            && f.remaining<f.total && input.held==Some(Held::Stack(f.item))
+            && pose.held==Some(Held::Stack(f.item)) && pose.track==Track::Donor) {
+            let partial=input.alpha as f32;
+            let base=pose.tilt*self.sway.view(partial,input.yaw,input.pitch);
+            pose.grip=base*eat::grip(use_pose.remaining,use_pose.total,partial,pose.lower);
+            pose.food=Some(use_pose);
+        }
+        // The Atomic start frame explicitly consumes no use tick. Present
+        // the already raised hand there, rather than invoking a donor
+        // remaining+1 interpolation before the first game tick has elapsed.
+        pose
     }
 
     pub(crate) fn advance(&mut self, input: Input) -> Pose {
@@ -271,7 +299,7 @@ impl Motion {
             );
         }
         Pose {
-            track: self.track, donor_body,
+            track: self.track, food:None, donor_body,
             tilt,
             grip,
             held: shown,
@@ -284,6 +312,16 @@ impl Motion {
 }
 
 impl Pose {
+    pub(crate) fn visible_first_person_stack(self,first_person:bool,art:&crate::render_assets::GpuArt)->Option<Item> {
+        match self.held {
+            Some(Held::Stack(item)) if first_person && self.visible && item!=Item::CobblestoneSlab
+                && crate::render_assets::item_block(item).is_none() && art.item_sprite(item).is_some()=>Some(item),
+            _=>None,
+        }
+    }
+    pub(crate) fn visible_food(self,first_person:bool,art:&crate::render_assets::GpuArt)->Option<FoodPose> {
+        self.food.filter(|f|self.visible_first_person_stack(first_person,art)==Some(f.item))
+    }
     pub(crate) fn camera(self, view: ClientView, eye: Vec3, look: Vec3) -> Camera3D {
         let mut camera = view.camera(eye, look);
         if self.tilt != Mat4::IDENTITY {

@@ -1102,6 +1102,8 @@ pub async fn play_with_profile(
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
     let mut previous_vitals=state.vitals();
+    let mut previous_food_frame=None;
+    let mut previous_visible_stack=None;
     let mut food_use=crate::survival::FoodUse::default();
     let in_hand = |state: &Survival, i: usize| state.slots[i].map(|s| Held::Stack(s.item));
     let mut avatar = crate::motion::Avatar::new(skin);
@@ -1582,10 +1584,14 @@ pub async fn play_with_profile(
         }
 
         clear_background(Color::from_rgba(110, 150, 178, 255));
-        let pose = motion.advance(MotionInput {
+        let food_pose=match food_result {
+            FoodUseResult::Eating{item,remaining,total}=>Some(crate::motion::FoodPose{item,remaining,total}),
+            _=>None,
+        };
+        let pose = motion.advance_using(MotionInput {
             feet: player.position(), yaw, pitch, flying: player.flying, grounded: supported,
             active, held: in_hand(&state, selected), action, ticks, alpha: tick_carry,
-        });
+        },food_pose);
         let (camera, first_person) = avatar.camera(&world, pose, view, eye, look);
         crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
         app::draw_gates(&world, &textures);
@@ -1806,6 +1812,24 @@ pub async fn play_with_profile(
             None => {}
         }
         next_frame().await;
+        if gui_probe {
+            let held_frame=pose.visible_first_person_stack(first_person,&textures);
+            if held_frame!=previous_visible_stack {
+                if let Some(item)=held_frame {
+                    eprintln!("Atomic first-person carried sprite presented: item={}",item.label());
+                }
+                previous_visible_stack=held_frame;
+            }
+            let consumed_frame=pose.visible_food(first_person,&textures);
+            if consumed_frame!=previous_food_frame {
+                if let Some(f)=consumed_frame {
+                    eprintln!("Atomic first-person food pose presented: item={} remaining={} total={}",f.item.label(),f.remaining,f.total);
+                } else if previous_food_frame.is_some() {
+                    eprintln!("Atomic first-person food pose ended");
+                }
+                previous_food_frame=consumed_frame;
+            }
+        }
         probe.observe(player.position().to_array());
         if report_geo_frame {
             // This measures the game load and first submitted frame on the
