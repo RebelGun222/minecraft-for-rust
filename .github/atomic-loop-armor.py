@@ -103,7 +103,15 @@ def run(gui, win, log, out, win32, nav):
         for _ in range(32):
             x,y,z=nav.pose()[:3]
             delta=[dest[0]-x,dest[1]-z];axis=int(abs(delta[1])>abs(delta[0]))
-            if max(map(abs,delta))<.115 and abs(y-cell[1])<.12:return
+            # The itinerary specifies a supported feet cell, not an exact
+            # sub-pixel pose. A real OS jump can land against the adjacent
+            # face at x=3.30 on seed 2 (Windows native evidence run 51986074739).
+            # Only require the expected interior/feet height and a plausible
+            # displacement. Subsequent mining or placement still demands the
+            # actual target ray and exact world-edit receipt, never a guessed ray.
+            if (.20 <= x-cell[0] <= .80 and .20 <= z-cell[2] <= .80
+                    and abs(y-cell[1]) < .12):
+                return
             d=delta[axis]
             if abs(d)<.07:time.sleep(.28);continue
             key=('d' if d>0 else 'a') if axis==0 else ('s' if d>0 else 'w')
