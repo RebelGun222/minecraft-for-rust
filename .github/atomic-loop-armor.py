@@ -8,6 +8,7 @@ import re
 import time
 
 from PIL import Image
+from atomic_armor_hover import armor_hover
 
 SEED = 2
 ROOT = Path(__file__).resolve().parent
@@ -361,7 +362,9 @@ def run(gui, win, log, out, win32, nav):
             nav.frame('armor-01-crafted-not-equipped')
             assert read_armor(out/'armor-01-crafted-not-equipped.png')==[0]*10
             open_panel();click(*source(source_id));click(293,46) # chest must reject boots
-            click(293,83);nav.frame('armor-02-in-feet-slot');close()
+            click(293,83);nav.frame('armor-02-in-feet-slot')
+            hover_receipt=armor_hover(nav,'armor-equipped-hover')
+            close()
             nav.frame('armor-03-one-half-pip')
             assert read_armor(out/'armor-03-one-half-pip.png')==[1]+[0]*9
             after=nav.save_and_reopen();assert_gear(after,True)
@@ -374,4 +377,4 @@ def run(gui, win, log, out, win32, nav):
             assert read_armor(out/'armor-05-returned-to-bag.png')==[0]*10
         else:raise AssertionError(('unknown action',event))
     assert broken==96 and events[-1][0]=='equip'
-    return {'seed':2,'os_input_digs':broken,'armor_points':[0,1,1,0],'slot':'feet','earned_item':BOOTS,'route':'empty spawn -> tree -> picks -> copper -> furnace -> boots -> equip -> reopen -> unequip -> reopen'}
+    return {'seed':2,'os_input_digs':broken,'armor_points':[0,1,1,0],'slot':'feet','earned_item':BOOTS,'hover_receipt':hover_receipt,'route':'empty spawn -> tree -> picks -> copper -> furnace -> boots -> equip -> reopen -> unequip -> reopen'}

@@ -7,6 +7,7 @@ import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, ma
 from PIL import Image, ImageStat, ImageChops
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from atomic_menu_receipts import MenuInput
+from atomic_armor_hover import armor_hover
 hud_spec=importlib.util.spec_from_file_location('hud_witness',Path(__file__).with_name('atomic-hud-pixels.py'))
 hud_witness=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud_witness)
 WIN=os.name=='nt'
@@ -342,6 +343,14 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
             nm=importlib.util.module_from_spec(ns);ns.loader.exec_module(nm)
             nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode,capture_menus=menu_only or bobbing_only)
             if menu_only:
+                hover_receipts=[]
+                def empty_armor_hover(expected):
+                    assert mode=='survival'
+                    opened='Atomic survival inventory: Hands';closed='Atomic survival inventory: closed'
+                    before=lines().count(opened);nav.press('e');event(opened,before+1)
+                    receipt=armor_hover(nav,label+'-empty-hover',expected)
+                    before=lines().count(closed);nav.press('e');event(closed,before+1)
+                    hover_receipts.append(receipt)
                 # Capture the ordinary pause/settings/Escape route right after
                 # first presentation, before any route-specific world action.
                 gui.frame(out,win,label+'-menu-pre-pause')
@@ -366,6 +375,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 gui.wait_for(lambda:live_ru in lines()[at:],'live paused FOV/language did not actually present',35)
                 gui.frame(out,win,label+'-menu-live-ru-fov80')
                 assert_f7_not_hidden(live_ru.rsplit(' view_bobbing=',1)[0])
+                if mode=='survival':empty_armor_hover('ru')
                 nav.open_pause()
                 panel.open('pause','pause.settings','settings',language='ru')
                 set_bobbing(True,'ru')
@@ -384,6 +394,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 live_en=f'Atomic world view presented: mode={mode} language=en fov=70 menu_scale=100 view_bobbing=true'
                 gui.wait_for(lambda:live_en in lines()[at:],'restored actual world camera/language did not present',35)
                 gui.frame(out,win,label+'-menu-live-en-fov70')
+                if mode=='survival':
+                    empty_armor_hover('en')
+                    assert all(a['glyph_sha256']!=b['glyph_sha256'] for a,b in
+                               zip(hover_receipts[0]['slots'],hover_receipts[1]['slots'])), 'localized armor hints did not change'
                 time.sleep(.35)
             if bobbing_only:
                 # A second small native Creative witness, in a different clean
@@ -507,7 +521,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 receipt={'source':'ordinary physical native launcher Play, visible rendered controls, no injected game actions',
                          'host':'Windows' if WIN else 'Linux','seed':seed,'name':name,
                          'language_roundtrip':['ru','en','ru','en'],'graphics_scale_roundtrip':[100,115,85,100],
-                         'inventory_bind_roundtrip':['e','i','e'],'view_bobbing':[True,False,True],'normal_f7_hidden_toggle':False,'live_world_view_receipts':[live_ru,live_en],'native_reopens':nav.reopens,
+                         'inventory_bind_roundtrip':['e','i','e'],'view_bobbing':[True,False,True],'normal_f7_hidden_toggle':False,
+                         'empty_armor_hover_receipts':hover_receipts,'live_world_view_receipts':[live_ru,live_en],'native_reopens':nav.reopens,
                          'saved_world_version':saved['version'],'managed_worlds':world_manage,'frames':panel.proofs}
                 (out/'menu-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
                 print('Native ordinary menu route',json.dumps(receipt,ensure_ascii=True),flush=True)
