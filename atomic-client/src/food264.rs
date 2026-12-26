@@ -350,7 +350,6 @@ fn food264_survey_nearby_mushrooms() {
 
 #[cfg(test)]
 #[test]
-#[ignore="read-only physical route planning"]
 fn food264_seed2792_route() {
     use crate::{movement::Player,Material,BlockAt,survival_app::{dry_grounded,ordinary_target}};
     use macroquad::prelude::{Vec3,vec3};
@@ -501,5 +500,24 @@ fn food264_seed2792_route() {
     eprintln!("legitimate pillar landing {:?} vitals {:?}",p.position(),state.vitals());
     state.tick_vitals(600);
     eprintln!("after honest heal {:?} former start {start_y}",state.vitals());
-    assert!(state.vitals().unwrap().food<20);
+    let before=state.vitals().unwrap();
+    assert!(before.food<20 && before.health>0. && before.health<20.);
+    assert_eq!((state.count(stew),state.count(bowl)),(1,3));
+    let slot=tests::find(&state,stew);
+    let mut eating=FoodUse::default();
+    assert!(matches!(eating.advance(&mut state,slot,true,true,true,0),FoodUseResult::Eating{remaining:32,..}));
+    assert!(matches!(eating.advance(&mut state,slot,true,false,true,31),FoodUseResult::Eating{remaining:1,..}));
+    assert_eq!(state.vitals().unwrap(),before);
+    assert_eq!(eating.advance(&mut state,slot,true,false,true,1),FoodUseResult::Eaten{item:stew,remainder:Some(bowl)});
+    let fed=state.vitals().unwrap();
+    assert_eq!(fed.health,before.health);
+    assert_eq!(fed.food,(before.food+6).min(20));
+    assert_eq!(fed.saturation,(before.saturation+7.2000003).min(fed.food as f32));
+    assert_eq!((state.count(stew),state.count(bowl)),(0,4));
+    state.tick_vitals(100);
+    let recovered=state.vitals().unwrap();assert!(recovered.health>fed.health);
+    p.remember(&mut w,0.,0.);
+    let tmp=tempfile::tempdir().unwrap();let path=tmp.path().join("earned.json");
+    state.save(&w,&path).unwrap();let (_,loaded)=Survival::open(&path).unwrap();
+    assert_eq!(loaded.vitals(),Some(recovered));assert_eq!((loaded.count(stew),loaded.count(bowl)),(0,4));
 }
