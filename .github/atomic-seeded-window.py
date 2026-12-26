@@ -174,6 +174,12 @@ def run(exe,out,seed,mode,track=None,custom=False):
                 gui.frame(out,win,'witness-2-held-planks')
                 # Return to empty slot and verify visible default/loaded arm.
                 gui.press('2');time.sleep(.65);gui.frame(out,win,'witness-2-empty-again')
+                # This is a real natural world, after mining against the original tree, with
+                # no test wall injected. It complements (does not replace) camera collision tests.
+                for facing in ('Follow','Front','Eyes'):
+                    n=lines().count('Atomic camera: '+facing)
+                    gui.press('F5');event('Atomic camera: '+facing,n+1)
+                    gui.frame(out,win,'witness-2-after-mining-camera-'+facing)
                 gui.press('1');time.sleep(.65)
 
             if mode=='creative':gui.press('Return') # normal camera capture

@@ -34,7 +34,7 @@ def read_meters(picpath):
     with Image.open(files/'atlas.png') as f: atlas=f.convert('RGBA')
     index=json.loads((files/'index.json').read_text())['tiles']
     def contents(name):
-        x,y,w,h=index[name]['rect'];return atlas.crop((x,y,x+w,y+h)).resize((18,18),Image.Resampling.NEAREST)
+        x,y,w,h=index[name]['rect'];assert (w,h)==(24,24);return atlas.crop((x,y,x+w,y+h))
     results={}
     for name in ['heart_normal','food']:
         empty,half,on=[contents(name+'_'+k) for k in ['empty','half','full']]
@@ -43,19 +43,25 @@ def read_meters(picpath):
         samples=[[],[]]
         for j in range(1,17):
             for i in range(2,16):
-                a,b,c=[t.getpixel((i,j)) for t in (empty,half,on)]
+                # A 24px sprite occupies 18px at GUI scale 2. Samples exactly on a source
+                # texel boundary can legally choose either neighbour on different GL drivers;
+                # only compare samples whose original texture value is unambiguous on both.
+                sx,rx=divmod((2*i+1)*2,3); sy,ry=divmod((2*j+1)*2,3)
+                source=[{t.getpixel((sx-dx,sy-dy)) for dx in range(1+(rx==0)) for dy in range(1+(ry==0))} for t in (empty,half,on)]
+                if any(len(p)!=1 for p in source):continue
+                a,b,c=[next(iter(p)) for p in source]
                 if a[3]<180 and c[3]==255:
                     if b==c: samples[0].append((i,j,c[:3]))
                     elif b[3]<180:samples[1].append((i,j,c[:3]))
-        assert min(map(len,samples))>=20
+        assert min(map(len,samples))>=14, (name,'insufficient unambiguous discriminants')
         values=[]
         for n in range(10):
             left=318+n*16 if name=='heart_normal' else 664-n*16
             measures=[]
             for portion in samples:
                 score=max(sum(max(abs(u-v) for u,v in zip(shot.getpixel((left+i+dx,604+j+dy)),rgb))<=4 for i,j,rgb in portion)/len(portion) for dx in [-1,0,1] for dy in [-1,0,1])
-                if score<.32:measures.append(0)
-                elif score>.78:measures.append(1)
+                if score<.25:measures.append(0)
+                elif score>.90:measures.append(1)
                 else:raise AssertionError(('ambiguous HUD surface',picpath.name,name,n,score))
             assert measures!=[0,1],('opposite half filled',name,n)
             values.append(sum(measures))
