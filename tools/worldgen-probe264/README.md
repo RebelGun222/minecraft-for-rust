@@ -53,3 +53,33 @@ Full matrix denominator: **196,608 cells / 20 distinct donor ID-state pairs** (a
 | Attachments | 1 / 17 | Glow lichen: missing Java face flags, support, lighting and loot. |
 
 Status totals: host empty 71,830; host plain 102,470; conditional host 299; blocked runtime 17,549; blocked state 4,460. No full sample is admitted: `game_admission:false`. A compiled loot program and an existing named item alone are not connected gameplay; static shape facts are not a model or dynamic simulation. This audit does not claim the separately scoped lower geology or ore changes are already shipped, nor duplicate those changes. No game code, profile, world, data pack, texture asset, external binary or generated raw chunk is added by this matrix.
+
+## Streaming V2 raw-tile checks (not Java parity)
+
+Before generation, commit `da81251` preregistered the exact 24 columns in
+`streaming-plan.tsv`: seeds 2, 42 and -2026, six old-window edge/just-outside
+columns and two remote columns each. Center is local (16,16), signed global
+coordinate `32*chunk+16`. The height is the donor's number of solid terrain
+blocks; the surface block is height-1. At each center, take the entire 32³
+tile containing height-1 and the immediately lower tile (no substitutions).
+The native probe directly serializes original donor `Chunk.blocks/states`
+in array order x-fastest, z, y, as u16 little-endian + u8. It checks the
+exact raw lengths and stores only SHA-256, central terrain height and named
+biome. The source-only prepare step checks the same pinned source bytes and
+MIT license as the original probe. Original six samples remain unchanged.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python tools/worldgen-probe264/streaming_reference.py --source ../donor-voxelcraft
+cargo test --offline --locked --release --manifest-path third_party/atomic-voxelgen/Cargo.toml --test streaming_donor264 -- --nocapture
+```
+
+An explicit --target may reuse an existing release Cargo cache; default is
+a disposable one. The initial fixture was created only once with
+`--write-initial-fixture` (exclusive create, no regeneration in test).
+The host test compares all preselected rows including mismatches rather than
+choosing visually favorable samples after generating them.
+48 tiles, 1,572,864 cells, 24 center height/biome pairs. This does not certify
+host material/state mapping, bounds/streaming lifecycle, structures, adjacent
+render seams or Java compatibility. Runtime visual/streaming behavior needs
+its own native OS test; the original donor and Atomic adapter are compared
+here only at raw tile/center access.
