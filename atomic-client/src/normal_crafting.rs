@@ -1,4 +1,5 @@
 //! Cursor-driven ordinary Survival inventory: no preselected recipe or amount-only shortcut.
+use crate::armor264::{ArmorSlots, BodySlot, compatible_slot};
 use crate::catalog::{Item, Station, catalog};
 use crate::rules::{GridStack, GridTransaction, RuleSet};
 use crate::survival::{SLOT_COUNT, STORAGE_COUNT, Stack, Survival};
@@ -10,6 +11,7 @@ type Grid = [[Option<Stack>; 3]; 3];
 pub(crate) enum Slot {
     Hot(usize),
     Bag(usize),
+    Armor(BodySlot),
     Ingredient(usize),
     Output,
 }
@@ -25,6 +27,9 @@ pub(crate) struct Crafting {
     before_bag: [Option<Stack>; STORAGE_COUNT],
     pub hot: [Option<Stack>; SLOT_COUNT],
     pub bag: [Option<Stack>; STORAGE_COUNT],
+    before_equipped: ArmorSlots,
+    pub(crate) equipped: ArmorSlots,
+    pub(crate) armor_active: bool,
     pub ingredients: Grid,
     carried: Option<Stack>,
     preferred: Option<Arc<RuleSet>>,
@@ -119,6 +124,9 @@ impl Crafting {
             before_bag: state.storage,
             hot: state.slots,
             bag: state.storage,
+            before_equipped: state.equipped,
+            equipped: state.equipped,
+            armor_active: station == Station::Hands && state.vitals().is_some() && !state.vitals_dead(),
             ingredients: [[None; 3]; 3],
             carried: None,
             preferred: None,
@@ -235,6 +243,11 @@ impl Crafting {
     pub fn click(&mut self, where_: Slot, mouse: Mouse) -> Result<(), String> {
         let side = self.side();
         match where_ {
+            Slot::Armor(slot) => {
+                if !self.armor_active {return Err("Equipment is unavailable here".into());}
+                if self.carried.is_some_and(|s|compatible_slot(s)!=Some(slot)) {return Err("This item does not fit that equipment slot".into());}
+                click_stack(&mut self.carried, &mut self.equipped[slot.index()], mouse);
+            }
             Slot::Hot(i) => click_stack(
                 &mut self.carried,
                 self.hot.get_mut(i).ok_or("Invalid hotbar slot")?,
@@ -307,7 +320,7 @@ impl Crafting {
     }
 
     pub fn close(&self, state: &mut Survival) -> Result<(), String> {
-        if state.slots != self.before_hot || state.storage != self.before_bag {
+        if state.slots != self.before_hot || state.storage != self.before_bag || state.equipped != self.before_equipped {
             return Err(
                 "Inventory changed while crafting; the open session was not applied".into(),
             );
@@ -327,6 +340,7 @@ impl Crafting {
         }
         state.slots = hot;
         state.storage = bag;
+        state.equipped = self.equipped;
         Ok(())
     }
 }
@@ -337,7 +351,22 @@ mod quick_move_tests;
 
 impl Crafting {
     pub(crate) fn quick_move(&mut self, slot: Slot) -> Result<(), String> {
+        // Donor player inventory priority: wear in its one free matching slot,
+        // otherwise exchange hotbar and bag; unequip into bag, then hotbar.
+        if self.armor_active {
+            let src = match slot {Slot::Hot(i)=>self.hot.get_mut(i),Slot::Bag(i)=>self.bag.get_mut(i),_=>None};
+            if let Some(src)=src && let Some(slot)=src.and_then(compatible_slot)
+                && self.equipped[slot.index()].is_none() {
+                self.equipped[slot.index()]=src.take();
+                return Ok(());
+            }
+        }
         match slot {
+            Slot::Armor(slot) => {
+                if !self.armor_active {return Err("Equipment is unavailable here".into());}
+                let src=&mut self.equipped[slot.index()];
+                if let Some(stack)=*src {*src=transfer(stack,self.bag.iter_mut().chain(&mut self.hot));}
+            }
             Slot::Hot(i) => {
                 let src = self.hot.get_mut(i).ok_or("Invalid hotbar slot")?;
                 if let Some(stack) = *src {

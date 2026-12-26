@@ -90,6 +90,8 @@ struct Save {
     slots: [Option<Stack>; SLOT_COUNT],
     #[serde(default, skip_serializing_if = "empty_storage")]
     storage: [Option<Stack>; STORAGE_COUNT],
+    #[serde(default, skip_serializing_if = "crate::armor264::empty")]
+    equipped: crate::armor264::ArmorSlots,
     drops: Vec<Drop>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     furnaces: Vec<(Cell, Furnace)>,
@@ -116,6 +118,7 @@ struct MiningProgress {
 pub(crate) struct Survival {
     pub slots: [Option<Stack>; SLOT_COUNT],
     pub(crate) storage: [Option<Stack>; STORAGE_COUNT],
+    pub(crate) equipped: crate::armor264::ArmorSlots,
     pub drops: Vec<Drop>,
     progress: Option<MiningProgress>,
     practice: bool,
@@ -143,6 +146,7 @@ impl Survival {
         Self {
             slots: [None; SLOT_COUNT],
             storage: [None; STORAGE_COUNT],
+            equipped: [None; 4],
             drops: vec![],
             progress: None,
             practice: false,
@@ -1403,6 +1407,7 @@ impl Survival {
             slots: self.slots,
             storage: self.storage,
             drops: self.drops.clone(),
+            equipped: self.equipped,
             stochastic_ore_rng:self.stochastic_ore_rng,
             vitals:self.vitals,
             slabs: world
@@ -1576,6 +1581,7 @@ impl Survival {
         let ore_geology=matches!(d.version,15|16)&&!practice;
         let geology=matches!(d.version,14|15|16|17)&&!practice;
         if !valid_version || (d.world.terrain.is_some()!=exploration)
+            || (!crate::armor264::empty(&d.equipped) && (!exploration || d.vitals.is_none() || !crate::armor264::valid(&d.equipped)))
             || d.vitals.is_some_and(|v|!exploration || !v.valid())
             || (stochastic_ore_geology!=d.stochastic_ore_rng.is_some())
             || d.stochastic_ore_rng.is_some_and(|rng|!rng.valid())
@@ -1688,6 +1694,7 @@ impl Survival {
                 slots: d.slots,
                 storage: d.storage,
                 drops: d.drops,
+                equipped: d.equipped,
                 progress: None,
                 practice,
                 rules,

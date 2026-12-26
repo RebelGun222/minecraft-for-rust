@@ -6,9 +6,10 @@ pub(crate) struct NormalLayout {
     pub panel: Rect,
     pub scale: f32,
     side: usize,
+    armor: bool,
 }
 impl NormalLayout {
-    pub(crate) fn new(w: f32, h: f32, side: usize) -> Self {
+    pub(crate) fn new(w: f32, h: f32, side: usize, armor: bool) -> Self {
         let scale = ((w - 14.) / 320.).min((h - 14.) / 232.).clamp(0.01, 2.0);
         Self {
             panel: Rect::new(
@@ -19,6 +20,7 @@ impl NormalLayout {
             ),
             scale,
             side: side.clamp(2, 3),
+            armor: armor && side == 2,
         }
     }
     fn slot(&self, x: f32, y: f32) -> Rect {
@@ -47,6 +49,9 @@ impl NormalLayout {
         });
         let hot = (0..9).map(|i| (Slot::Hot(i), self.slot(29. + i as f32 * 29., 204.)));
         grid.chain(std::iter::once((Slot::Output, self.slot(210., 55.))))
+            .chain(crate::armor264::BodySlot::ALL.into_iter().filter(|_|self.armor).map(|s| {
+                let i=s.index(); (Slot::Armor(s),self.slot(248.+(i%2) as f32*33.,34.+(i/2) as f32*37.))
+            }))
             .chain(bag)
             .chain(hot)
             .collect()

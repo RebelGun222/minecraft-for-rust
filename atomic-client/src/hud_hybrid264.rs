@@ -133,6 +133,16 @@ impl Hud {
             );
         }
     }
+    /// B3 armor row, never inferred from inventory contents or held items.
+    pub fn armor_meter(&self, screen:Vec2, s:f32, points:u8) {
+        if points==0 {return}
+        let x=((screen.x-182.*s)/2.).floor();
+        let y=(screen.y-23.*s).floor().max(0.)-25.*s;
+        for i in 0..10 {
+            self.stamp(["armor_empty","armor_half","armor_full"][pip(f32::from(points),i)],
+                Rect::new(x+8.*s*f32::from(i),y,9.*s,9.*s));
+        }
+    }
     fn digits(&self, kind: &str, text: &str, right: f32, y: f32, s: f32) {
         let d = 4. * s;
         let x = right - text.len() as f32 * d;

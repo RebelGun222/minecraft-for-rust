@@ -1463,6 +1463,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Equipped armor inventory and shift-transfer priorities adapted from
+https://github.com/jtbirdsell/voxelcraft/blob/4ac206015d13bf7475ecbd3648a648ca767d7bae/src/gameplay/item.rs
+under the same MIT license below. Atomic uses separate slots and pinned 26.4 item facts.
 Temporary Atomic underground geology, U5 stone-variant blob pass and
 original procedural ore tiles (16 stone/deepslate ores) and 13 original mineral item sprites:
 https://github.com/jtbirdsell/voxelcraft/blob/4ac206015d13bf7475ecbd3648a648ca767d7bae/src/gfx/texture.rs

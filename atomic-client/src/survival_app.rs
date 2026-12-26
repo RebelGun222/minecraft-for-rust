@@ -336,7 +336,7 @@ fn normal_inventory_panel(
     message: &mut String,
     selected: usize,
 ) {
-    let layout = NormalLayout::new(screen_width(), screen_height(), editor.side());
+    let layout = NormalLayout::new(screen_width(), screen_height(), editor.side(), editor.armor_active);
     let k = layout.scale;
     if available && let Some(slot) = layout.target(pointer) {
         let button = if is_mouse_button_pressed(MouseButton::Left) {
@@ -419,6 +419,10 @@ fn normal_inventory_panel(
             InventorySlot::Bag(i) => editor.bag[i],
             InventorySlot::Ingredient(i) => editor.ingredients[i / 3][i % 3],
             InventorySlot::Output => preview,
+            InventorySlot::Armor(slot) => {
+                draw_text(slot.label(),r.x,r.y-2.*k,10.*k,LIGHTGRAY);
+                editor.equipped[slot.index()]
+            }
         };
         if let Some(stack) = stack {
             if hover {
@@ -1553,6 +1557,7 @@ pub async fn play_with_profile(
         let label = state.slots[selected].map(|s| s.item.label());
         if let (Some(h),Some(v))=(hud.as_ref(),state.vitals()){
             h.survival_meters(vec2(screen_width(),screen_height()),bar.ui_scale(),v.health,v.food);
+            h.armor_meter(vec2(screen_width(),screen_height()),bar.ui_scale(),crate::armor264::points(editor.as_ref().map_or(&state.equipped, |e|&e.equipped)));
         }
         bar.draw_contents(
             selected,
@@ -1832,9 +1837,9 @@ mod normal_inventory_hit_tests {
     fn standard_inventory_positions_reached_by_mouse_include_only_the_active_grid() {
         for (w, h) in [(1000., 680.), (1920., 1080.), (320., 220.)] {
             for side in [2, 3] {
-                let layout = NormalLayout::new(w, h, side);
+                let layout = NormalLayout::new(w, h, side, true);
                 let rows = layout.slots();
-                assert_eq!(rows.len(), 36 + side * side + 1);
+                assert_eq!(rows.len(), 36 + side * side + 1 + if side==2 { 4 } else { 0 });
                 assert!(rows.iter().all(|(item, r)| r.x >= 0.0
                     && r.y >= 0.0
                     && r.right() <= w

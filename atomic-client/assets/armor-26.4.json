@@ -1,0 +1,18 @@
+[
+  ["minecraft:copper_helmet", "head", 2, 121],
+  ["minecraft:copper_chestplate", "chest", 4, 176],
+  ["minecraft:copper_leggings", "legs", 3, 165],
+  ["minecraft:copper_boots", "feet", 1, 143],
+  ["minecraft:iron_helmet", "head", 2, 165],
+  ["minecraft:iron_chestplate", "chest", 6, 240],
+  ["minecraft:iron_leggings", "legs", 5, 225],
+  ["minecraft:iron_boots", "feet", 2, 195],
+  ["minecraft:golden_helmet", "head", 2, 77],
+  ["minecraft:golden_chestplate", "chest", 5, 112],
+  ["minecraft:golden_leggings", "legs", 3, 105],
+  ["minecraft:golden_boots", "feet", 1, 91],
+  ["minecraft:diamond_helmet", "head", 3, 363],
+  ["minecraft:diamond_chestplate", "chest", 8, 528],
+  ["minecraft:diamond_leggings", "legs", 6, 495],
+  ["minecraft:diamond_boots", "feet", 3, 429]
+]
