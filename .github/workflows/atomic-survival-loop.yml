@@ -56,62 +56,6 @@ jobs:
         id: ready
         shell: bash
         run: echo "Native game, input and capture tooling are ready."
-      - name: Ordinary native baseline route
-        id: baseline
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        shell: bash
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          LIBGL_ALWAYS_SOFTWARE: 'true'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/baseline
-          else
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/baseline
-          fi
-      - name: Ordinary native air route
-        id: air
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        shell: bash
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          LIBGL_ALWAYS_SOFTWARE: 'true'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/air --loop air
-          else
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/air --loop air
-          fi
-      - name: Ordinary native death route
-        id: death
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        shell: bash
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          LIBGL_ALWAYS_SOFTWARE: 'true'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/death --loop death
-          else
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/death --loop death
-          fi
-      - name: Ordinary native armor route
-        id: armor
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        shell: bash
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          LIBGL_ALWAYS_SOFTWARE: 'true'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/armor --loop armor
-          else
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/armor --loop armor
-          fi
       - name: Ordinary native food route
         id: food
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -126,14 +70,102 @@ jobs:
           else
             xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/food --loop food
           fi
-      - name: Keep real frame and outcome receipts only
-        if: always()
+      - name: Retain food result as soon as this window closes
+        if: ${{ !cancelled() && (steps.food.outcome == 'success' || steps.food.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
-          name: Survival-loop-${{ runner.os }}-${{ github.sha }}
-          path: evidence/
+          name: Survival-food-${{ runner.os }}-${{ steps.food.outcome }}-${{ github.sha }}
+          path: evidence/food/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 10
+      - name: Ordinary native air route
+        id: air
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/air --loop air
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/air --loop air
+          fi
+      - name: Retain air result as soon as this window closes
+        if: ${{ !cancelled() && (steps.air.outcome == 'success' || steps.air.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-air-${{ runner.os }}-${{ steps.air.outcome }}-${{ github.sha }}
+          path: evidence/air/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Ordinary native death route
+        id: death
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/death --loop death
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/death --loop death
+          fi
+      - name: Retain death result as soon as this window closes
+        if: ${{ !cancelled() && (steps.death.outcome == 'success' || steps.death.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-death-${{ runner.os }}-${{ steps.death.outcome }}-${{ github.sha }}
+          path: evidence/death/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Ordinary native armor route
+        id: armor
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/armor --loop armor
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/armor --loop armor
+          fi
+      - name: Retain armor result as soon as this window closes
+        if: ${{ !cancelled() && (steps.armor.outcome == 'success' || steps.armor.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-armor-${{ runner.os }}-${{ steps.armor.outcome }}-${{ github.sha }}
+          path: evidence/armor/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Ordinary native baseline route
+        id: baseline
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/baseline
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/baseline
+          fi
+      - name: Retain baseline result as soon as this window closes
+        if: ${{ !cancelled() && (steps.baseline.outcome == 'success' || steps.baseline.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-baseline-${{ runner.os }}-${{ steps.baseline.outcome }}-${{ github.sha }}
+          path: evidence/baseline/
+          if-no-files-found: error
+          retention-days: 10
       - name: Require an actual pass for every declared route
         if: always()
         shell: bash
