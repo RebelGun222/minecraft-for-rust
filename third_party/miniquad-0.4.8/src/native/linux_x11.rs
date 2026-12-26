@@ -10,7 +10,7 @@ mod x_cursor;
 mod xi_input;
 
 use crate::{
-    event::EventHandler,
+    event::{EventHandler, KeyCode, KeyMods},
     native::{egl, gl, module, NativeDisplayData, Request},
     CursorIcon,
 };
@@ -53,6 +53,32 @@ pub struct X11Display {
     drag_n_drop: drag_n_drop::X11DnD,
 }
 
+// XLookupString returns a keysym even when Ctrl modifies the corresponding
+// text into an ASCII control character. Preserve exactly Ctrl+A as the same
+// U+0001 token delivered by Win32 WM_CHAR; keep all other events unchanged.
+// This must happen before Macroquad discards modifiers from its char queue.
+fn text_character(key: KeyCode, mods: KeyMods, chr: i32) -> Option<char> {
+    if key == KeyCode::A && mods.ctrl && !mods.alt && !mods.logo {
+        Some('\u{1}')
+    } else if chr > 0 {
+        char::from_u32(chr as u32)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ctrl_a_text_only_matches_the_win32_control_character() {
+    let ctrl = KeyMods { ctrl: true, ..KeyMods::default() };
+    assert_eq!(text_character(KeyCode::A, ctrl, 'a' as i32), Some('\u{1}'));
+    assert_eq!(text_character(KeyCode::A, KeyMods::default(), 'a' as i32), Some('a'));
+    assert_eq!(text_character(KeyCode::B, ctrl, 'b' as i32), Some('b'));
+    assert_eq!(text_character(KeyCode::A, KeyMods { alt: true, ..ctrl }, 'á' as i32), Some('á'));
+    assert_eq!(text_character(KeyCode::A, KeyMods { logo: true, ..ctrl }, 'a' as i32), Some('a'));
+    assert_eq!(text_character(KeyCode::Tab, ctrl, 0), None);
+}
+
 impl X11Display {
     unsafe fn process_event(&mut self, event: &mut XEvent, event_handler: &mut dyn EventHandler) {
         match event.type_0 {
@@ -71,10 +97,8 @@ impl X11Display {
                     std::ptr::null_mut(),
                 );
                 let chr = keycodes::keysym_to_unicode(&mut self.libxkbcommon, keysym);
-                if chr > 0 {
-                    if let Some(chr) = char::from_u32(chr as u32) {
-                        event_handler.char_event(chr, mods, repeat);
-                    }
+                if let Some(chr) = text_character(key, mods, chr) {
+                    event_handler.char_event(chr, mods, repeat);
                 }
                 event_handler.key_down_event(key, mods, repeat);
             }

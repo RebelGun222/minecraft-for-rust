@@ -270,6 +270,10 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
         // placeholder, not another control or always-visible caption.
         let value=if detail.is_empty(){label}else{detail};
         let size=size_to_fit(&fonts.ui,value,13.2*k,r.w-16.*k);
+        if row.selected&&let Some(selected)=value.strip_suffix('▏'){
+            let span=measure_text(selected,Some(&fonts.ui),size,1.);
+            draw_rectangle(r.x+7.*k,c.y-7.*k,span.width+2.*k,14.*k,Color::from_hex(0x6a5494));
+        }
         text(&fonts.ui,value,r.x+8.*k,c.y+4.5*k,size,if detail.is_empty(){Theme::MUTED}else{fg});
         return;
     }
@@ -284,6 +288,13 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
             r.w - 10. * k,
             fg,
         );
+        if matches!(row.action,Some(super::model::Action::Name|super::model::Action::Seed))
+            &&row.selected&&let Some(selected)=detail.strip_suffix('▏'){
+            let size=size_to_fit(&fonts.ui,detail,10.4*k,r.w-10.*k);
+            let width=measure_text(detail,Some(&fonts.ui),size,1.).width;
+            let span=measure_text(selected,Some(&fonts.ui),size,1.);
+            draw_rectangle(c.x-width/2.-k,c.y+1.8*k,span.width+2.*k,11.2*k,Color::from_hex(0x6a5494));
+        }
         center(
             &fonts.ui,
             detail,

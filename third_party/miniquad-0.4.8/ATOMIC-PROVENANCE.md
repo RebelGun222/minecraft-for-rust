@@ -1,4 +1,4 @@
-# Miniquad 0.4.8: reproducible registry source + narrow Win32 patch
+# Miniquad 0.4.8: reproducible registry source + narrow platform patches
 
 - Registry package `miniquad-0.4.8.crate`, SHA-256
   `2fb3e758e46dbc45716a8a49ca9edc54b15bcca826277e80b1f690708f67f9e3`
@@ -11,9 +11,10 @@
   Project-independent GitHub workflows, examples and release/demo artifacts
   are not included. `src/default_icon.rs` is an upstream required Rust module.
 - Upstream snapshot: `46a3132b680519451f3d447214ac046dfd474287`. The subsequent
-  project patch is reviewable independently from it. No change to raw
-  `WM_INPUT`, WM_MOUSEMOVE, WM_BUTTON delivery, keyboard, simulation,
-  renderer, or Linux/other platform backends.
+  original Win32 patch is reviewable independently from it. That patch made no
+  change to raw `WM_INPUT`, WM_MOUSEMOVE, WM_BUTTON delivery, keyboard, simulation,
+  renderer, or Linux/other platform backends. The later, independent Ctrl+A
+  text normalization below is the only added X11 change.
 - Source pin in **both** standalone Cargo workspaces uses the same local
   relative path patch. The lock entries retain version and dependencies,
   eliminating only registry source/checksum because the Git tree now pins
@@ -55,3 +56,17 @@ placement from earned dirt, save/reopen, Save & Quit and Quit Game, with full
 unconfined virtual desktop clip after pause/exit. Full armor/food routes can
 disable their older diagnostic recovery with `ATOMIC_POINTER_VERIFY_ONLY=1`.
 Native Windows execution is the acceptance gate, not inferred from local tests.
+
+
+## Narrow X11 Ctrl+A text normalization
+
+X11's existing character path derives Unicode from the keysym returned by
+`XLookupString`; it can emit an ordinary "a" when the key event carries Ctrl.
+Win32 `WM_CHAR` instead emits U+0001 for Ctrl+A. The later patch normalizes
+**only** KeyCode::A with Ctrl and without Alt/Super to that same U+0001 text
+token before Macroquad's unmodified char queue discards modifiers. The key
+event, all other characters/shortcuts, release/mouse events and renderer
+are unchanged. Atomic's real text editor interprets the token in event order
+as Select All and does not insert it; genuine adjacent text is retained.
+An isolated unit checks the actual callback helper. Native Windows/Linux
+ordinary menu editing remains the acceptance gate.

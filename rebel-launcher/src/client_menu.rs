@@ -218,6 +218,54 @@ impl Field{
     }
 }
 struct TextEdit{ field:Field, replace:bool }
+impl TextEdit{
+    // Macroquad pops text newest-first. A Ctrl+A control character is an
+    // actual event in that stream (WM_CHAR on Windows and the narrowly
+    // normalized X11 callback). Process chronologically, without dropping
+    // a neighboring genuine character or mistaking a literal a for Ctrl+A.
+    fn apply(&mut self,target:&mut String,popped:Vec<char>,fallback_select_all:bool,backspace:bool)->bool{
+        let mut selected=false;
+        if fallback_select_all&&!popped.contains(&'\u{1}'){
+            self.replace=true;selected=true;
+        }
+        for c in popped.into_iter().rev(){
+            if c=='\u{1}'{self.replace=true;selected=true;continue;}
+            if c.is_control(){continue;}
+            if self.replace{target.clear();self.replace=false;}
+            if self.field==Field::Name{store::append_name_batch(target,std::iter::once(c));}
+            else if target.chars().count()<128{target.push(c);}
+        }
+        if backspace{
+            if self.replace{target.clear();self.replace=false;}else{target.pop();}
+        }
+        selected
+    }
+}
+#[cfg(test)]
+#[test]
+fn real_text_editor_select_all_preserves_value_and_adjacent_input(){
+    for field in [Field::Name,Field::Seed,Field::Search]{
+        let mut e=TextEdit{field,replace:false};
+        let mut value=String::from("old");
+        // Exact native select-all token, even if Ctrl is already released.
+        assert!(e.apply(&mut value,vec!['\u{1}'],false,false));
+        assert_eq!(value,"old");assert!(e.replace);
+        assert!(e.apply(&mut value,vec!['\u{1}'],true,false));
+        assert_eq!(value,"old");assert!(e.replace);
+        assert!(!e.apply(&mut value,vec!['a','b'],false,false));
+        assert_eq!(value,"ba");assert!(!e.replace);
+        // Existing user text just before a shortcut and fresh text after it
+        // share one input batch. Only the exact U+0001 is consumed.
+        assert!(e.apply(&mut value,vec!['a','z','\u{1}','q'],true,false));
+        assert_eq!(value,"za");assert!(!e.replace);
+        assert!(e.apply(&mut value,vec![],true,false));
+        assert_eq!(value,"za");assert!(e.replace);
+        assert!(!e.apply(&mut value,vec![],false,true));
+        assert_eq!(value,"");assert!(!e.replace);
+        assert!(!e.apply(&mut value,vec!['a','\u{2}'],false,false));
+        assert_eq!(value,"a");
+    }
+}
 fn reset_creation(l:Lang,name:&mut String,seed:&mut String,survival:&mut bool,tab:&mut CreateTab){
     *name=l.text("Новый мир","New World").into();seed.clear();*survival=true;*tab=CreateTab::Game;
 }
@@ -281,19 +329,11 @@ pub(super) async fn run() {
         let old_field=editing.as_ref().map(|e|e.field);
         let chars:Vec<_>=std::iter::from_fn(get_char_pressed).collect();
         let before_query=query.clone();
+        let mut selection_action=None;
         if shortcut.is_none() && !escape && let Some(e)=editing.as_mut(){
             let target=match e.field{Field::Seed=>&mut seed_text,Field::Search=>&mut query,Field::Name=>&mut name};
-            if (is_key_down(KeyCode::LeftControl)||is_key_down(KeyCode::RightControl))&&is_key_pressed(KeyCode::A){
-                e.replace=true;
-            }
-            if chars.iter().any(|c|!c.is_control()){
-                if e.replace{target.clear();e.replace=false;}
-                if e.field==Field::Seed||e.field==Field::Search{
-                    for c in chars.into_iter().rev(){if target.chars().count()<128&&!c.is_control(){target.push(c)}}
-                }else{store::append_name_batch(target,chars.into_iter());}
-            }
-            if is_key_pressed(KeyCode::Backspace){
-                if e.replace{target.clear();e.replace=false;}else{target.pop();}
+            if e.apply(target,chars,ctrl&&is_key_pressed(KeyCode::A),is_key_pressed(KeyCode::Backspace)){
+                selection_action=Some(e.field);
             }
             if is_key_pressed(KeyCode::Enter)||is_key_pressed(KeyCode::Tab){editing=None;}
         }
@@ -316,7 +356,7 @@ pub(super) async fn run() {
         }
         let selected_index=selected.as_ref().and_then(|p|named.iter().position(|w|&w.path==p));
         let caret=|field:Field,text:&str|if editing.as_ref().is_some_and(|e|e.field==field){format!("{text}▏")}else{text.to_owned()};
-        let rows=match page{
+        let mut rows=match page{
             Page::Title=>model::title(&prefs),
             Page::Solo=>{
                 let labels=named.iter().map(|w|model::WorldRow{
@@ -331,6 +371,14 @@ pub(super) async fn run() {
             Page::DeleteConfirm=>model::delete_confirm(&prefs,selected_snapshot.as_ref().map_or("",|w|w.name.as_str())),
             _=>model::options_page(page,&prefs),
         };
+        // Actual selected text paints as selected, not just an internal
+        // replace flag; the semantic control receipt reports the same state.
+        if let Some(e)=editing.as_ref()&&let Some(row)=rows.iter_mut().find(|r|r.action==Some(e.field.action())){
+            row.selected=e.replace&&row.detail.strip_suffix('▏').is_some_and(|t|!t.is_empty());
+        }
+        let selection_receipt=selection_action.and_then(|field|rows.iter().find(|r|r.action==Some(field.action())))
+            .map(|r|serde_json::json!({"screen":model::screen_id(page),"id":r.id,"language":l.text("ru","en"),
+                "selected":r.selected,"detail":r.detail}));
         let hint=if !note.is_empty(){note.as_str()}else if editing.is_some(){
             l.text("Enter — готово, Esc — назад","Enter — accept, Esc — back")
         }else{""};
@@ -355,6 +403,9 @@ pub(super) async fn run() {
         // Publish geometry only after the ordinary rendered frame is presented.
         next_frame().await;
         theme::publish_probe();
+        if std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1")&&let Some(receipt)=selection_receipt{
+            eprintln!("Atomic text selection presented: {receipt}");
+        }
         let view=ClientView{fov_degrees:prefs.fov,russian:l==Lang::Ru,menu_scale:prefs.scale,view_bobbing:prefs.view_bobbing,refresh_after_pause:Some(refresh_after_pause),pause_menu:Some(pause_menu)};
         let mut play=None;
         match action{

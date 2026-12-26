@@ -376,6 +376,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                     box=(int(x),int(y),int(x+w),int(y+h))
                     delta=ImageStat.Stat(ImageChops.difference(ru.convert('RGB').crop(box),en.convert('RGB').crop(box))).mean
                     assert max(delta)>1,('rendered language did not change',delta)
+            text_selection_proofs=[]
             def field(screen,id,value):
                 # The ordinary editor's actual post-present detail contains
                 # a caret only while the physical click owns text focus.
@@ -384,9 +385,30 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 at=panel.click(screen,id)
                 focused=panel.wait(screen,after=at,predicate=lambda m:bool(
                     m.control(id) and m.control(id).detail.endswith(caret)))
+                original=focused.control(id).detail
+                if original!=caret:
+                    mark=panel.mark()
+                    control_chord('a')
+                    # Even if click had already selected the text, only a new
+                    # actual post-present select-all event proves this chord.
+                    # A previous unchanged menu receipt is NOT sufficient.
+                    def select_all_presented():
+                        prefix='Atomic text selection presented: '
+                        for line in lines()[mark:].splitlines(keepends=True):
+                            if line.startswith(prefix) and line.endswith('\n'):
+                                proof=json.loads(line[len(prefix):])
+                                if proof.get('screen')==screen and proof.get('id')==id:
+                                    assert proof=={'screen':screen,'id':id,'language':focused.language,
+                                                   'selected':True,'detail':original},('Ctrl+A altered original field',proof,original)
+                                    return proof
+                    proof=gui.wait_for(select_all_presented,'no fresh actual Ctrl+A presentation: '+id,25)
+                    panel.wait(screen,language=focused.language,predicate=lambda m:bool(
+                        m.control(id) and m.control(id).selected and m.control(id).detail==original))
+                    text_selection_proofs.append(proof)
                 typed_at=panel.mark()
                 if not value:
-                    control_chord('a');gui.press('BackSpace')
+                    if original==caret:control_chord('a')
+                    gui.press('BackSpace')
                 else:
                     for key in value:gui.press({'-':'minus',' ':'space'}.get(key,key))
                 active_value=value+caret
@@ -748,6 +770,14 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 menu_picture('solo','search-empty',solo_ids)
                 matched=solo_contract(field('solo','solo.search','zscroll4'))
                 assert len(visible_worlds(matched))==1 and visible_worlds(matched)[0][1]=='zscroll4'
+                # Delete actual existing text with Ctrl+A Backspace, then
+                # re-enter it through the normal editor and select the save.
+                cleared_by_keyboard=solo_contract(field('solo','solo.search',''))
+                assert visible_worlds(cleared_by_keyboard)==baseline_rows and cleared_by_keyboard.control('solo.search').detail==''
+                disabled(cleared_by_keyboard,('solo.play','solo.edit','solo.delete','solo.recreate'))
+                menu_picture('solo','search-cleared-by-keyboard',solo_ids+tuple(i for i,_ in baseline_rows))
+                matched=solo_contract(field('solo','solo.search','zscroll4'))
+                assert len(visible_worlds(matched))==1 and visible_worlds(matched)[0][1]=='zscroll4'
                 selected=panel.choose_world('zscroll4',require_single=False)
                 menu_picture('solo','search-filter-selected',solo_ids+tuple(i for i,_ in visible_worlds(selected)))
                 before=lines().count('Atomic seeded first frame: 74 ')
@@ -769,7 +799,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                               'copy_world_sha256':hashlib.sha256(copy_world_bytes).hexdigest(),
                               'recreate_cancel_preserved':True,'delete_cancel_preserved':True,'retired_only_selected_metadata':True,
                               'empty_create_cancel_and_escape_direct_title':True,'populated_create_cancel_and_escape_back_to_list':True,
-                              'physical_search_and_scroll':scroll_proof,'binding_wheel_proved':binding_wheel_proved}
+                              'physical_search_and_scroll':scroll_proof,'binding_wheel_proved':binding_wheel_proved,
+                              'physical_select_all_presentations':text_selection_proofs}
                 panel.open('solo','solo.back','title')
                 title_contract(menu_picture('title','final-title',title_ids))
                 receipt={'source':'ordinary physical native launcher Play, visible rendered controls, no injected game actions',
