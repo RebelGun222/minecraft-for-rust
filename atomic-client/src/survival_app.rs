@@ -1172,6 +1172,14 @@ pub async fn play_with_profile(
                 state.advance_vitals_player(&mut player,&world,dir,binds.pressed(Bind::Jump),dt);
             }
         }
+        let air_before=state.air_supply();
+        state.tick_air(&world,&player,ticks);
+        if gui_probe && air_before!=state.air_supply(){
+            if let Some(air)=state.air_supply(){
+                eprintln!("Atomic survival air: supply={air} submerged={} health={:.4}",
+                    state.air_meter(&world,&player).is_some(),state.vitals().map_or(0.,|v|v.health));
+            }
+        }
         if state.vitals_dead() {
             captured=false;
             capture(false);
@@ -1558,6 +1566,9 @@ pub async fn play_with_profile(
         if let (Some(h),Some(v))=(hud.as_ref(),state.vitals()){
             h.survival_meters(vec2(screen_width(),screen_height()),bar.ui_scale(),v.health,v.food);
             h.armor_meter(vec2(screen_width(),screen_height()),bar.ui_scale(),crate::armor264::points(editor.as_ref().map_or(&state.equipped, |e|&e.equipped)));
+        }
+        if let (Some(h),Some(air))=(hud.as_ref(),state.air_meter(&world,&player)){
+            h.air_meter(vec2(screen_width(),screen_height()),bar.ui_scale(),air);
         }
         bar.draw_contents(
             selected,

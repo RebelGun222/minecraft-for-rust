@@ -19,6 +19,9 @@ mod ordinary_iron264;
 mod vitals264;
 pub(crate) use vitals264::VitalsView;
 use vitals264::Vitals;
+#[path = "air264.rs"]
+mod air264;
+use air264::Air;
 
 pub(crate) use crate::catalog::Station;
 pub(crate) const SLOT_COUNT: usize = 9;
@@ -105,6 +108,8 @@ struct Save {
     stochastic_ore_rng:Option<crate::ore_rng264::OreRng>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vitals: Option<Vitals>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    air: Option<Air>,
 }
 
 // Transient, never serialized. Both ordinary block paths use this clock.
@@ -132,6 +137,7 @@ pub(crate) struct Survival {
     shared_extended_format: bool,
     stochastic_ore_rng: Option<crate::ore_rng264::OreRng>,
     vitals: Option<Vitals>,
+    air: Option<Air>,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -160,6 +166,7 @@ impl Survival {
             shared_extended_format: false,
             stochastic_ore_rng: None,
             vitals: None,
+            air: None,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -232,7 +239,24 @@ impl Survival {
         let mut w=World::for_exploration(seed)?;w.deep_geology=true;w.ore_geology=true;w.stochastic_ore_geology=true;
         let mut s=Self::new();s.iron_format=true;s.stations_format=true;s.shared_format=true;s.shared_extended_format=true;
         s.stochastic_ore_rng=Some(crate::ore_rng264::OreRng::fresh(seed as u64));
+        s.air=Some(Air::default());
         s.vitals=Some(Vitals::default());Ok((w,s))
+    }
+    /// A nullable breath state distinguishes new seeded from older v17 saves.
+    /// Values are hidden on land (including the replenishment interval) and
+    /// disabled in flight/legacy modes; only actual head submersion displays it.
+    pub(crate) fn air_meter(&self,world:&World,player:&crate::movement::Player)->Option<i32>{
+        self.air.filter(|_|!self.vitals_dead() && air264::submerged(world,player)).map(Air::supply)
+    }
+    pub(crate) fn air_supply(&self)->Option<i32>{self.air.map(Air::supply)}
+    pub(crate) fn tick_air(&mut self,world:&World,player:&crate::movement::Player,ticks:u16){
+        if self.vitals_dead()||world.terrain.is_none()||player.flying{return}
+        let (Some(air),Some(vitals))=(&mut self.air,&mut self.vitals)else{return};
+        let wet=air264::submerged(world,player);
+        for _ in 0..ticks {
+            if air.tick(wet){vitals.hurt_drowning(air264::DROWN_DAMAGE);}
+            if vitals.view().health<=0.{break}
+        }
     }
     pub(crate) fn vitals(&self) -> Option<VitalsView> { self.vitals.map(Vitals::view) }
     pub(crate) fn tick_vitals(&mut self,ticks:u16) {
@@ -1410,6 +1434,7 @@ impl Survival {
             equipped: self.equipped,
             stochastic_ore_rng:self.stochastic_ore_rng,
             vitals:self.vitals,
+            air:self.air,
             slabs: world
                 .slabs
                 .iter()
@@ -1435,6 +1460,7 @@ impl Survival {
             if previous.vitals.is_some()!=next.vitals.is_some() {
                 return Err("Cannot replace old or new seeded vitals format".into());
             }
+            if previous.air.is_some()!=next.air.is_some(){return Err("Cannot replace old or new seeded air format".into());}
             let version = previous.world.version;
             let previous_format = previous.version;
             Self::decode(previous, self.practice, None)?;
@@ -1583,6 +1609,7 @@ impl Survival {
         if !valid_version || (d.world.terrain.is_some()!=exploration)
             || (!crate::armor264::empty(&d.equipped) && (!exploration || d.vitals.is_none() || !crate::armor264::valid(&d.equipped)))
             || d.vitals.is_some_and(|v|!exploration || !v.valid())
+            || d.air.is_some_and(|a|!exploration||d.vitals.is_none()||!a.valid())
             || (stochastic_ore_geology!=d.stochastic_ore_rng.is_some())
             || d.stochastic_ore_rng.is_some_and(|rng|!rng.valid())
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
@@ -1707,6 +1734,7 @@ impl Survival {
                 shared_extended_format,
                 stochastic_ore_rng:d.stochastic_ore_rng,
                 vitals:d.vitals,
+                air:d.air,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,
@@ -1730,6 +1758,105 @@ mod tests {
     use crate::hit;
 
 
+    #[test]
+    fn seeded_air_natural_walk_save_drown_and_recover(){
+        use macroquad::prelude::{Vec3,vec3};
+        use crate::movement::Player;
+        use atomic_voxelgen::block::WATER;
+        let (mut w,mut s)=Survival::for_exploration(42).unwrap();
+        let mut p=Player::spawn(&w);
+        let (yaw,_)=crate::exploration264::opening_angles(&w,p.eye());
+        let theta=yaw+std::f32::consts::TAU/16.;
+        let direction=vec3(theta.sin(),0.,-theta.cos());
+        assert_eq!(s.air_supply(),Some(300));assert_eq!(s.air_meter(&w,&p),None);
+        let mut entered=false;
+        for t in 0..180{
+            s.advance_vitals_player(&mut p,&w,direction,t%12==0,0.05);
+            s.tick_air(&w,&p,1);
+            if air264::submerged(&w,&p){
+                eprintln!("Natural entry seed=42 yaw={theta} tick={t} feet={:?}",p.position());
+                assert!(s.air_supply().unwrap()<300);entered=true;break
+            }
+        }
+        assert!(entered,"real player did not enter natural water");
+        for _ in 0..40{
+            s.advance_vitals_player(&mut p,&w,Vec3::ZERO,false,0.05);
+            s.tick_air(&w,&p,1);
+        }
+        assert!(air264::submerged(&w,&p));
+        let initial=s.air_supply().unwrap();
+        assert!(initial<300&&initial>0);assert_eq!(s.air_meter(&w,&p),Some(initial));
+        // Recovery flight disables the mechanic and meter, without silently
+        // altering the saved air level; return to ordinary walking afterwards.
+        p.flying=true;s.tick_air(&w,&p,320);
+        assert_eq!(s.air_meter(&w,&p),None);assert_eq!(s.air_supply(),Some(initial));
+        p.flying=false;
+
+        p.remember(&mut w,theta,0.);
+        let temp=tempfile::tempdir().unwrap();let path=temp.path().join("natural-air.json");
+        s.save(&w,&path).unwrap();let bytes=std::fs::read(&path).unwrap();
+        let (opened,reopened)=Survival::open(&path).unwrap();
+        let mut p=Player::for_opened_world(&opened);let (mut w,mut s)=(opened,reopened);
+        assert_eq!(s.air_meter(&w,&p),Some(initial));
+        s.save(&w,&path).unwrap();assert_eq!(bytes,std::fs::read(&path).unwrap());
+        let hp=s.vitals().unwrap().health;
+        eprintln!("Natural submerged seed=42 air={initial} hp={hp} feet={:?}",p.position());
+        assert!(hp>2.);
+        for _ in 0..initial+19 {
+            s.advance_vitals_player(&mut p,&w,Vec3::ZERO,false,0.05);
+            s.tick_air(&w,&p,1);
+        }
+        assert_eq!(s.air_supply(),Some(-19));assert_eq!(s.vitals().unwrap().health,hp);
+        s.tick_air(&w,&p,1);
+        assert_eq!(s.air_supply(),Some(0));assert_eq!(s.vitals().unwrap().health,hp-2.);
+        // Jump and walk the reverse route onto a real dry cell. No fly or
+        // manually moved player, no alteration of the terrain.
+        let mut dry=false;
+        for rev in 0..160{
+            s.advance_vitals_player(&mut p,&w,-direction,rev%8==0,0.05);
+            s.tick_air(&w,&p,1);
+            let foot=p.position().floor().as_ivec3().to_array();
+            if !air264::submerged(&w,&p)&&!matches!(w.block_at(foot),Some(crate::BlockAt::Native(WATER,_))){
+                eprintln!("Natural exit seed=42 ticks={rev} feet={:?}",p.position());
+                dry=true;break
+            }
+        }
+        assert!(dry,"the real player could not return to air/dry land");
+        for _ in 0..80 {
+            s.advance_vitals_player(&mut p,&w,Vec3::ZERO,false,0.05);
+            s.tick_air(&w,&p,1);
+        }
+        assert_eq!(s.air_meter(&w,&p),None);assert_eq!(s.air_supply(),Some(300));
+        p.remember(&mut w,theta,0.);s.save(&w,&path).unwrap();
+        let (_,last)=Survival::open(&path).unwrap();assert_eq!(last.air_supply(),Some(300));
+    }
+
+    #[test]
+    fn seeded_air_missing_and_invalid_save_fields_preserve_v17(){
+        let (w,s)=Survival::for_exploration(42).unwrap();
+        let dir=tempfile::tempdir().unwrap();let path=dir.path().join("old-seeded.json");
+        s.save(&w,&path).unwrap();
+        let mut doc:Save=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        doc.air=None;
+        let old=serde_json::to_vec(&doc).unwrap();std::fs::write(&path,&old).unwrap();
+        let (legacy_world,mut legacy)=Survival::open(&path).unwrap();
+        let player=crate::movement::Player::spawn(&legacy_world);
+        legacy.tick_air(&legacy_world,&player,320);
+        assert_eq!(legacy.air_supply(),None);assert_eq!(legacy.air_meter(&legacy_world,&player),None);
+        legacy.save(&legacy_world,&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(),old);
+        assert!(s.save(&w,&path).is_err());assert_eq!(std::fs::read(&path).unwrap(),old);
+        for invalid in [-20,301]{
+            let mut bad=serde_json::to_value(&doc).unwrap();bad["air"]=serde_json::json!(invalid);
+            std::fs::write(&path,serde_json::to_vec(&bad).unwrap()).unwrap();
+            assert!(Survival::open(&path).is_err());
+        }
+        let (old_w,old_s)=Survival::new_ordinary_v16().unwrap();
+        let old_path=dir.path().join("old16.json");old_s.save(&old_w,&old_path).unwrap();
+        let mut bad:serde_json::Value=serde_json::from_slice(&std::fs::read(&old_path).unwrap()).unwrap();
+        bad["air"]=serde_json::json!(300);std::fs::write(&old_path,serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(Survival::open(&old_path).is_err());
+    }
     #[test]
     fn seeded_vitals_actual_dry_fall_regeneration_and_save_reopen() {
         use macroquad::prelude::Vec3;
@@ -1814,6 +1941,7 @@ mod tests {
         s.save(&w,&path).unwrap();
         let mut doc:Save=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         doc.vitals=None;
+        doc.air=None;
         let before=serde_json::to_vec(&doc).unwrap();
         std::fs::write(&path,&before).unwrap();
         let (old,mut legacy)=Survival::open(&path).unwrap();

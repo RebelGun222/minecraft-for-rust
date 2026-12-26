@@ -143,6 +143,18 @@ impl Hud {
                 Rect::new(x+8.*s*f32::from(i),y,9.*s,9.*s));
         }
     }
+    /// Actual 0..300 breath shown in the approved B3 air row above food.
+    /// The caller supplies it only when the head is underwater.
+    pub fn air_meter(&self,screen:Vec2,s:f32,air:i32){
+        let right=((screen.x+182.*s)/2.).floor();
+        let bar_y=(screen.y-23.*s).floor().max(0.);
+        let side=9.*s;
+        let row_y=bar_y-25.*s;
+        for i in 0..10{
+            self.stamp(["air_empty","air_half","air_full"][air_pip(air,i)],
+                Rect::new(right-side-8.*s*i as f32,row_y,side,side));
+        }
+    }
     fn digits(&self, kind: &str, text: &str, right: f32, y: f32, s: f32) {
         let d = 4. * s;
         let x = right - text.len() as f32 * d;
@@ -206,6 +218,16 @@ impl Notice {
 fn pip(points: f32, position: u8) -> usize {
     let whole = points.clamp(0., 20.).ceil() as i32;
     (whole - 2 * i32::from(position)).clamp(0, 2) as usize
+}
+// Map 300 integer air ticks to ten two-state B3 bubbles; no invented fill.
+fn air_pip(air:i32,position:i32)->usize{
+    ((air.clamp(0,300)+14)/15-2*position).clamp(0,2) as usize
+}
+#[test]
+fn air_pips_track_integer_supply(){
+    assert_eq!((0..10).map(|i|air_pip(300,i)).sum::<usize>(),20);
+    assert_eq!(air_pip(15,0),1);assert_eq!(air_pip(16,0),2);
+    assert_eq!(air_pip(0,0),0);assert_eq!(air_pip(-19,0),0);
 }
 fn wear_step(wear: u16, total: u16) -> Option<u16> {
     if total == 0 || wear == 0 {

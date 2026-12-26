@@ -66,6 +66,10 @@ impl Vitals {
         for _ in 0..ticks { f.tick(&mut world).unwrap(); }
         self.store_food(f);
     }
+    /// Environmental drowning bypasses armor; no attacker or damage reward.
+    pub(super) fn hurt_drowning(&mut self,damage:f32){
+        self.health=(self.health-damage).max(0.);
+    }
     fn hurt_dry_fall(&mut self, distance:f64) {
         // Horizon 26.4 living_fall.rs: f64 distance, safe distance 3,
         // floor after +1e-6 (26.4), no armor/enchantment or fluid modifiers.
