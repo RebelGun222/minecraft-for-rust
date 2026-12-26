@@ -68,7 +68,7 @@ jobs:
       - name: Play through localized menus with native mouse and keyboard
         id: menu
         if: matrix.suite == 'menu'
-        timeout-minutes: 20
+        timeout-minutes: 45
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -82,7 +82,7 @@ jobs:
           fi
       - name: Require a sourced control for every button actually rendered
         if: matrix.suite == 'menu' && steps.menu.outcome == 'success'
-        run: python -B .github/atomic_menu_contract264.py --proofs evidence/menu/menu-outcomes.json --report evidence/menu/documented-controls-audit.json
+        run: python -B .github/atomic_menu_contract264.py --ordinary-suite --proofs evidence/menu/menu-outcomes.json --report evidence/menu/documented-controls-audit.json
       - name: Retain native screenshots taken at each major menu and the actual control labels
         if: ${{ !cancelled() && (steps.menu.outcome == 'success' || steps.menu.outcome == 'failure') }}
         uses: actions/upload-artifact@v4

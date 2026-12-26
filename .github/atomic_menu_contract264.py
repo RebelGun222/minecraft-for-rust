@@ -220,6 +220,35 @@ def validate_proofs(proofs,table_paths,*,contexts=None,required_cases=()):
             'java_parity':False,'proof_count':len(proofs),'confidence':dict(confidence),
             'unchecked_labels':unchecked_labels,'unknown_order':unknown_order,'non_original_evidence':limits,'observed':observed}
 
+def ordinary_cases():
+    """Coverage required independently on each native OS. Language comes
+    from the actual frame; file count / current tab and binding offset
+    come from the current visible menu & throwaway profile, not labels.
+    """
+    cases=[]
+    for lang in ('ru','en'):
+        cases.append(('title',{'language':lang}))
+        for tab in ('game','world','more'):
+            cases.append(('create',{'tab':tab,'worlds':'empty','origin':'title','language':lang}))
+        for origin in ('title','pause'):
+            cases.append(('language',{'origin':origin,'language':lang}))
+    for origin in ('title','pause'):
+        for screen in ('settings','graphics','controls','accessibility','online','packs'):
+            cases.append((screen,{'origin':origin}))
+    for origin,offset in (('title',0),('title',2),('pause',0)):
+        cases.append(('bindings',{'origin':origin,'offset':offset}))
+    cases += [('create',{'tab':'game','worlds':'nonempty','origin':'solo'}),
+              ('create',{'tab':'game','worlds':'nonempty','origin':'recreate'}),
+              ('create',{'tab':'world','worlds':'nonempty','origin':'recreate'}),
+              ('solo',{'list':'visible','worlds':'nonempty'}),
+              ('solo',{'list':'empty','worlds':'nonempty'}),
+              ('editworld',{'worlds':'nonempty','origin':'solo'}),
+              ('deleteconfirm',{'worlds':'nonempty','origin':'solo'}),
+              ('pause',{'mode':'singleplayer','origin':'pause'}),
+              ('worldoptions',{'mode':'singleplayer','origin':'pause'})]
+    return cases
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--proofs',type=Path,required=True)
@@ -227,12 +256,13 @@ def main():
     repo=Path(__file__).resolve().parents[1]
     parser.add_argument('--tables',type=Path,nargs='+',default=[repo/'docs/menus/controls-title-worlds264.tsv',repo/'docs/menus/controls-pause-settings264.tsv'])
     parser.add_argument('--require-case',action='append',default=[],metavar='SCREEN:CONTEXT')
+    parser.add_argument('--ordinary-suite',action='store_true',help='Require the complete ordinary GUI coverage on this OS')
     args=parser.parse_args()
     data=json.loads(args.proofs.read_text(encoding='utf-8'))
     if type(data) is dict:
         require('frames' in data,'expected menu-outcomes.json frames field')
         data=data['frames']
-    cases=[]
+    cases=ordinary_cases() if args.ordinary_suite else []
     for raw in args.require_case:
         screen,sep,context=raw.partition(':')
         require(sep and SCREEN.fullmatch(screen),'invalid required case')
