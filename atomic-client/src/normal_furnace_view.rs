@@ -280,6 +280,8 @@ impl Editor {
         textures: &GpuArt,
         icon: &mut Mesh,
         message: &mut String,
+        russian:bool,
+        font:Option<&Font>,
     ) {
         let l = Layout::new(screen_width(), screen_height());
         let k = l.scale;
@@ -300,43 +302,28 @@ impl Editor {
         }
         let p = l.panel;
         draw_rectangle(p.x, p.y, p.w, p.h, Color::from_rgba(29, 31, 42, 247));
-        let caption = state
-            .thermal
-            .get(&self.cell)
-            .map_or("Station", |f| match f.station() {
-                crate::thermal264::Station::Furnace => "Furnace",
-                crate::thermal264::Station::Smoker => "Smoker",
-                crate::thermal264::Station::BlastFurnace => "Blast furnace",
+        let caption = state.thermal.get(&self.cell).map_or(
+            if russian{"Печь"}else{"Furnace"}, |f| match (f.station(),russian) {
+                (crate::thermal264::Station::Furnace,true)=>"Печь",
+                (crate::thermal264::Station::Furnace,false)=>"Furnace",
+                (crate::thermal264::Station::Smoker,true)=>"Коптильня",
+                (crate::thermal264::Station::Smoker,false)=>"Smoker",
+                (crate::thermal264::Station::BlastFurnace,true)=>"Плавильная печь",
+                (crate::thermal264::Station::BlastFurnace,false)=>"Blast Furnace",
             });
-        draw_text(caption, p.x + 14. * k, p.y + 19. * k, 17. * k, WHITE);
-        draw_text("E / Esc", p.x + 256. * k, p.y + 19. * k, 13. * k, LIGHTGRAY);
-        draw_text("Input", p.x + 52. * k, p.y + 45. * k, 12. * k, LIGHTGRAY);
-        draw_text(
-            &format!("XP: {}", state.experience_total),
-            p.x + 155. * k,
-            p.y + 19. * k,
-            13. * k,
-            LIGHTGRAY,
-        );
-        draw_text("Fuel", p.x + 52. * k, p.y + 97. * k, 12. * k, LIGHTGRAY);
-        draw_text("Output", p.x + 233. * k, p.y + 71. * k, 12. * k, LIGHTGRAY);
+        draw_text_ex(caption,p.x+14.*k,p.y+19.*k,TextParams{font,font_size:(17.*k).round().max(1.) as u16,color:WHITE,..Default::default()});
         if let Some(f) = state.thermal.get(&self.cell) {
-            // Tick counts are actual state; no bogus progress percentage for differing recipes.
-            draw_text(
-                &format!("Burn: {}/{}", f.burn(), f.burn_total()),
-                p.x + 128. * k,
-                p.y + 45. * k,
-                12. * k,
-                LIGHTGRAY,
-            );
-            draw_text(
-                &format!("Cook: {}/{}", f.cooking(), f.cooking_total()),
-                p.x + 128. * k,
-                p.y + 58. * k,
-                12. * k,
-                LIGHTGRAY,
-            );
-            draw_text("->", p.x + 165. * k, p.y + 78. * k, 16. * k, WHITE);
+            // Real existing burn/cooking clocks are now graphical progress,
+            // not service tick counts or a global XP counter.
+            let frac=|n:u32,d:u32| if d==0 {0.} else {(n as f32/d as f32).clamp(0.,1.)};
+            let burn=frac(u32::from(f.burn()),u32::from(f.burn_total()));
+            let cook=frac(u32::from(f.cooking()),u32::from(f.cooking_total()));
+            for (x,y,w,amount,color) in [(105.,55.,25.,burn,Color::from_rgba(238,159,75,255)),(132.,65.,61.,cook,Color::from_rgba(204,183,234,255))]{
+                draw_rectangle(p.x+x*k,p.y+y*k,w*k,5.*k,Color::from_rgba(11,12,18,230));
+                draw_rectangle(p.x+x*k,p.y+y*k,w*k*amount,5.*k,color);
+            }
+            let tip=p.point()+vec2(192.,67.)*k;
+            draw_triangle(tip,tip+vec2(-7.,5.)*k,tip+vec2(-7.,-5.)*k,WHITE);
         }
         for (slot, r) in l.slots() {
             draw_rectangle(

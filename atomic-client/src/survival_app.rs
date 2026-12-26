@@ -27,7 +27,7 @@ pub(crate) use normal_furnace_view::{
 
 pub fn config() -> Conf {
     Conf {
-        window_title: "Atomic Client · survival trial".into(),
+        window_title: "Atomic Client".into(),
         ..app::config()
     }
 }
@@ -335,6 +335,8 @@ fn normal_inventory_panel(
     icon: &mut Mesh,
     message: &mut String,
     selected: usize,
+    russian:bool,
+    font:Option<&Font>,
 ) {
     let layout = NormalLayout::new(screen_width(), screen_height(), editor.side(), editor.armor_active);
     let k = layout.scale;
@@ -380,25 +382,11 @@ fn normal_inventory_panel(
         panel.h,
         Color::from_rgba(29, 31, 42, 247),
     );
-    let caption = if editor.side() == 2 {
-        "Inventory"
-    } else {
-        "Crafting Table"
+    let caption = match (editor.side()==2,russian) {
+        (true,true)=>"Инвентарь",(true,false)=>"Inventory",
+        (false,true)=>"Верстак",(false,false)=>"Crafting Table",
     };
-    draw_text(
-        caption,
-        panel.x + 14. * k,
-        panel.y + 19. * k,
-        17. * k,
-        WHITE,
-    );
-    draw_text(
-        "E / Esc",
-        panel.x + 256. * k,
-        panel.y + 19. * k,
-        13. * k,
-        LIGHTGRAY,
-    );
+    draw_text_ex(caption,panel.x+14.*k,panel.y+19.*k,TextParams{font,font_size:(17.*k).round().max(1.) as u16,color:WHITE,..Default::default()});
     // The bundled bitmap font has no arrow glyph.
     let tip = panel.point() + vec2(201., 67.) * k;
     draw_rectangle(tip.x - 21. * k, tip.y - 1.5 * k, 15. * k, 3. * k, WHITE);
@@ -420,7 +408,11 @@ fn normal_inventory_panel(
             InventorySlot::Ingredient(i) => editor.ingredients[i / 3][i % 3],
             InventorySlot::Output => preview,
             InventorySlot::Armor(slot) => {
-                draw_text(slot.label(),r.x,r.y-2.*k,10.*k,LIGHTGRAY);
+                let label=if russian{match slot{
+                    crate::armor264::BodySlot::Head=>"Шлем",crate::armor264::BodySlot::Chest=>"Кираса",
+                    crate::armor264::BodySlot::Legs=>"Поножи",crate::armor264::BodySlot::Feet=>"Сапоги",
+                }}else{slot.label()};
+                draw_text_ex(label,r.x,r.y-2.*k,TextParams{font,font_size:(10.*k).round().max(1.) as u16,color:LIGHTGRAY,..Default::default()});
                 editor.equipped[slot.index()]
             }
         };
@@ -1016,7 +1008,7 @@ pub async fn play_with_art_and_font(
     play_with_profile(path, texture, return_to_client, practice, rules, view, art, ui_font, None).await
 }
 
-fn death_panel(view:crate::ClientView,font:Option<&Font>,ready:bool,error:&str)->(bool,bool) {
+fn death_panel(view:crate::ClientView,font:Option<&Font>,ready:bool,error:&str,probe:bool)->(bool,bool,Option<serde_json::Value>) {
     set_default_camera();
     draw_rectangle(0.,0.,screen_width(),screen_height(),Color::from_rgba(38,9,26,200));
     let w=screen_width();let h=screen_height();
@@ -1029,16 +1021,20 @@ fn death_panel(view:crate::ClientView,font:Option<&Font>,ready:bool,error:&str)-
     text(if ru{"Вы погибли"}else{"You died"},h*0.34,44,WHITE);
     text(if ru{"Вещи остались на месте смерти"}else{"Your items stay where you died"},h*0.34+32.,19,LIGHTGRAY);
     let (mut go,mut leave)=(false,false);
-    for (i,label) in [if ru{"Возродиться [Enter]"}else{"Respawn [Enter]"},if ru{"Сохранить и выйти [Esc]"}else{"Save and return [Esc]"}].into_iter().enumerate(){
+    let mut controls=Vec::new();
+    for (i,label) in [if ru{"Возродиться"}else{"Respawn"},if ru{"Сохранить и выйти в главное меню"}else{"Save and Quit to Title"}].into_iter().enumerate(){
         let r=Rect::new(w*0.5-(w*0.46).min(148.),h*0.50+i as f32*52.,(w*0.92).min(296.),42.);
+        if probe {controls.push(serde_json::json!({"id":if i==0{"death.respawn"}else{"death.save_quit"},"label":label,"rect":[r.x,r.y,r.w,r.h],"enabled":ready}));}
         let hover=r.contains(Vec2::from(mouse_position()));let active=ready && hover;
         draw_rectangle(r.x,r.y,r.w,r.h,if active{Color::from_rgba(103,86,125,255)}else{Color::from_rgba(67,53,81,255)});
         draw_rectangle_lines(r.x,r.y,r.w,r.h,1.,Color::from_rgba(153,127,163,255));
-        text(label,r.y+27.,19,if ready{WHITE}else{GRAY});
+        let dims=measure_text(label,font,19,1.);
+        let k=((r.w-14.)/dims.width.max(1.)).min(1.);
+        draw_text_ex(label,r.x+(r.w-dims.width*k)/2.,r.y+27.,TextParams{font,font_size:19,font_scale:k,color:if ready{WHITE}else{GRAY},..Default::default()});
         if ready && (hover && is_mouse_button_pressed(MouseButton::Left) || is_key_pressed(if i==0{KeyCode::Enter}else{KeyCode::Escape})) {if i==0{go=true;}else{leave=true;}}
     }
-    if !error.is_empty(){text(error,h*0.50+132.,16,ORANGE);}
-    (go,leave)
+    if !error.is_empty(){text(if ru{"Не удалось сохранить мир"}else{"Could not save the world"},h*0.50+132.,16,ORANGE);}
+    (go,leave,probe.then(||serde_json::json!({"screen":"death","language":if ru{"ru"}else{"en"},"controls":controls})))
 }
 
 pub async fn play_with_profile(
@@ -1088,6 +1084,8 @@ pub async fn play_with_profile(
     let mut player = Player::for_opened_world(&world);
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
     let mut captured = !practice && return_to_client && !state.awaiting_respawn();
+    let mut debug_overlay=false;
+    let mut previous_death_frame=None;
     capture(captured);
     let mut menu = None;
     let mut editor: Option<NormalCraft> = None;
@@ -1134,7 +1132,7 @@ pub async fn play_with_profile(
             app::draw_gates(&world,&textures);
             crate::motion::draw_drops(state.drops.iter().map(|d|(d.cell,d.item)).chain(state.death_drops()),&textures,&camera,&mut drop_sprites);
             crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
-            let (go,leave)=death_panel(view,ui_font,get_time()-start>=1.,&message);
+            let (go,leave,receipt)=death_panel(view,ui_font,get_time()-start>=1.,&message,gui_probe);
             if leave {
                 match state.save(&world,&path) { Ok(())=>return,Err(e)=>message=format!("Save failed: {e}") }
             } else if go {
@@ -1155,8 +1153,13 @@ pub async fn play_with_profile(
                 }
             }
             next_frame().await;
+            if let Some(receipt)=receipt && previous_death_frame.as_ref()!=Some(&receipt){
+                eprintln!("Atomic menu frame: {receipt}");
+                previous_death_frame=Some(receipt);
+            }
             continue;
         }
+        previous_death_frame=None;
         if clear_input {
             // Discard mouse delta and held gameplay inputs until released, after the UI click.
             // Keep drawing and the ordinary tick clock running even if an old key is stuck.
@@ -1419,6 +1422,7 @@ pub async fn play_with_profile(
         let held = active && (practice || !player.flying) && !food_result.handled() && binds.down(Bind::Attack);
         if active && !practice {
             avatar.controls(binds);
+            if is_key_pressed(KeyCode::F3){debug_overlay=!debug_overlay;}
         }
         if active && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
@@ -1620,7 +1624,7 @@ pub async fn play_with_profile(
             draw_rectangle(center.x - 45., center.y + 15., 90., 4., BLACK);
             draw_rectangle(center.x - 45., center.y + 15., 90. * progress, 4., WHITE);
         }
-        if hud.is_none() {
+        if practice {
         draw_rectangle(
             10.,
             10.,
@@ -1700,7 +1704,12 @@ pub async fn play_with_profile(
                 WHITE,
             );
         }
-        } else { notice.draw(&message, ui_font); }
+        } else {
+            notice.draw(crate::client_nav::debug::notice(&message,view.russian&&ui_font.is_some()),ui_font);
+            if debug_overlay && menu.is_none(){
+                crate::client_nav::debug::draw(view,ui_font,&world,player.position(),target.map(|(c,_)|c),false,&message);
+            }
+        }
         let alpha = last_selection.map_or(0., |t| {
             ((1.65 - (get_time() - t)) / 0.25).clamp(0., 1.) as f32
         });
@@ -1738,6 +1747,8 @@ pub async fn play_with_profile(
                         &textures,
                         &mut icon,
                         &mut message,
+                        view.russian&&ui_font.is_some(),
+                        ui_font,
                     );
                 }
             }
@@ -1751,6 +1762,8 @@ pub async fn play_with_profile(
                         &mut icon,
                         &mut message,
                         selected,
+                        view.russian&&ui_font.is_some(),
+                        ui_font,
                     );
                 }
             }

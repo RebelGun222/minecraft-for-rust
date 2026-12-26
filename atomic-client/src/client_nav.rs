@@ -1,5 +1,7 @@
 //! Minimal in-client navigation; launcher profile settings are not game controls.
 use macroquad::prelude::*;
+#[path = "menu_debug264.rs"]
+pub(crate) mod debug;
 
 pub enum ReturnChoice {
     Stay,
@@ -18,24 +20,12 @@ pub(crate) async fn ask_return(view: ClientView) -> ReturnChoice {
         clear_background(Color::from_rgba(19, 22, 32, 255));
         let m = screen_width() / 2.;
         let y = (screen_height() * 0.32).max(15.);
-        draw_text("Return to the game menu?", m - 147., y, 26., WHITE);
-        draw_text(
-            "Unsaved changes are lost only if you choose Leave.",
-            m - 185.,
-            y + 28.,
-            17.,
-            LIGHTGRAY,
-        );
+        draw_text("Game Menu", m - 72., y, 26., WHITE);
         let p = Vec2::from(mouse_position());
         let click = is_mouse_button_pressed(MouseButton::Left);
         for (i, (label, key, answer)) in [
-            ("Keep playing [Esc]", KeyCode::Escape, ReturnChoice::Stay),
-            (
-                "Save and return [Enter]",
-                KeyCode::Enter,
-                ReturnChoice::Save,
-            ),
-            ("Leave without saving [Q]", KeyCode::Q, ReturnChoice::Leave),
+            ("Back to Game", KeyCode::Escape, ReturnChoice::Stay),
+            ("Save and Quit to Title", KeyCode::Unknown, ReturnChoice::Save),
         ]
         .into_iter()
         .enumerate()
@@ -54,7 +44,7 @@ pub(crate) async fn ask_return(view: ClientView) -> ReturnChoice {
                 },
             );
             draw_text(label, rect.x + 10., rect.y + 23., 18., WHITE);
-            if is_key_pressed(key) || click && hover {
+            if (key!=KeyCode::Unknown && is_key_pressed(key)) || click && hover {
                 next_frame().await;
                 return answer;
             }

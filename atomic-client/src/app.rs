@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 pub fn config() -> Conf {
     Conf {
-        window_title: "Atomic Client · prototype".into(),
+        window_title: "Atomic Client".into(),
         window_width: 1000,
         window_height: 680,
         ..Default::default()
@@ -422,7 +422,9 @@ pub async fn play_with_profile(
     let mut motion = Motion::new(player.position(), yaw, pitch, palette.slots[selected].map(Held::from));
     use crate::controls264::Action as Bind;
     let mut tick_carry = 0_f64;
-    let mut captured = false;
+    let mut captured = return_to_client && view.pause_menu.is_some();
+    set_cursor_grab(captured);show_mouse(!captured);
+    let mut debug_overlay=false;
     if world.terrain.is_some(){textures.load_native_tiles();}
     let hud=world.terrain.is_some().then(crate::hud_hybrid264::Hud::load);
     let mut notice=crate::hud_hybrid264::Notice::default();
@@ -480,7 +482,8 @@ pub async fn play_with_profile(
             }
             _ => {}
         }
-        if world_input && !captured && is_key_pressed(KeyCode::Escape) {
+        if world_input && (!captured || view.pause_menu.is_some()) && is_key_pressed(KeyCode::Escape) {
+            set_cursor_grab(false);show_mouse(true);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
@@ -491,6 +494,11 @@ pub async fn play_with_profile(
                         Err(e) => status = format!("Save failed: {e}"),
                     }
                 }
+            }
+            if view.pause_menu.is_some(){
+                set_cursor_grab(captured);show_mouse(!captured);
+                motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
+                continue;
             }
         }
         let mut just_grabbed = false;
@@ -544,6 +552,7 @@ pub async fn play_with_profile(
         let active = world_input && captured && !just_grabbed;
         if active {
             avatar.controls(binds);
+            if is_key_pressed(KeyCode::F3){debug_overlay=!debug_overlay;}
         }
         if active && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
@@ -606,28 +615,11 @@ pub async fn play_with_profile(
             draw_line(x - 6., y, x + 6., y, 2., WHITE);
             draw_line(x, y - 6., x, y + 6., 2., WHITE);}
         }
-        if hud.is_none() {
-        draw_rectangle(
-            10.,
-            10.,
-            screen_width().min(650.) - 20.,
-            60.,
-            Color::from_rgba(13, 20, 28, 210),
-        );
-        let controls = if captured && player.flying {
-            "Fly: WASD Space/Shift | E bag | Esc: pause / save"
-        } else if captured {
-            "Walk: WASD Space | E bag | Esc: pause / save"
-        } else {
-            if return_to_client {
-                "E: inventory | Enter: play | Esc: game menu"
-            } else {
-                "E: inventory | Enter: play | Close window to exit"
-            }
-        };
-        draw_text(controls, 20., 34., 20., WHITE);
-        draw_text(&status, 20., 58., 18., WHITE);
-        } else { notice.draw(&status, ui_font); }
+        let normal_note=crate::client_nav::debug::notice(&status,russian);
+        notice.draw(normal_note,ui_font);
+        if debug_overlay && world_input {
+            crate::client_nav::debug::draw(view,ui_font,&world,player.position(),target.map(|(c,_)|c),true,&status);
+        }
         let alpha = last_selection.map_or(0., |time| {
             ((1.65 - (get_time() - time)) / 0.25).clamp(0., 1.) as f32
         });
