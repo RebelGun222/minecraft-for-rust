@@ -50,6 +50,7 @@ pub enum Action {
     SetLang(Lang),
     Fov,
     Scale,
+    ToggleViewBobbing,
     Name,
     Seed,
     CycleMode,
@@ -155,6 +156,7 @@ pub struct Options {
     pub lang: Lang,
     pub fov: u16,
     pub scale: u16,
+    pub view_bobbing: bool,
 }
 pub const FOV_STEPS: [u16; 10] = [30, 40, 45, 50, 60, 70, 80, 90, 100, 110];
 pub const MENU_SCALES: [u16; 3] = [85, 100, 115];
@@ -164,6 +166,7 @@ impl Default for Options {
             lang: Lang::Ru,
             fov: 70,
             scale: 100,
+            view_bobbing: true,
         }
     }
 }
@@ -173,6 +176,9 @@ impl Options {
     }
     pub fn advance_scale(&mut self) {
         self.scale = advance(&MENU_SCALES, self.scale);
+    }
+    pub fn toggle_view_bobbing(&mut self) {
+        self.view_bobbing = !self.view_bobbing;
     }
 }
 fn advance(steps: &[u16], value: u16) -> u16 {
@@ -302,7 +308,7 @@ pub fn title(_: &Options) -> Vec<Row> {
         Row::new(rect(100.,265.,31.,30.),"Язык","Language",Some(Open(Page::Language))).icon(Symbol::Language).id("title.language"),
         Row::new(rect(138.,265.,98.,30.),"Настройки…","Options…",Some(Open(Page::Settings))).id("title.settings"),
         Row::new(rect(244.,265.,98.,30.),"Выйти","Quit Game",Some(Exit)).id("title.quit"),
-        Row::new(rect(349.,265.,31.,30.),"Доступность","Accessibility",None).icon(Symbol::Access).id("title.accessibility"),
+        Row::new(rect(349.,265.,31.,30.),"Доступность","Accessibility",Some(Open(Page::Accessibility))).icon(Symbol::Access).id("title.accessibility"),
         Row::new(rect(386.,149.,76.,29.),"Друзья","Friends",None).id("title.friends"),
     ]
 }
@@ -429,7 +435,7 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             ("Язык…","Language…",Some(Open(Language))),
             ("Наборы ресурсов…","Resource Packs…",Some(Open(Packs))),
             ("Звуки и музыка…","Music & Sounds…",None),
-            ("Доступность…","Accessibility Settings…",None),
+            ("Доступность…","Accessibility Settings…",Some(Open(Accessibility))),
             ("Внешний вид…","Skin Customization…",None),
         ],
         Graphics => &[
@@ -474,6 +480,7 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             ("Субтитры", "Subtitles", None),
             ("Высокая контрастность", "High Contrast", None),
             ("Движение панорамы", "Panorama Motion", None),
+            ("Покачивание камеры", "View Bobbing", Some(ToggleViewBobbing)),
             ("Наклон от урона", "Damage Tilt", None),
             ("Мерцание неба", "Sky Flashes", None),
             ("Эффекты искажения", "Distortion Effects", None),
@@ -591,6 +598,11 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
         result[0].detail = format!("{}°", prefs.fov);
         result[1].detail = format!("{}%", prefs.scale);
     }
+    if page == Accessibility {
+        if let Some(row)=result.iter_mut().find(|r|r.action==Some(ToggleViewBobbing)){
+            row.detail=if prefs.view_bobbing {prefs.lang.text("Вкл.","On")}else{prefs.lang.text("Выкл.","Off")}.into();
+        }
+    }
     if page == Language {
         result[usize::from(prefs.lang == Lang::En)].detail =
             prefs.lang.text("Выбрано", "Selected").into();
@@ -601,6 +613,8 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             (Settings,Some(Open(Controls)))=>"settings.controls".into(),
             (Settings,Some(Open(Language)))=>"settings.language".into(),
             (Settings,Some(Open(Packs)))=>"settings.packs".into(),
+            (Settings,Some(Open(Accessibility)))=>"settings.accessibility".into(),
+            (Accessibility,Some(ToggleViewBobbing))=>"accessibility.view_bobbing".into(),
             (Graphics,Some(Fov))=>"graphics.fov".into(),
             (Graphics,Some(Scale))=>"graphics.scale".into(),
             (Language,Some(SetLang(Lang::Ru)))=>"language.ru".into(),

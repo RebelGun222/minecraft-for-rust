@@ -155,6 +155,10 @@ impl Motion {
         }
     }
 
+    pub(crate) fn apply_view(&mut self, view:crate::ClientView) {
+        self.bobbing=view.view_bobbing;
+    }
+
     pub(crate) fn reset(&mut self, feet: Vec3, yaw: f32, pitch: f32, held: Option<Held>) {
         self.walk = Walk::new(yaw);
         self.sway = Sway::new(yaw, pitch);

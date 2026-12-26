@@ -58,6 +58,7 @@ pub struct ClientView {
     pub fov_degrees: u16,
     pub russian: bool,
     pub menu_scale: u16,
+    pub view_bobbing: bool,
     /// Optional host-owned settings reader, invoked once when a pause returns.
     pub refresh_after_pause: Option<fn(Self) -> Self>,
     pub pause_menu:
@@ -69,6 +70,7 @@ impl Default for ClientView {
             fov_degrees: 70,
             russian: false,
             menu_scale: 100,
+            view_bobbing: true,
             refresh_after_pause: None,
             pause_menu: None,
         }
@@ -79,14 +81,20 @@ impl ClientView {
         self.refresh_after_pause.map_or(self, |refresh| refresh(self))
     }
 
+    /// A legacy-only F7 action must not steal the player's ordinary binding.
+    pub(crate) fn legacy_bobbing_shortcut(self, legacy: bool, binds:crate::controls264::Bindings) -> bool {
+        legacy && self.pause_menu.is_none() && !crate::controls264::ACTIONS.iter().any(|(a,_)|
+            binds.get(*a)==crate::controls264::Button::Key(KeyCode::F7))
+    }
+
     /// Receipt after the frame which actually used this projection was presented.
     /// Restricted to native acceptance probes; no path/profile or game state changes.
-    pub(crate) fn presented(self, mode: &str, camera: &Camera3D, russian: bool, previous: &mut Option<(bool,u16,u16)>) {
-        let now = (russian,camera.fovy.to_degrees().round() as u16,self.menu_scale);
+    pub(crate) fn presented(self, mode: &str, camera: &Camera3D, russian: bool, actual_bobbing:bool, previous: &mut Option<(bool,u16,u16,bool)>) {
+        let now = (russian,camera.fovy.to_degrees().round() as u16,self.menu_scale,actual_bobbing);
         if *previous != Some(now) {
             *previous = Some(now);
-            eprintln!("Atomic world view presented: mode={mode} language={} fov={} menu_scale={}",
-                if russian {"ru"} else {"en"},now.1,now.2);
+            eprintln!("Atomic world view presented: mode={mode} language={} fov={} menu_scale={} view_bobbing={}",
+                if russian {"ru"} else {"en"},now.1,now.2,now.3);
         }
     }
 
@@ -109,13 +117,33 @@ mod tests {
         let old = ClientView::default();
         assert_eq!(old.resumed().fov_degrees,70);
         let refresh = ClientView { refresh_after_pause:Some(|mut v| {
-            v.fov_degrees=100; v.russian=true; v.menu_scale=115; v
+            v.fov_degrees=100; v.russian=true; v.menu_scale=115; v.view_bobbing=false; v
         }), ..old };
         let resumed=refresh.resumed();
-        assert_eq!((resumed.fov_degrees,resumed.russian,resumed.menu_scale),(100,true,115));
+        assert_eq!((resumed.fov_degrees,resumed.russian,resumed.menu_scale,resumed.view_bobbing),(100,true,115,false));
         assert!((resumed.camera(Vec3::ZERO,Vec3::NEG_Z).fovy.to_degrees()-100.).abs()<0.001);
-        assert_eq!((old.fov_degrees,old.russian,old.menu_scale),(70,false,100));
+        assert_eq!((old.fov_degrees,old.russian,old.menu_scale,old.view_bobbing),(70,false,100,true));
     }
+    #[test]
+    fn ordinary_f7_is_never_a_hidden_view_action_and_legacy_binding_has_priority() {
+        use crate::controls264::{Action,Bindings,Button};
+        let defaults=crate::controls264::reference();
+        assert_eq!(defaults.len(),64);
+        assert!(!defaults.iter().any(|s|s.default==Some("key.keyboard.f7")||s.id.to_lowercase().contains("bobb")));
+        let direct=ClientView::default();
+        let mut binds=Bindings::default();
+        assert!(!direct.legacy_bobbing_shortcut(false,binds));
+        assert!(direct.legacy_bobbing_shortcut(true,binds));
+        binds.set(Action::Jump,Button::Key(KeyCode::F7));
+        assert!(!direct.legacy_bobbing_shortcut(true,binds));
+        fn host_menu(_:ClientView)->std::pin::Pin<Box<dyn std::future::Future<Output=ReturnChoice>>>{
+            Box::pin(async{ReturnChoice::Stay})
+        }
+        let ordinary=ClientView{pause_menu:Some(host_menu),..direct};
+        assert!(!ordinary.legacy_bobbing_shortcut(true,Bindings::default()));
+        assert!(!ordinary.legacy_bobbing_shortcut(false,binds));
+    }
+
     #[test]
     fn player_view_fov_changes_projection_and_keeps_the_look_target() {
         let eye = Vec3::new(0., 2., 3.);

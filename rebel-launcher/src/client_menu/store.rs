@@ -66,7 +66,16 @@ pub fn read_options(path: &Path) -> io::Result<Options> {
     let Some(v) = read_document(path)? else {
         return Ok(Options::default());
     };
-    check_shape(&v, &["version", "language", "fov", "menuScale"])?;
+    // V1 was deliberately strict, and had no bobbing preference. Read it as
+    // the previous default (enabled), without rewriting on open. V2 admits
+    // exactly one additional, typed field. Unknown/malformed files remain
+    // untouched and must not be silently interpreted as a toggle.
+    let view_bobbing=match v["version"].as_u64() {
+        Some(1)=>{check_shape(&v,&["version","language","fov","menuScale"])?;true},
+        Some(2) if v.as_object().is_some_and(|o|o.len()==5 && ["version","language","fov","menuScale","viewBobbing"].iter().all(|k|o.contains_key(*k)))=>
+            v["viewBobbing"].as_bool().ok_or_else(||bad("Invalid view bobbing preference"))?,
+        _=>return Err(bad("Unknown Atomic settings version or keys")),
+    };
     let lang = match v["language"].as_str() {
         Some("ru") => Lang::Ru,
         Some("en") => Lang::En,
@@ -83,6 +92,7 @@ pub fn read_options(path: &Path) -> io::Result<Options> {
         lang,
         fov: checked("fov", &FOV_STEPS)?,
         scale: checked("menuScale", &MENU_SCALES)?,
+        view_bobbing,
     })
 }
 pub fn write_options(path: &Path, value: Options) -> io::Result<()> {
@@ -95,7 +105,7 @@ pub fn write_options(path: &Path, value: Options) -> io::Result<()> {
     write_document(
         path,
         &json!({
-            "version":1,"language":value.lang.text("ru","en"),"fov":value.fov,"menuScale":value.scale
+            "version":2,"language":value.lang.text("ru","en"),"fov":value.fov,"menuScale":value.scale,"viewBobbing":value.view_bobbing
         }),
         false,
     )

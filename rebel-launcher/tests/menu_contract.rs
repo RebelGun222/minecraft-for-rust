@@ -88,6 +88,7 @@ fn preference_restart_round_trips_and_refuses_unknown_format_without_overwrite()
         lang: Lang::En,
         fov: 80,
         scale: 115,
+        view_bobbing:false,
     };
     assert_eq!(store::read_options(&path).unwrap(), Options::default());
     store::write_options(&path, values).unwrap();
@@ -404,4 +405,63 @@ fn recreate_rejects_legacy_fake_seed_descriptor_and_symlink(){
         assert_eq!(std::fs::read(&external).unwrap(),b"unchanged");
 
     }
+}
+
+#[test]
+fn canonical_accessibility_bobbing_is_one_real_setting_not_a_video_or_keybind_alias() {
+    let mut opts=Options::default();
+    let title_rows=title(&opts);
+    assert_eq!(title_rows.iter().find(|r|r.id=="title.accessibility").unwrap().action,Some(Action::Open(Page::Accessibility)));
+    assert_eq!(options_page(Page::Settings,&opts).iter().find(|r|r.id=="settings.accessibility").unwrap().action,Some(Action::Open(Page::Accessibility)));
+    for lang in [Lang::Ru,Lang::En] {
+        opts.lang=lang;
+        for enabled in [true,false] {
+            opts.view_bobbing=enabled;
+            let rows=options_page(Page::Accessibility,&opts);
+            let bob=rows.iter().find(|r|r.id=="accessibility.view_bobbing").unwrap();
+            assert!(bob.enabled);
+            assert_eq!(bob.action,Some(Action::ToggleViewBobbing));
+            assert_eq!(bob.label.get(lang),lang.text("Покачивание камеры","View Bobbing"));
+            assert_eq!(bob.detail,if enabled {lang.text("Вкл.","On")}else{lang.text("Выкл.","Off")});
+            let layout=Layout::new(1000.,680.,100);
+            assert_eq!(row_at(&rows,&layout,layout.rect(bob.place).center()).map(|i| rows[i].action).flatten(),Some(Action::ToggleViewBobbing));
+            assert!(!options_page(Page::Graphics,&opts).iter().any(|r|r.action==Some(Action::ToggleViewBobbing)));
+        }
+    }
+}
+
+#[test]
+fn preference_v1_keeps_existing_bytes_until_explicit_v2_bob_change_and_invalid_v2_is_rejected() {
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("client-options.json");
+    let canary=dir.path().join("world.json");
+    std::fs::write(&canary,b"exact original world").unwrap();
+    let old=br#"{"version":1,"language":"en","fov":80,"menuScale":115}"#;
+    std::fs::write(&path,old).unwrap();
+    let original=store::read_options(&path).unwrap();
+    assert!(original.view_bobbing);assert_eq!((original.lang,original.fov,original.scale),(Lang::En,80,115));
+    assert_eq!(std::fs::read(&path).unwrap(),old);
+    let mut changed=original;
+    changed.toggle_view_bobbing();
+    store::write_options(&path,changed).unwrap();
+    assert_eq!(store::read_options(&path).unwrap(),changed);
+    let value:serde_json::Value=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(value,serde_json::json!({"version":2,"language":"en","fov":80,"menuScale":115,"viewBobbing":false}));
+    changed.toggle_view_bobbing();
+    store::write_options(&path,changed).unwrap();
+    assert_eq!(store::read_options(&path).unwrap(),original);
+    for bad in [
+        br#"{"version":2,"language":"en","fov":80,"menuScale":115}"#.as_slice(),
+        br#"{"version":2,"language":"en","fov":80,"menuScale":115,"viewBobbing":"false"}"#,
+        br#"{"version":2,"language":"en","fov":80,"menuScale":115,"viewBobbing":null}"#,
+        br#"{"version":2,"language":"en","fov":80,"menuScale":115,"viewBobbing":false,"other":true}"#,
+        br#"{"version":1,"language":"en","fov":80,"menuScale":115,"viewBobbing":false}"#,
+        br#"{"version":3,"language":"en","fov":80,"menuScale":115,"viewBobbing":false}"#,
+    ]{
+        std::fs::write(&path,bad).unwrap();
+        assert!(store::read_options(&path).is_err());
+        assert!(store::write_options(&path,original).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(),bad);
+    }
+    assert_eq!(std::fs::read(&canary).unwrap(),b"exact original world");
 }

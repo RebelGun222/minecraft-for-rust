@@ -1151,6 +1151,7 @@ pub async fn play_with_profile(
     let in_hand = |state: &Survival, i: usize| state.slots[i].map(|s| Held::Stack(s.item));
     let mut avatar = crate::motion::Avatar::new(skin);
     let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
+    motion.apply_view(view);
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let geo_world = !practice && world.deep_geology;
     let mut seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
@@ -1232,6 +1233,7 @@ pub async fn play_with_profile(
                 }},
             }
             view=view.resumed();
+            if view.pause_menu.is_some(){motion.apply_view(view);}
             seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
             capture(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
@@ -1476,7 +1478,7 @@ pub async fn play_with_profile(
             avatar.controls(binds);
             if is_key_pressed(KeyCode::F3){debug_overlay=!debug_overlay;}
         }
-        if active && is_key_pressed(KeyCode::F7) {
+        if active && view.legacy_bobbing_shortcut(practice,binds) && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
             message = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
         }
@@ -1901,6 +1903,7 @@ pub async fn play_with_profile(
                 }},
             }
             view=view.resumed();
+            if view.pause_menu.is_some(){motion.apply_view(view);}
             seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
             capture(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
@@ -1910,7 +1913,7 @@ pub async fn play_with_profile(
         }
         next_frame().await;
         if gui_probe {
-            if !practice { view.presented("survival",&camera,view.russian&&ui_font.is_some(),&mut previous_view); }
+            if !practice { view.presented("survival",&camera,view.russian&&ui_font.is_some(),motion.bobbing,&mut previous_view); }
             let held_frame=pose.visible_first_person_stack(first_person,&textures);
             if held_frame!=previous_visible_stack {
                 if let Some(item)=held_frame {

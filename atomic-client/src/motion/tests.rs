@@ -255,6 +255,38 @@ fn menu_pause_respawn_and_disabled_bobbing_have_no_stale_effect() {
 }
 
 #[test]
+fn persisted_view_bobbing_switches_camera_and_hand_tilt_without_changing_walk_or_swing() {
+    let mut enabled=start();
+    let mut disabled=start();
+    let off_view=ClientView{view_bobbing:false,..Default::default()};
+    disabled.apply_view(off_view);
+    let mut i=input();
+    i.ticks=1;
+    i.action=Action::Mining;
+    for _ in 0..4{
+        i.feet.x+=0.20;
+        enabled.advance(i);
+        disabled.advance(i);
+    }
+    i.feet.x+=0.20;
+    let on=enabled.advance(i);
+    let off=disabled.advance(i);
+    assert_ne!(on.tilt,Mat4::IDENTITY);
+    assert_eq!(off.tilt,Mat4::IDENTITY);
+    assert_ne!(on.grip,off.grip);
+    assert_eq!(on.swing,off.swing);
+    assert_eq!(enabled.walk.sample(1.),disabled.walk.sample(1.));
+    assert_eq!(on.body.feet,off.body.feet);
+    // Real pause reset semantics: setting stays disabled and only an explicit
+    // resumed host value can enable the same previously working bobbing.
+    disabled.reset(i.feet,i.yaw,i.pitch,i.held);
+    for _ in 0..2{i.feet.x+=0.20;assert_eq!(disabled.advance(i).tilt,Mat4::IDENTITY);}
+    disabled.apply_view(ClientView::default());
+    i.feet.x+=0.20;
+    assert_ne!(disabled.advance(i).tilt,Mat4::IDENTITY);
+}
+
+#[test]
 fn projection_preserves_fov_and_applies_tilt_only_to_the_view() {
     let mut m = start();
     let mut i = input();

@@ -420,6 +420,7 @@ pub async fn play_with_profile(
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
     let mut avatar = crate::motion::Avatar::new(skin);
     let mut motion = Motion::new(player.position(), yaw, pitch, palette.slots[selected].map(Held::from));
+    motion.apply_view(view);
     use crate::controls264::Action as Bind;
     let mut tick_carry = 0_f64;
     let mut captured = return_to_client && view.pause_menu.is_some();
@@ -500,7 +501,7 @@ pub async fn play_with_profile(
                 }
             }
             if view.pause_menu.is_some(){
-                view=view.resumed(); russian=view.russian && ui_font.is_some();
+                view=view.resumed(); motion.apply_view(view); russian=view.russian && ui_font.is_some();
                 set_cursor_grab(captured);show_mouse(!captured);
                 motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
                 continue;
@@ -559,7 +560,7 @@ pub async fn play_with_profile(
             avatar.controls(binds);
             if is_key_pressed(KeyCode::F3){debug_overlay=!debug_overlay;}
         }
-        if active && is_key_pressed(KeyCode::F7) {
+        if active && view.legacy_bobbing_shortcut(!return_to_client && world.terrain.is_none(),binds) && is_key_pressed(KeyCode::F7) {
             motion.bobbing = !motion.bobbing;
             status = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
         }
@@ -661,14 +662,14 @@ pub async fn play_with_profile(
                 }
             }
             if view.pause_menu.is_some(){
-                view=view.resumed(); russian=view.russian && ui_font.is_some();
+                view=view.resumed(); motion.apply_view(view); russian=view.russian && ui_font.is_some();
                 set_cursor_grab(captured);show_mouse(!captured);
                 motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
                 continue;
             }
         }
         next_frame().await;
-        if view_probe { view.presented("creative",&camera,russian,&mut previous_view); }
+        if view_probe { view.presented("creative",&camera,russian,motion.bobbing,&mut previous_view); }
         probe.observe(player.position().to_array());
     }
 }

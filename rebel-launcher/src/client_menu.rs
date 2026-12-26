@@ -167,6 +167,7 @@ fn refresh_from_path(mut view:ClientView,path:&std::path::Path)->ClientView{
         view.fov_degrees=prefs.fov;
         view.russian=prefs.lang==Lang::Ru;
         view.menu_scale=prefs.scale;
+        view.view_bobbing=prefs.view_bobbing;
     }
     view
 }
@@ -180,12 +181,12 @@ fn live_pause_prefs_are_validated_and_missing_or_bad_files_keep_current_view(){
     let path=dir.path().join("client-options.json");
     let initial=ClientView{fov_degrees:90,russian:false,menu_scale:100,..Default::default()};
     assert_eq!(refresh_from_path(initial,&path).fov_degrees,90);
-    store::write_options(&path,Options{fov:100,lang:Lang::Ru,scale:115}).unwrap();
+    store::write_options(&path,Options{fov:100,lang:Lang::Ru,scale:115,view_bobbing:false}).unwrap();
     let current=refresh_from_path(initial,&path);
-    assert_eq!((current.fov_degrees,current.russian,current.menu_scale),(100,true,115));
+    assert_eq!((current.fov_degrees,current.russian,current.menu_scale,current.view_bobbing),(100,true,115,false));
     std::fs::write(&path,b"{bad").unwrap();
     let unchanged=refresh_from_path(current,&path);
-    assert_eq!((unchanged.fov_degrees,unchanged.russian,unchanged.menu_scale),(100,true,115));
+    assert_eq!((unchanged.fov_degrees,unchanged.russian,unchanged.menu_scale,unchanged.view_bobbing),(100,true,115,false));
 }
 
 fn rescan(paths:&GamePaths,named:&mut Vec<NamedWorld>,list:&mut usize,selected:&mut Option<PathBuf>,note:&mut String,l:Lang){
@@ -307,7 +308,7 @@ pub(super) async fn run() {
         // Publish geometry only after the ordinary rendered frame is presented.
         next_frame().await;
         theme::publish_probe();
-        let view=ClientView{fov_degrees:prefs.fov,russian:l==Lang::Ru,menu_scale:prefs.scale,refresh_after_pause:Some(refresh_after_pause),pause_menu:Some(pause_menu)};
+        let view=ClientView{fov_degrees:prefs.fov,russian:l==Lang::Ru,menu_scale:prefs.scale,view_bobbing:prefs.view_bobbing,refresh_after_pause:Some(refresh_after_pause),pause_menu:Some(pause_menu)};
         let mut play=None;
         match action{
             Some(Action::Exit)=>return,
@@ -388,9 +389,9 @@ pub(super) async fn run() {
                 if selected_index.is_some_and(|i|i/model::NAMED_PAGE!=list){selected=None;recreate=None;}
                 input=Input::default();
             }
-            Some(Action::SetLang(_)|Action::Fov|Action::Scale)=>{
+            Some(Action::SetLang(_)|Action::Fov|Action::Scale|Action::ToggleViewBobbing)=>{
                 let mut candidate=prefs;
-                match action.expect("already present"){Action::SetLang(lang)=>candidate.lang=lang,Action::Fov=>candidate.advance_fov(),Action::Scale=>candidate.advance_scale(),_=>unreachable!()}
+                match action.expect("already present"){Action::SetLang(lang)=>candidate.lang=lang,Action::Fov=>candidate.advance_fov(),Action::Scale=>candidate.advance_scale(),Action::ToggleViewBobbing=>candidate.toggle_view_bobbing(),_=>unreachable!()}
                 if candidate!=prefs{
                     match store::write_options(&prefs_path,candidate){
                         Ok(())=>{prefs=candidate;note.clear();eprintln!("Atomic client menu prefs: {:?} {} {}",prefs.lang,prefs.fov,prefs.scale);}

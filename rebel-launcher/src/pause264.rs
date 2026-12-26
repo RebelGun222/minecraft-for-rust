@@ -28,7 +28,7 @@ fn settings_rows(page:Page,prefs:&Options)->Vec<Row>{
     r.retain(|r|r.action!=Some(Action::Open(Page::LocalRules)));
     for row in &mut r {
         if let Some(Action::Open(p))=row.action {
-            if !matches!(p,Page::Graphics|Page::Language|Page::Controls|Page::Bindings) {
+            if !matches!(p,Page::Graphics|Page::Language|Page::Controls|Page::Bindings|Page::Accessibility) {
                 row.enabled=false;
                 row.detail.clear();
             }
@@ -38,7 +38,7 @@ fn settings_rows(page:Page,prefs:&Options)->Vec<Row>{
 }
 fn screen(page:Page)->&'static str{
     match page {Page::Pause=>"pause",Page::Settings=>"settings",Page::Graphics=>"graphics",
-        Page::Controls=>"controls",Page::Language=>"language",Page::Bindings=>"bindings",Page::Packs=>"packs",_=>"pause_subpage"}
+        Page::Controls=>"controls",Page::Language=>"language",Page::Bindings=>"bindings",Page::Packs=>"packs",Page::Accessibility=>"accessibility",_=>"pause_subpage"}
 }
 fn id(page:Page,i:usize,r:&Row)->String {
     if page==Page::Pause{return PAUSE_IDS[i].into();}
@@ -48,6 +48,7 @@ fn id(page:Page,i:usize,r:&Row)->String {
         Some(Action::Fov)=>"graphics.fov".into(),Some(Action::Scale)=>"graphics.scale".into(),
         Some(Action::SetLang(Lang::Ru))=>"language.ru".into(),
         Some(Action::SetLang(Lang::En))=>"language.en".into(),
+        Some(Action::ToggleViewBobbing)=>"accessibility.view_bobbing".into(),
         _=>format!("{}.unavailable.{}",screen(page),i),
     }
 }
@@ -63,7 +64,7 @@ fn snapshot(page:Page,layout:&Layout,prefs:Options,rows:&[Row])->serde_json::Val
 pub(super) async fn run(view:ClientView)->ReturnChoice {
     let _background=theme::PauseBackground::capture();
     let fonts=Fonts::load();
-    let mut prefs=Options{lang:if view.russian{Lang::Ru}else{Lang::En},fov:view.fov_degrees,scale:view.menu_scale};
+    let mut prefs=Options{lang:if view.russian{Lang::Ru}else{Lang::En},fov:view.fov_degrees,scale:view.menu_scale,view_bobbing:view.view_bobbing};
     let paths=GamePaths::discover().ok();
     let prefs_path=paths.as_ref().map(|p|p.root.join("client-options.json"));
     let key_path=paths.as_ref().map(|p|p.root.join("client-bindings.json"));
@@ -82,8 +83,8 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
         let rows=if page==Page::Pause{pause_rows()}else{settings_rows(page,&prefs)};
         let (visual,input_action)=input.frame(&rows,&layout,true);
         let action=if is_key_pressed(KeyCode::Escape){Some(Action::Back)}else{input_action};
-        let hint=if note.is_empty()&&matches!(page,Page::Graphics|Page::Language){
-            prefs.lang.text("Язык и обзор применятся при возвращении. Масштаб меняет меню.","Language and FOV apply on resume. Scale affects menus.")
+        let hint=if note.is_empty()&&matches!(page,Page::Graphics|Page::Language|Page::Accessibility){
+            prefs.lang.text("Язык, обзор и покачивание применятся при возвращении. Масштаб меняет меню.","Language, FOV and view bobbing apply on resume. Scale affects menus.")
         }else{note.as_str()};
         theme::render(&fonts,&layout,page,prefs.lang,&rows,visual,hint);
         // A receipt describes only the rows actually submitted to the shared
@@ -108,19 +109,19 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
                 if let Some(path)=&key_path {bindings::open(&fonts,prefs,path).await;input=Input::default();previous=None;}
                 else {note=prefs.lang.text("Не удалось открыть настройки управления","Could not open control settings").into();}
             }
-            Some(Action::Open(p)) if matches!(p,Page::Settings|Page::Graphics|Page::Language|Page::Controls)=>{
+            Some(Action::Open(p)) if matches!(p,Page::Settings|Page::Graphics|Page::Language|Page::Controls|Page::Accessibility)=>{
                 nav.open(p);input=Input::default();note.clear();
                 if probe{eprintln!("Atomic client pause screen: {:?}",nav.page());}
             }
-            Some(Action::Fov|Action::Scale|Action::SetLang(_))=>{
+            Some(Action::Fov|Action::Scale|Action::SetLang(_)|Action::ToggleViewBobbing)=>{
                 let mut candidate=prefs;
-                match action.unwrap(){Action::Fov=>candidate.advance_fov(),Action::Scale=>candidate.advance_scale(),Action::SetLang(l)=>candidate.lang=l,_=>{}}
+                match action.unwrap(){Action::Fov=>candidate.advance_fov(),Action::Scale=>candidate.advance_scale(),Action::SetLang(l)=>candidate.lang=l,Action::ToggleViewBobbing=>candidate.toggle_view_bobbing(),_=>{}}
                 if candidate!=prefs {
                     if prefs_path.as_ref().is_some_and(|p|store::write_options(p,candidate).is_ok()){
                         prefs=candidate;
                         note=if action==Some(Action::Scale){
                             prefs.lang.text("Масштаб меню сохранён.","Menu scale saved.")
-                        }else{prefs.lang.text("Сохранено. Язык и обзор применятся при возвращении.","Saved. Language and FOV apply on resume.")}.into();
+                        }else{prefs.lang.text("Сохранено. Настройки вида применятся при возвращении.","Saved. View preferences apply on resume.")}.into();
                         input=Input::default();
                     } else {note=prefs.lang.text("Настройки не сохранены.","Settings could not be saved.").into();}
                 }
@@ -151,7 +152,13 @@ mod tests {
         let controls=snapshot(Page::Controls,&layout,Options::default(),&settings_rows(Page::Controls,&Options::default()));
         assert!(controls["controls"].as_array().unwrap().iter().any(|r|r["id"]=="controls.bindings" && r["enabled"]==true));
         assert_eq!(snapshot(Page::Pause,&layout,Options::default(),&rows)["controls"][5]["id"],"pause.save_quit");
-        for page in [Page::Settings,Page::Controls,Page::Graphics,Page::Language]{
+        assert!(settings["controls"].as_array().unwrap().iter().any(|r|r["id"]=="settings.accessibility" && r["enabled"]==true));
+        let mut off=Options::default();off.view_bobbing=false;
+        let access=snapshot(Page::Accessibility,&layout,off,&settings_rows(Page::Accessibility,&off));
+        let bob=access["controls"].as_array().unwrap().iter().find(|r|r["id"]=="accessibility.view_bobbing").unwrap();
+        assert_eq!(bob["enabled"],true);
+        assert_eq!(bob["detail"],"Выкл.");
+        for page in [Page::Settings,Page::Controls,Page::Graphics,Page::Language,Page::Accessibility]{
             assert!(settings_rows(page,&Options::default()).iter().all(|r|r.action!=Some(Action::Open(Page::LocalRules))));
         }
     }

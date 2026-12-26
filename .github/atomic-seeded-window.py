@@ -42,7 +42,7 @@ else:
             return w,h
         @staticmethod
         def press(key,secs=.12):
-            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75}.get(key)
+            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75,'F7':0x76}.get(key)
             if vk is None:vk=ord(key.upper())
             sc=api.MapVirtualKey(vk,0);api.keybd_event(vk,sc,0,0)
             try:time.sleep(secs)
@@ -63,7 +63,7 @@ else:
             img=ImageGrab.grab((x,y,x+w,y+h)).convert('RGB')
             if w<500 or h<300 or len(img.resize((160,100)).getcolors(16000) or [])<18:raise RuntimeError('blank/undersized '+label)
             img.save(out/(label+'.png'))
-def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False):
+def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False,bobbing_only=False):
     with tempfile.TemporaryDirectory() as td:
         home=Path(td); data=home/'data';data.mkdir()
         env=dict(os.environ,HOME=td,APPDATA=str(data),LOCALAPPDATA=str(data),USERPROFILE=td,XDG_DATA_HOME=str(data),XDG_CACHE_HOME=str(home/'cache'),XDG_CONFIG_HOME=str(home/'cfg'),ATOMIC_GUI_PROBE='1',LIBGL_ALWAYS_SOFTWARE='1')
@@ -107,7 +107,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
         try:
             launch=gui.find('^Atomic Preview');gui.click(launch,314,337)
             win=gui.find('^Atomic Client')
-            if not WIN and seed==2 and mode=='survival' and not extension and not menu_only:
+            if not WIN and seed==2 and mode=='survival' and not extension and not menu_only and not bobbing_only:
                 # Capture ONLY the disposable native game window. No desktop, music or injected frames.
                 rec=subprocess.Popen(['ffmpeg','-y','-hide_banner','-loglevel','error','-f','x11grab','-framerate','16','-window_id',str(win),'-draw_mouse','0','-i',os.environ['DISPLAY'],'-an','-c:v','libx264','-preset','veryfast','-crf','22','-pix_fmt','yuv420p','-movflags','+faststart',str(capture)],stdin=subprocess.PIPE)
                 time.sleep(.35)
@@ -119,11 +119,11 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 paths=list(data.rglob('client-options.json'))
                 assert len(paths)==1,('ordinary settings not written',paths)
                 doc=json.loads(paths[0].read_bytes())
-                assert doc['version']==1 and doc['language'] in ('ru','en')
+                assert doc['version']==2 and doc['language'] in ('ru','en') and type(doc['viewBobbing']) is bool
                 return doc
             title_flags={'title.singleplayer':True,'title.multiplayer':False,'title.realms':False,
                          'title.language':True,'title.settings':True,'title.quit':True,
-                         'title.accessibility':False,'title.friends':False}
+                         'title.accessibility':True,'title.friends':False}
             title_ids=tuple(title_flags)
             def title_contract(m):
                 assert {c.id:c.enabled for c in m.controls}==title_flags,('unexpected ordinary title controls/availability',m.controls)
@@ -153,7 +153,27 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 disabled(m,('create.gamerules','create.datapacks','create.commands'))
                 assert m.control('create.tab.more').selected
                 return m
-            settings_ids=('settings.graphics','settings.controls','settings.language','settings.packs','settings.done')
+            settings_ids=('settings.graphics','settings.controls','settings.language','settings.packs','settings.accessibility','settings.done')
+            def set_bobbing(enabled,lang):
+                panel.open('settings','settings.accessibility','accessibility',language=lang)
+                m=panel.wait('accessibility')
+                control=m.control('accessibility.view_bobbing')
+                assert control and control.enabled
+                assert control.label==('Покачивание камеры' if lang=='ru' else 'View Bobbing')
+                expect= ('Вкл.' if enabled else 'Выкл.') if lang=='ru' else ('On' if enabled else 'Off')
+                opposite= ('Выкл.' if enabled else 'Вкл.') if lang=='ru' else ('Off' if enabled else 'On')
+                assert control.detail==opposite,('not a real option transition',control)
+                at=panel.click('accessibility','accessibility.view_bobbing')
+                panel.wait('accessibility',after=at,predicate=lambda m:bool(m.control('accessibility.view_bobbing') and m.control('accessibility.view_bobbing').detail==expect))
+                assert options()['viewBobbing'] is enabled
+                menu_picture('accessibility',f'view-bobbing-{lang}-'+('on' if enabled else 'off'),('accessibility.view_bobbing','accessibility.done'))
+                panel.open('accessibility','accessibility.done','settings',language=lang)
+            def assert_f7_not_hidden(live_prefix):
+                # Real OS F7 in ordinary world, after a changed actual presented
+                # pose state. If the discarded prototype toggle still runs,
+                # the live post-present receipt must reveal the change.
+                at=panel.mark();gui.press('F7',.28);time.sleep(.6)
+                assert live_prefix+' view_bobbing=true' not in lines()[at:], 'normal F7 secretly changed view bobbing'
             def binding_file():
                 docs=list(data.rglob('client-bindings.json'))
                 assert len(docs)==1,('real key binding file not persisted',docs)
@@ -195,6 +215,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 # throwaway world or manufacturing DOM/telemetry output.
                 title_ru=title_contract(menu_picture('title','title-ru',title_ids))
                 assert title_ru.language=='ru',('expected clean-profile Russian menu',title_ru.language)
+                panel.open('title','title.accessibility','accessibility',language='ru')
+                default_access=menu_picture('accessibility','title-accessibility-ru',('accessibility.view_bobbing','accessibility.done'))
+                assert default_access.control('accessibility.view_bobbing').detail=='Вкл.'
+                panel.open('accessibility','accessibility.done','title')
                 panel.open('title','title.singleplayer','solo')
                 solo_ru=menu_picture('solo','solo-ru',solo_ids)
                 assert not any(c.id.startswith('solo.world.') for c in solo_ru.controls),('fresh profile unexpectedly has worlds',solo_ru.controls)
@@ -316,7 +340,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 before=lines().count(closed);gui.press('i');event(closed,before+1)
             ns=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
             nm=importlib.util.module_from_spec(ns);ns.loader.exec_module(nm)
-            nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode,capture_menus=menu_only)
+            nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode,capture_menus=menu_only or bobbing_only)
             if menu_only:
                 # Capture the ordinary pause/settings/Escape route right after
                 # first presentation, before any route-specific world action.
@@ -326,6 +350,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 panel.open('pause','pause.settings','settings')
                 menu_picture('settings','pause-settings',settings_ids)
                 if mode=='survival':restore_inventory()
+                set_bobbing(False,'en')
                 panel.open('settings','settings.graphics','graphics')
                 at=panel.click('graphics','graphics.fov');panel.wait('graphics',after=at)
                 assert options()['fov']==80
@@ -337,11 +362,13 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='ru')
                 menu_picture('pause','pause-ru',('pause.resume','pause.settings','pause.save_quit'))
                 at=panel.click('pause','pause.resume')
-                live_ru=f'Atomic world view presented: mode={mode} language=ru fov=80 menu_scale=100'
+                live_ru=f'Atomic world view presented: mode={mode} language=ru fov=80 menu_scale=100 view_bobbing=false'
                 gui.wait_for(lambda:live_ru in lines()[at:],'live paused FOV/language did not actually present',35)
                 gui.frame(out,win,label+'-menu-live-ru-fov80')
+                assert_f7_not_hidden(live_ru.rsplit(' view_bobbing=',1)[0])
                 nav.open_pause()
                 panel.open('pause','pause.settings','settings',language='ru')
+                set_bobbing(True,'ru')
                 panel.open('settings','settings.graphics','graphics')
                 assert options()['fov']==80
                 for fov in (90,100,110,30,40,45,50,60,70):
@@ -354,10 +381,38 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='en')
                 assert options()==old,('pause settings did not restore saved preference',options(),old)
                 at=panel.click('pause','pause.resume')
-                live_en=f'Atomic world view presented: mode={mode} language=en fov=70 menu_scale=100'
+                live_en=f'Atomic world view presented: mode={mode} language=en fov=70 menu_scale=100 view_bobbing=true'
                 gui.wait_for(lambda:live_en in lines()[at:],'restored actual world camera/language did not present',35)
                 gui.frame(out,win,label+'-menu-live-en-fov70')
                 time.sleep(.35)
+            if bobbing_only:
+                # A second small native Creative witness, in a different clean
+                # profile. No duplicate full menu-management scenario.
+                normal=f'Atomic world view presented: mode={mode} language=ru fov=70 menu_scale=100'
+                event(normal+' view_bobbing=true')
+                nav.open_pause()
+                panel.open('pause','pause.settings','settings',language='ru')
+                set_bobbing(False,'ru')
+                at=panel.mark();gui.press('Escape');panel.wait('pause',after=at)
+                at=panel.click('pause','pause.resume')
+                gui.wait_for(lambda:normal+' view_bobbing=false' in lines()[at:],'Creative actual view bobbing off was not presented',35)
+                gui.frame(out,win,label+'-actual-view-bobbing-off')
+                assert_f7_not_hidden(normal)
+                nav.open_pause()
+                panel.open('pause','pause.settings','settings',language='ru')
+                set_bobbing(True,'ru')
+                at=panel.mark();gui.press('Escape');panel.wait('pause',after=at)
+                at=panel.click('pause','pause.resume')
+                gui.wait_for(lambda:normal+' view_bobbing=true' in lines()[at:],'Creative actual view bobbing on was not presented',35)
+                gui.frame(out,win,label+'-actual-view-bobbing-on')
+                saved=nav.save_and_reopen()
+                assert saved['terrain']['seed']==seed and options()['viewBobbing']
+                nav.save_and_quit()
+                receipt={'source':'normal Creative input, actual camera renderer receipts and saved Accessibility preference',
+                         'seed':seed,'view_bobbing':[True,False,True],'f7_hidden_toggle':False,
+                         'reopens':nav.reopens,'menu_frames':panel.proofs}
+                (out/'creative-view-bobbing-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
+                return
             if menu_only:
                 saved=nav.save_and_reopen()
                 gui.frame(out,win,label+'-menu-reopened-world')
@@ -452,7 +507,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 receipt={'source':'ordinary physical native launcher Play, visible rendered controls, no injected game actions',
                          'host':'Windows' if WIN else 'Linux','seed':seed,'name':name,
                          'language_roundtrip':['ru','en','ru','en'],'graphics_scale_roundtrip':[100,115,85,100],
-                         'inventory_bind_roundtrip':['e','i','e'],'live_world_view_receipts':[live_ru,live_en],'native_reopens':nav.reopens,
+                         'inventory_bind_roundtrip':['e','i','e'],'view_bobbing':[True,False,True],'normal_f7_hidden_toggle':False,'live_world_view_receipts':[live_ru,live_en],'native_reopens':nav.reopens,
                          'saved_world_version':saved['version'],'managed_worlds':world_manage,'frames':panel.proofs}
                 (out/'menu-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
                 print('Native ordinary menu route',json.dumps(receipt,ensure_ascii=True),flush=True)
@@ -612,8 +667,12 @@ if __name__=='__main__':
         name=sys.argv[sys.argv.index('--loop')+1];assert name in ['air','death','food','armor','drop-clock']
         ex=importlib.util.spec_from_file_location('atomic_case_'+name,Path(__file__).with_name('atomic-loop-'+name+'.py'))
         mod=importlib.util.module_from_spec(ex);ex.loader.exec_module(mod);run(exe,out,mod.SEED,'survival',extension=mod)
+    elif '--bobbing-creative' in sys.argv[3:]:
+        run(exe,out,43,'creative',bobbing_only=True)
     elif '--menu' in sys.argv[3:]:
         run(exe,out,2,'survival',menu_only=True)
+        scoped=out/'creative-view-bobbing';scoped.mkdir(exist_ok=True)
+        run(exe,scoped,43,'creative',bobbing_only=True)
     elif '--skin-abc' in sys.argv[3:]:
         for n,track,custom in [('A','Integration',False),('B',None,False),('C','Authored',False),('B-profile',None,True)]:
             d=out/n;d.mkdir(exist_ok=True);run(exe,d,2,'survival',track,custom)

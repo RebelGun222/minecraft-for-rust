@@ -113,7 +113,7 @@
     {
       "id": "camera_bob",
       "imported": "rc camera.rs and vc camera.rs",
-      "connected": "view only, F7",
+      "connected": "first-person view/held tilt; persisted Options → Accessibility → View Bobbing; F7 explicit legacy only",
       "verified": "96 dual-donor matrix samples, post-collision delta as speed proxy",
       "java_runtime": "unverified"
     },
