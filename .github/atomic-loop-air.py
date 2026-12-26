@@ -405,7 +405,9 @@ def _drowning(log, after):
                 if after <= seen:
                     prior_hp = last_health if last_health is not None else last_air["hp"]
                     if abs(prior_hp - cur["hp"] - 2.0) < .001 and cur["hp"] > 0:
-                        return {"before": last_air, "after": cur, "health_immediately_before": prior_hp}
+                        return {"before": last_air, "after": cur,
+                                "health_immediately_before": prior_hp,
+                                "air_event_index": seen}
             last_air = cur
             last_health = cur["hp"]
             seen += 1
@@ -413,6 +415,32 @@ def _drowning(log, after):
         if h:
             last_health = float(h[1])
     return None
+
+
+def damaged_picture_receipt(path, before, after, hurt, hud):
+    """Pair a PNG with the actual acquisition interval, not analysis time.
+
+    Before/after are taken immediately around the native screenshot call.
+    Decoding source sprites can take another drowning tick on CI. Only the
+    preceding eight air observations and observation(s) during acquisition
+    may explain its pixels, and none earlier than the confirmed damage reset.
+    """
+    assert len(after) >= len(before), "air receipt history went backwards"
+    boundary = hurt["air_event_index"]
+    assert boundary < len(before) and before[boundary] == hurt["after"], (
+        "confirmed damage receipt absent before native acquisition", boundary)
+    around = after[max(boundary, len(before)-8):]
+    pre_hp = math.ceil(hurt["health_immediately_before"])
+    hp = {math.ceil(e["hp"]) for e in around
+          if e["wet"] and _units(e["air"]) == 0 and 0 < e["hp"]
+          and math.ceil(e["hp"]) < pre_hp}
+    bubbles = inspect_air(path, expected={0})
+    meters = hud.read_meters(path)
+    if not 0 < meters["heart_normal"] < 20 or meters["heart_normal"] not in hp:
+        return None
+    return {"frame": path.name, "air": bubbles, "meters": meters,
+            "adjacent_post_damage_air_events": around,
+            "confirmed_damage_event_index": boundary}
 
 
 def run(gui, win, log, out, win32, nav):
@@ -468,16 +496,14 @@ def run(gui, win, log, out, win32, nav):
     def damaged_picture():
         nonlocal attempt
         attempt += 1
+        before = air_events(log)
         p = nav.frame(f"witness-air-42-drowning-{attempt}")
+        # Snapshot immediately after native capture, BEFORE CPU pixel analysis.
+        after = air_events(log)
         try:
-            bubbles = inspect_air(p, expected={0})
-            meters = hud.read_meters(p)
+            return damaged_picture_receipt(p, before, after, hurt, hud)
         except AssertionError:
             return None
-        hp = {math.ceil(e["hp"]) for e in air_events(log)[-8:]}
-        if not 0 < meters["heart_normal"] < 20 or meters["heart_normal"] not in hp:
-            return None
-        return {"frame": p.name, "air": bubbles, "meters": meters}
     # Do not wait for repeated damage until death: one presented empty
     # bubble/damaged-heart frame is sufficient, then retreat immediately.
     damage_frame = nav.wait(damaged_picture, "no physical empty B3 air and real damaged hearts", seconds=3.5)
