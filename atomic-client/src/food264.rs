@@ -165,11 +165,11 @@ mod tests {
     use crate::{normal_crafting::{Crafting, Slot, Mouse},catalog::Station, movement::Player};
     use macroquad::prelude::{Vec3,vec3};
 
-    fn find(state:&Survival,item:Item)->usize {
+    pub(super) fn find(state:&Survival,item:Item)->usize {
         state.slots.iter().position(|p|p.is_some_and(|s|s.item==item)).expect("earned item in hotbar")
     }
     fn named(s:&'static str)->Item{catalog().item_from_java(s).unwrap()}
-    fn craft(state:&mut Survival,station:Station, inputs:&[(Item,usize)]) {
+    pub(super) fn craft(state:&mut Survival,station:Station, inputs:&[(Item,usize)]) {
         let mut editor=Crafting::new(state,station);
         for &(item,cell) in inputs {
             let hot=editor.hot.iter().position(|p|p.is_some_and(|s|s.item==item)).unwrap();
@@ -317,7 +317,25 @@ mod tests {
 #[ignore="read-only exploration route survey"]
 fn food264_survey_nearby_mushrooms() {
     use macroquad::prelude::Vec3;
-    for seed in (6..=200).filter(|&seed|atomic_voxelgen::Generator::new(seed).biome(0,5)=="Forest").take(12) {
+    fn plant_hash(seed:i64,x:i32,z:i32)->u32 {
+        let mut h=seed as u64 ^ 0x00DE_C0DE ^ (x as i64 as u64).wrapping_mul(0x9E3779B97F4A7C15) ^ (z as i64 as u64).wrapping_mul(0xC2B2AE3D27D4EB4F);
+        h^=h>>30;h=h.wrapping_mul(0xBF58476D1CE4E5B9);h^=h>>27;h=h.wrapping_mul(0x94D049BB133111EB);h^=h>>31;h as u32
+    }
+    let mut candidates=Vec::new();
+    for seed in 6..=4000 {
+        let g=atomic_voxelgen::Generator::new(seed);
+        let mut ds=Vec::new();
+        for x in -18i32..=18 {for z in -13i32..=23 {
+            if (150..162).contains(&(plant_hash(seed,x,z)%1000)) && g.biome(x,z)=="Forest" {
+                ds.push(x*x+(z-5)*(z-5));
+            }
+        }}
+        ds.sort_unstable();
+        if ds.len()>=2 {candidates.push((ds[1],seed));}
+    }
+    candidates.sort_unstable();
+    eprintln!("candidate predictions {:?}",&candidates[..candidates.len().min(10)]);
+    for (_,seed) in candidates.into_iter().take(10) {
         let (w,_)=Survival::for_exploration(seed).unwrap();
         let p=crate::movement::Player::spawn(&w);
         let pos=p.position();
@@ -326,6 +344,162 @@ fn food264_survey_nearby_mushrooms() {
         cells.sort_unstable_by(|a,b| dist(*a).total_cmp(&dist(*b)));
         let near:Vec<_>=cells.iter().take(4).map(|c|(*c,dist(*c))).collect();
         eprintln!("seed {seed} spawn {pos:?} near {near:?}");
-        if near.get(1).is_some_and(|p|p.1<8.) {break;}
+        if near.get(1).is_some_and(|p|p.1<12.) {break;}
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore="read-only physical route planning"]
+fn food264_seed2792_route() {
+    use crate::{movement::Player,Material,BlockAt,survival_app::{dry_grounded,ordinary_target}};
+    use macroquad::prelude::{Vec3,vec3};
+    use std::collections::{BTreeMap,VecDeque};
+    let (mut w,mut state)=Survival::for_exploration(2792).unwrap();
+    let mut p=Player::spawn(&w);
+    let mut surfaces:BTreeMap<(i32,i32),i32>=BTreeMap::new();
+    // Actual dry solid cells with two free collision layers, not tree tops.
+    for c in w.cells() {
+        if !matches!(w.block_at(c),Some(BlockAt::Legacy(Material::Grass|Material::Dirt|Material::Stone))) {continue}
+        if (1..=2).all(|dy|w.collision_boxes([c[0],c[1]+dy,c[2]]).into_iter().all(|v|v.is_none())
+            && !matches!(w.block_at([c[0],c[1]+dy,c[2]]),Some(BlockAt::Native(atomic_voxelgen::block::WATER|atomic_voxelgen::block::LAVA,_)))) {
+            surfaces.entry((c[0],c[2])).and_modify(|y|*y=(*y).max(c[1]+1)).or_insert(c[1]+1);
+        }
+    }
+    let s=p.position();
+    let mut start=(s.x.floor() as i32,s.z.floor() as i32);
+    let mushrooms=[[2,17,13],[1,17,14]];
+    let plan=|world:&World,start:(i32,i32),target:Cell| {
+        let mut queue=VecDeque::from([start]);let mut parent=BTreeMap::from([(start,start)]);
+        while let Some(at)=queue.pop_front() {
+            let y=surfaces[&at];
+            let eye=vec3(at.0 as f32+0.5,y as f32+1.62,at.1 as f32+0.5);
+            let dst=Vec3::from_array(target.map(|v|v as f32))+Vec3::splat(0.5);
+            if (dst-eye).length()<4.2 && (dst-(eye-Vec3::Y*1.62)).length()<3.1 && ordinary_target(world,eye.to_array().map(f64::from),(dst-eye).to_array().map(f64::from)).is_some_and(|r|r.cell==target) {
+                let mut path=vec![at];while *path.last().unwrap()!=start{path.push(parent[path.last().unwrap()]);}
+                path.reverse();return Some(path);
+            }
+            for (dx,dz) in [(1,0),(-1,0),(0,1),(0,-1)]{
+                let next=(at.0+dx,at.1+dz);
+                if let Some(&h)=surfaces.get(&next) {
+                    if (-2..=1).contains(&(h-y)) && !parent.contains_key(&next) {
+                        parent.insert(next,at);queue.push_back(next);
+                    }
+                }
+            }
+        }
+        None
+    };
+    eprintln!("spawn {s:?} surface {:?}",surfaces.get(&start));
+    let mut logs=w.cells().filter(|&c|w.material(c)==Some(Material::Wood)).collect::<Vec<_>>();
+    logs.sort_by_key(|c|(c[0]-2).pow(2)+(c[2]-13).pow(2)+(c[1]-17).pow(2));
+    eprintln!("nearest logs {:?}",&logs[..10]);
+    let targets=mushrooms.into_iter().chain([logs[0],logs[1],logs[2],logs[4]]).collect::<Vec<_>>();
+    for target in targets {
+        let route=plan(&w,start,target).expect("walkable surface route");
+        eprintln!("target {target:?}; route {:?}",route.iter().map(|at|[at.0,surfaces[at],at.1]).collect::<Vec<_>>());
+        for at in route.iter().skip(1) {
+            let dest=vec3(at.0 as f32+0.5,surfaces[at] as f32,at.1 as f32+0.5);
+            for t in 0..100 {
+                let delta=dest-p.position();
+                let flat=vec3(delta.x,0.,delta.z);
+                if flat.length()<0.05 && dry_grounded(&p,&w){break}
+                p.tick_ordinary(&w,if flat.length()>0.05{flat}else{Vec3::ZERO},t==0&&delta.y>0.5,1./120.);
+            }
+            assert!((p.position()-dest).length()<0.15, "expected {dest:?} got {:?}",p.position());
+        }
+        start=*route.last().unwrap();
+        eprintln!("arrived {:?} target={target:?}",p.position());
+        let eye=p.eye();
+        let dst=Vec3::from_array(target.map(|v|v as f32))+Vec3::splat(0.5);
+        let actual=ordinary_target(&w,eye.to_array().map(f64::from),(dst-eye).to_array().map(f64::from)).unwrap();
+        assert_eq!(actual.cell,target);
+        assert_eq!(state.mine(&mut w,Some(actual.cell),true,0,1000),super::Mining::Broken);
+        assert_eq!(state.pickup(p.position().to_array(),100),1);
+    }
+    use crate::catalog::Station;
+    for _ in 0..4{tests::craft(&mut state,Station::Hands,&[(Item::Log,0)]);}
+    assert_eq!(state.count(Item::Planks),16);
+    tests::craft(&mut state,Station::Hands,&[(Item::Planks,0),(Item::Planks,1),(Item::Planks,3),(Item::Planks,4)]);
+    let start_y=surfaces[&start];
+    let eye=p.eye();
+    let mut table_plan=None;
+    for dx in -2..=2 {for dz in -2..=2 {
+        let Some(&y)=surfaces.get(&(start.0+dx,start.1+dz))else{continue;};
+        let anchor=[start.0+dx,y-1,start.1+dz];
+        let next=[anchor[0],y,anchor[2]];
+        let target=vec3(anchor[0] as f32+0.5,y as f32-0.001,anchor[2] as f32+0.5);
+        if w.block_at(next).is_none() && p.can_place(next) && ordinary_target(&w,eye.to_array().map(f64::from),(target-eye).to_array().map(f64::from)).is_some_and(|r|r.cell==anchor) {
+            table_plan=Some((next,anchor));break;
+        }
+    }}
+    let (next,anchor)=table_plan.expect("visible normal placement");
+    eprintln!("Table: from {:?} anchor {anchor:?} place {next:?}",p.position());
+    assert!(state.place_against(&mut w,next,anchor,tests::find(&state,Item::Workbench)));
+    tests::craft(&mut state,Station::Workbench,&[(Item::Planks,0),(Item::Planks,2),(Item::Planks,4)]);
+    let bowl=catalog().item_from_java("minecraft:bowl").unwrap();
+    let stew=catalog().item_from_java("minecraft:mushroom_stew").unwrap();
+    let mushrooms=state.slots.iter().flatten().filter(|i|matches!(i.item,Item::Named("minecraft:red_mushroom"|"minecraft:brown_mushroom"))).flat_map(|s|std::iter::repeat_n(s.item,s.count as usize)).collect::<Vec<_>>();
+    eprintln!("mushroom pair {mushrooms:?}");
+    tests::craft(&mut state,Station::Hands,&[(bowl,0),(mushrooms[0],1),(mushrooms[1],3)]);
+    assert_eq!(state.count(stew),1);
+    assert_eq!(state.count(Item::Planks),9);
+    let mut queue=VecDeque::from([start]);let mut parent=BTreeMap::from([(start,start)]);
+    let (site,landing)=loop {
+        let at=queue.pop_front().expect("open pillar site");
+        let y=surfaces[&at];
+        let air=|a:(i32,i32),from:i32,to:i32| (from..=to).all(|yy|w.collision_boxes([a.0,yy,a.1]).into_iter().all(|b|b.is_none()));
+        let mut landing=None;
+        for (dx,dz) in [(1,0),(-1,0),(0,1),(0,-1)]{
+            let neighbor=(at.0+dx,at.1+dz);
+            if let Some(&h)=surfaces.get(&neighbor) {
+                if h<=y&&h>=y-1&&air(neighbor,h,y+12)&&air(at,y,y+12){landing=Some(neighbor);break;}
+                if (-2..=1).contains(&(h-y))&&!parent.contains_key(&neighbor)&&air(neighbor,h,h+1){
+                    parent.insert(neighbor,at);queue.push_back(neighbor);
+                }
+            }
+        }
+        if let Some(v)=landing{break (at,v);}
+    };
+    let mut path=vec![site];while *path.last().unwrap()!=start{path.push(parent[path.last().unwrap()]);}
+    path.reverse();
+    eprintln!("pillar approach {:?}, landing {:?} y {}",path.iter().map(|at|[at.0,surfaces[at],at.1]).collect::<Vec<_>>(),landing,surfaces[&landing]);
+    for at in path.iter().skip(1){
+        let dest=vec3(at.0 as f32+0.5,surfaces[at] as f32,at.1 as f32+0.5);
+        for t in 0..100{
+            let delta=dest-p.position();let flat=vec3(delta.x,0.,delta.z);
+            if flat.length()<0.05 && dry_grounded(&p,&w){break;}
+            p.tick_ordinary(&w,if flat.length()>0.05{flat}else{Vec3::ZERO},t==0&&delta.y>0.5,1./120.);
+        }
+        assert!((p.position()-dest).length()<0.15);
+    }
+    let plank=tests::find(&state,Item::Planks);
+    for _ in 0..9 {
+        let y=p.position().y.floor() as i32;
+        let anchor=[site.0,y-1,site.1];let next=[site.0,y,site.1];
+        for t in 0..40{
+            state.advance_vitals_player(&mut p,&w,Vec3::ZERO,t==0,1./120.);
+            if p.position().y>y as f32+1.02 {break;}
+        }
+        assert!(p.can_place(next));
+        let aim=ordinary_target(&w,p.eye().to_array().map(f64::from),[0.,-1.,0.]).expect("actual ray atop support");
+        assert_eq!(aim.cell,anchor);
+        assert!(state.place_against(&mut w,next,anchor,plank));
+        for _ in 0..120 {
+            state.advance_vitals_player(&mut p,&w,Vec3::ZERO,false,1./120.);
+            if dry_grounded(&p,&w){break;}
+        }
+        assert!((p.position().y-(y+1) as f32).abs()<0.005);
+    }
+    let dest=vec3(landing.0 as f32+0.5,surfaces[&landing] as f32,landing.1 as f32+0.5);
+    for _ in 0..300{
+        let delta=dest-p.position();let flat=vec3(delta.x,0.,delta.z);
+        if flat.length()<0.05 && dry_grounded(&p,&w){break;}
+        state.advance_vitals_player(&mut p,&w,if flat.length()>0.05{flat}else{Vec3::ZERO},false,1./120.);
+    }
+    assert!((p.position()-dest).length()<0.15);
+    eprintln!("legitimate pillar landing {:?} vitals {:?}",p.position(),state.vitals());
+    state.tick_vitals(600);
+    eprintln!("after honest heal {:?} former start {start_y}",state.vitals());
+    assert!(state.vitals().unwrap().food<20);
 }

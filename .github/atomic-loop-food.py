@@ -1,0 +1,160 @@
+"""Native food acquisition, small crafting UI and owned-block fall.
+Seed and waypoints come from the actual collision/ray/pickup replay
+food264_seed2792_route. No injected inventory, terrain or health.
+"""
+import math
+import re
+import time
+from pathlib import Path
+
+SEED=2792
+
+def run(gui,win,log,out,win32,nav):
+    def lines():
+        return log() if callable(log) else Path(log).read_text(encoding="utf8",errors="replace")
+    def event(text,base=0,seconds=35):
+        return nav.wait(lambda:lines().count(text)>base,f"missing {text}",seconds=seconds)
+    def xyzo():
+        p=nav.pose()
+        return p[0],p[1],p[2],p[3],p[4]
+    def aim_point(x,y,z,cell=None):
+        px,py,pz,_,_=xyzo()
+        dx,dy,dz=x-px,y-py-1.62,z-pz
+        nav.aim(math.atan2(dx,-dz)%(2*math.pi),math.atan2(dy,math.hypot(dx,dz)),cell)
+    def walk(cell):
+        x,y,z=cell
+        x+=.5;z+=.5
+        for retry in range(12):
+            px,py,pz,_,_=xyzo()
+            dx,dz=x-px,z-pz
+            d=math.hypot(dx,dz)
+            if d<.24 and abs(py-y)<.14:return
+            if d<.24:
+                time.sleep(.22)
+                continue
+            nav.aim(math.atan2(dx,-dz)%(2*math.pi),0.)
+            jump=y-py>.5
+            if jump:nav.key("space",True)
+            try:nav.press("w",seconds=min(.24,max(.04,d/4.5)))
+            finally:
+                if jump:nav.key("space",False)
+            if jump or py-y>.5:time.sleep(.45)
+            else:time.sleep(.10)
+        raise AssertionError(("ordinary waypoint not reached",cell,nav.pose()))
+    def collect(cell,kind,route):
+        for c in route:walk(c)
+        x,y,z=cell
+        aim_point(x+.5,y+.5,z+.5,cell)
+        break_key=f"Atomic GUI ordinary broken: {kind} at [{x}, {y}, {z}]"
+        pickup="Atomic GUI ordinary pickup:"
+        b=lines().count(break_key);n=lines().count(pickup)
+        nav.mouse("left",True)
+        try:event(break_key,b)
+        finally:nav.mouse("left",False)
+        # Releasing LMB is material: never hold it blindly over the next block.
+        event(pickup,n)
+    collect((2,17,13),"Brown Mushroom",[(1,14,5),(2,14,5),(2,15,6),(2,15,7),(2,16,8),(2,17,9),(2,17,10)])
+    collect((1,17,14),"Brown Mushroom",[(2,17,11),(2,17,12)])
+    collect((0,17,15),"atomic:wood",[(2,17,13)])
+    collect((0,18,15),"atomic:wood",[(2,17,14)])
+    collect((0,19,15),"atomic:wood",[(1,17,14)])
+    collect((6,19,12),"atomic:wood",[(2,17,14),(3,18,14),(4,19,14)])
+    nav.frame("food-earned-ingredients")
+    # Native NormalLayout scale and exact center coordinates on 1000×680.
+    def hot(i):return (262+58*i,540)
+    def ing(i,side=2):return ((442 if side==2 else 390)+52*(i%3),192+52*(i//3))
+    output=(624,242)
+    def click(p,button="left"):
+        nav.click(p[0],p[1],button=button)
+        time.sleep(.14)
+    def open_hands():
+        s="Atomic survival inventory: Hands";n=lines().count(s)
+        nav.press("e");event(s,n)
+    def close():
+        s="Atomic survival inventory: closed";n=lines().count(s)
+        nav.press("e");event(s,n)
+    def craft_output(label,count=1):
+        s=f"Atomic survival craft: {label} x{count}";n=lines().count(s)
+        click(output);event(s,n)
+    # Hot0 two mushrooms, hot1 four logs. Four outputs consume all logs.
+    open_hands()
+    click(hot(1));click(ing(0))
+    for _ in range(4):craft_output("Planks",4)
+    click(hot(1))
+    click(hot(1))
+    for i in (0,1,3,4):click(ing(i),"right")
+    click(hot(1));craft_output("Crafting table");click(hot(2))
+    close()
+    nav.press("3")
+    # The verified upward face, not a test-placed workstation.
+    aim_point(4.5,18.999,15.5,(4,18,15))
+    nav.mouse("right",True);time.sleep(.13);nav.mouse("right",False)
+    aim_point(4.5,19.5,15.5,(4,19,15))
+    n=lines().count("Atomic survival inventory: Workbench")
+    nav.mouse("right",True);time.sleep(.13);nav.mouse("right",False)
+    event("Atomic survival inventory: Workbench",n)
+    click(hot(1))
+    for i in (0,2,4):click(ing(i,3),"right")
+    click(hot(1));craft_output("bowl",4);click(hot(2))
+    close()
+    open_hands()
+    click(hot(0));click(ing(0),"right");click(ing(1),"right")
+    click(hot(2));click(ing(3),"right");click(hot(2))
+    craft_output("mushroom_stew");click(hot(0))
+    close()
+    nav.frame("food-crafted-stew")
+    # Full hunger must refuse consuming the earned stew. Aim above the table.
+    nav.press("1");nav.aim(0.,1.1)
+    starts=lines().count("Atomic survival food start:")
+    finishes=lines().count("Atomic survival food complete:")
+    nav.mouse("right",True);time.sleep(2.);nav.mouse("right",False)
+    assert lines().count("Atomic survival food start:")==starts, "ate while full"
+    assert lines().count("Atomic survival food complete:")==finishes
+    # Ordinary pillar built entirely from the nine earned remaining planks.
+    for c in [(3,18,14),(3,18,13),(3,17,12)]:walk(c)
+    nav.press("2")
+    for y in range(17,26):
+        anchor=(3,y-1,12)
+        nav.aim(0.,-1.54,anchor)
+        nav.key("space",True)
+        try:
+            nav.wait(lambda:xyzo()[1]>y+1.01,f"jump did not clear owned block {y}",seconds=4)
+            nav.mouse("right",True)
+            time.sleep(.10)
+            nav.mouse("right",False)
+        finally:
+            nav.key("space",False)
+            nav.mouse("right",False)
+        nav.wait(lambda:abs(xyzo()[1]-(y+1))<.06,f"did not stand on placed plank {y}",seconds=6)
+        time.sleep(.20)
+    nav.frame("food-owned-plank-pillar")
+    walk((2,17,12))
+    vitals_re=r"Atomic survival vitals: health=([0-9.]+) food=(\d+) saturation=([0-9.]+) exhaustion=([0-9.]+)"
+    def vitals():return [(float(h),int(f),float(s),float(e)) for h,f,s,e in re.findall(vitals_re,lines())]
+    hurt=nav.wait(lambda:next((v for v in vitals() if 0<v[0]<20),None),"owned pillar did not cause real fall damage",seconds=8)
+    hungry=nav.wait(lambda:next((v for v in reversed(vitals()) if v[1]<20),None),"real donor hunger did not deplete",seconds=40)
+    nav.frame("food-hungry-after-owned-fall")
+    nav.press("1");nav.aim(0.,.8)
+    # Press/release before completion, confirm cancellation rather than consumption.
+    n=lines().count("Atomic survival food start: mushroom_stew")
+    c=lines().count("Atomic survival food cancelled")
+    nav.mouse("right",True);event("Atomic survival food start: mushroom_stew",n,seconds=5)
+    time.sleep(.2);nav.mouse("right",False);event("Atomic survival food cancelled",c,seconds=5)
+    assert lines().count("Atomic survival food complete:")==finishes
+    n=lines().count("Atomic survival food start: mushroom_stew")
+    nav.mouse("right",True)
+    try:
+        event("Atomic survival food start: mushroom_stew",n,seconds=5)
+        event("Atomic survival food complete: mushroom_stew remainder=bowl",finishes,seconds=12)
+    finally:nav.mouse("right",False)
+    recovered=nav.wait(lambda:next((v for v in reversed(vitals()) if v[1]>hungry[1]),None),"actual food level never rose",seconds=8)
+    nav.frame("food-eaten-bowl-returned")
+    saved=nav.save_and_reopen()
+    slots=saved["slots"]+saved.get("storage",[])
+    def count(item):return sum(s["count"] for s in slots if s and s["item"]==item)
+    assert count("minecraft:bowl")==4 and count("minecraft:mushroom_stew")==0
+    assert count("minecraft:brown_mushroom")==0
+    assert count("atomic:planks")==0 and count("atomic:wood")==0
+    assert saved["vitals"]["food"]>=hungry[1]
+    nav.frame("food-reopened")
+    return {"seed":SEED,"natural_mushrooms":2,"natural_logs":4,"owned_pillar_blocks":9,"hurt":hurt,"hungry":hungry,"fed":recovered,"saved_vitals":saved["vitals"],"bowls":4}
