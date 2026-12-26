@@ -6,10 +6,12 @@ from collections import Counter
 import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math, traceback
 from PIL import Image, ImageStat, ImageChops
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from atomic_menu_receipts import MenuInput
+from atomic_menu_receipts import MenuInput, read_menus
 from atomic_armor_hover import armor_hover
 hud_spec=importlib.util.spec_from_file_location('hud_witness',Path(__file__).with_name('atomic-hud-pixels.py'))
 hud_witness=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud_witness)
+nav_spec=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
+nm=importlib.util.module_from_spec(nav_spec);nav_spec.loader.exec_module(nm)
 WIN=os.name=='nt'
 if not WIN:
     spec=importlib.util.spec_from_file_location('x11',Path(__file__).with_name('atomic-linux-window.py'))
@@ -43,7 +45,7 @@ else:
             return w,h
         @staticmethod
         def press(key,secs=.12):
-            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75,'F7':0x76}.get(key)
+            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75,'F7':0x76,'BackSpace':8,'Tab':9,'Page_Up':0x21,'Page_Down':0x22,'Home':0x24,'End':0x23}.get(key)
             if vk is None:vk=ord(key.upper())
             sc=api.MapVirtualKey(vk,0);api.keybd_event(vk,sc,0,0)
             try:time.sleep(secs)
@@ -114,8 +116,33 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 time.sleep(.35)
                 if rec.poll() is not None:raise RuntimeError('game-window recorder did not open')
             panel=MenuInput(gui,win,lines,out)
+            settings_origin='title';create_origin='title'
             def menu_picture(screen,suffix,required):
-                return panel.picture(screen,label+'-menu-'+suffix,required=required)
+                origin=('title' if screen in ('title','solo') else
+                        create_origin if screen=='create' else
+                        'pause' if screen in ('pause','worldoptions') else
+                        'solo' if screen in ('editworld','deleteconfirm') else settings_origin)
+                return nm.capture_menu(panel,data,screen,label+'-menu-'+suffix,required,origin)
+            def no_intermediate_screen(at,forbidden):
+                seen=[m.screen for m in read_menus(lines()[at:])]
+                assert not any(screen in forbidden for screen in seen),('unexpected native intermediate screen',seen,forbidden)
+            def wheel_over(menu,control,steps):
+                assert menu.control(control),('wheel control missing',menu.screen,control)
+                x,y,w,h=menu.control(control).rect
+                nm.physical_wheel(gui,win,WIN,x+w/2,y+h/2,steps)
+            def control_chord(key):
+                # Actual keyboard chord while the product's visible field is
+                # focused; never write directly to the profile or widget.
+                if WIN:
+                    assert g.GetForegroundWindow()==win
+                    api.keybd_event(k.VK_CONTROL,api.MapVirtualKey(k.VK_CONTROL,0),0,0)
+                    try:gui.press(key)
+                    finally:api.keybd_event(k.VK_CONTROL,api.MapVirtualKey(k.VK_CONTROL,0),k.KEYEVENTF_KEYUP,0)
+                else:
+                    assert gui.xdo('getwindowfocus')==str(win)
+                    gui.xdo('keydown','Control_L')
+                    try:gui.press(key)
+                    finally:gui.xdo('keyup','Control_L')
             def options():
                 paths=list(data.rglob('client-options.json'))
                 assert len(paths)==1,('ordinary settings not written',paths)
@@ -123,38 +150,74 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert doc['version']==2 and doc['language'] in ('ru','en') and type(doc['viewBobbing']) is bool
                 return doc
             title_flags={'title.singleplayer':True,'title.multiplayer':False,'title.realms':False,
-                         'title.language':True,'title.settings':True,'title.quit':True,
-                         'title.accessibility':True,'title.friends':False}
+                         'title.friends':False,'title.language':True,'title.accessibility':True,
+                         'title.settings':True,'title.quit':True}
             title_ids=tuple(title_flags)
             def title_contract(m):
-                assert {c.id:c.enabled for c in m.controls}==title_flags,('unexpected ordinary title controls/availability',m.controls)
-                labels=({'title.singleplayer':'Одиночная игра','title.multiplayer':'Сетевая игра','title.realms':'Realms',
-                         'title.language':'Язык','title.settings':'Настройки…','title.quit':'Выйти',
-                         'title.accessibility':'Доступность','title.friends':'Друзья'} if m.language=='ru' else
-                        {'title.singleplayer':'Singleplayer','title.multiplayer':'Multiplayer','title.realms':'Realms',
-                         'title.language':'Language','title.settings':'Options…','title.quit':'Quit Game',
-                         'title.accessibility':'Accessibility','title.friends':'Friends'})
-                assert {c.id:c.label for c in m.controls}==labels,('wrong visible localized title labels',m.language,m.controls)
+                assert tuple(c.id for c in m.controls)==title_ids,('unexpected order/controls at actual Title',m.controls)
+                assert {c.id:c.enabled for c in m.controls}==title_flags
+                expected=(
+                    ('Одиночная игра','Сетевая игра','Minecraft Realms','Друзья','Смена языка','Специальные возможности','Настройки...','Выйти из игры')
+                    if m.language=='ru' else
+                    ('Singleplayer','Multiplayer','Minecraft Realms','Friends','Language...','Accessibility Settings...','Options...','Quit Game'))
+                assert tuple(c.label for c in m.controls)==expected,('wrong exact localized Title labels',m.controls)
+                # Friends, Language, Accessibility are one three-icon row
+                # between the primary entries and the Options/Quit footer.
+                friend,lang,access=(m.control(i).rect for i in ('title.friends','title.language','title.accessibility'))
+                assert abs(friend[1]-lang[1])<1 and abs(lang[1]-access[1])<1 and friend[0]<lang[0]<access[0]
+                assert m.control('title.realms').rect[1]<lang[1]<m.control('title.settings').rect[1]
                 return m
-            solo_ids=('solo.play','solo.create','solo.back')
-            create_game=('create.tab.game','create.tab.world','create.tab.more','create.name','create.mode','create.difficulty','create.commit','create.back')
-            create_world=('create.tab.game','create.tab.world','create.tab.more','create.seed','create.worldtype','create.structures','create.commit','create.back')
-            create_more=('create.tab.game','create.tab.world','create.tab.more','create.gamerules','create.datapacks','create.commands','create.commit','create.back')
+            solo_ids=('solo.search','solo.play','solo.create','solo.edit','solo.delete','solo.recreate','solo.back')
+            create_game=('create.tab.game','create.tab.world','create.tab.more','create.name','create.mode','create.difficulty','create.commands','create.commit','create.back')
+            create_world=('create.tab.game','create.tab.world','create.tab.more','create.worldtype','create.customize','create.seed','create.structures','create.bonus_chest','create.commit','create.back')
+            create_more=('create.tab.game','create.tab.world','create.tab.more','create.gamerules','create.experiments','create.datapacks','create.commit','create.back')
             def disabled(m,ids):
                 assert all(m.control(id) and not m.control(id).enabled for id in ids),('unimplemented option falsely enabled',m.screen,ids)
+            def exact(m,ids):
+                assert set(c.id for c in m.controls)==set(ids),('unfamiliar control set',m.screen,[c.id for c in m.controls],ids)
+                return m
+            def solo_contract(m):
+                static=[c.id for c in m.controls if not re.fullmatch(r'solo\.world\.\d+',c.id)]
+                assert set(static)==set(solo_ids),('unexpected Select World controls',static)
+                assert m.control('solo.search').enabled
+                assert not any(c.id in ('solo.prev','solo.next','solo.empty') for c in m.controls)
+                return m
             def game_tab(m):
-                disabled(m,('create.difficulty',))
+                exact(m,create_game)
+                disabled(m,('create.difficulty','create.commands'))
                 assert m.control('create.tab.game').selected
                 return m
             def world_tab(m):
-                disabled(m,('create.worldtype','create.structures'))
+                exact(m,create_world)
+                disabled(m,('create.worldtype','create.customize','create.structures','create.bonus_chest'))
                 assert m.control('create.tab.world').selected
                 return m
             def more_tab(m):
-                disabled(m,('create.gamerules','create.datapacks','create.commands'))
-                assert m.control('create.tab.more').selected
+                exact(m,create_more)
+                disabled(m,('create.gamerules','create.experiments','create.datapacks'))
+                assert m.control('create.tab.more').selected and not m.control('create.commands')
                 return m
-            settings_ids=('settings.graphics','settings.controls','settings.language','settings.packs','settings.accessibility','settings.done')
+            settings_ids=('settings.fov','settings.graphics','settings.controls','settings.language','settings.packs','settings.accessibility','settings.online','settings.done')
+            world_options_ids=tuple('worldoptions.'+i for i in ('default_game_mode','personal_game_mode','allow_commands','difficulty','game_rules','restrictions','lan','port','command_access','force_game_mode','done'))
+            def settings_contract(m):
+                assert all(m.control(i) for i in settings_ids)
+                assert m.control('settings.fov').enabled and m.control('settings.online').enabled
+                return m
+            def pause_contract(m):
+                assert not m.control('pause.other_players'),('Other Players exposed in ordinary offline world',m.controls)
+                assert all(m.control(i) and m.control(i).enabled for i in ('pause.resume','pause.settings','pause.save_quit','pause.world_options'))
+                return m
+            def actual_world_options():
+                panel.open('pause','pause.world_options','worldoptions')
+                m=menu_picture('worldoptions','pause-world-options',world_options_ids)
+                exact(m,world_options_ids)
+                disabled(m,world_options_ids[:-1])
+                assert m.control('worldoptions.done').enabled
+                at=panel.mark();gui.press('Escape');panel.wait('pause',after=at)
+            def actual_online_options(origin):
+                panel.open('settings','settings.online','online')
+                menu_picture('online',origin+'-online',('online.done',))
+                panel.open('online','online.done','settings')
             def set_bobbing(enabled,lang):
                 panel.open('settings','settings.accessibility','accessibility',language=lang)
                 m=panel.wait('accessibility')
@@ -179,15 +242,29 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 docs=list(data.rglob('client-bindings.json'))
                 assert len(docs)==1,('real key binding file not persisted',docs)
                 return json.loads(docs[0].read_bytes())
+            binding_wheel_proved=False
             def open_bindings():
+                nonlocal binding_wheel_proved
                 panel.open('settings','settings.controls','controls')
+                if menu_only:menu_picture('controls',settings_origin+'-controls-'+str(len(panel.proofs)),('controls.bindings','controls.done'))
                 m=panel.open('controls','controls.bindings','bindings')
-                for _ in range(12):
-                    if m.control('bindings.key.inventory'):
+                def keys(m):return tuple(c.id for c in m.controls if c.id.startswith('bindings.key.'))
+                for attempt in range(14):
+                    assert not m.control('bindings.prev') and not m.control('bindings.next'),('obsolete pagination surfaced',m.controls)
+                    assert m.control('bindings.reset') and m.control('bindings.done')
+                    if m.control('bindings.key.inventory') and (not menu_only or binding_wheel_proved):
                         return panel.semantic('bindings','bindings.key.inventory')
-                    at=panel.click('bindings','bindings.next')
-                    m=panel.wait('bindings',after=at)
-                raise AssertionError('ordinary inventory binding not found among visible pages')
+                    visible=keys(m);assert visible,'real key list absent'
+                    at=panel.mark();wheel_over(m,visible[len(visible)//2],-1)
+                    m=panel.wait('bindings',after=at,predicate=lambda m:keys(m)!=visible)
+                    if menu_only and not binding_wheel_proved:
+                        scrolled=keys(m)
+                        menu_picture('bindings',settings_origin+'-bindings-wheel-down',('bindings.reset','bindings.done'))
+                        at=panel.mark();wheel_over(m,scrolled[len(scrolled)//2],1)
+                        m=panel.wait('bindings',after=at,predicate=lambda m:keys(m)==visible)
+                        menu_picture('bindings',settings_origin+'-bindings-wheel-up',('bindings.reset','bindings.done'))
+                        binding_wheel_proved=True
+                raise AssertionError('ordinary inventory binding not found by physical wheel')
             def close_bindings():
                 panel.open('bindings','bindings.done','controls')
                 panel.open('controls','controls.done','settings')
@@ -200,7 +277,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert binding_file()=={'version':1,'bindings':want},('ordinary key option not saved',binding_file(),want)
             def prove_rebound():
                 assert open_bindings().detail.lower()=='e'
+                assert binding_wheel_proved
+                assert not panel.wait('bindings').control('bindings.reset').enabled
                 bind_inventory('i')
+                assert panel.wait('bindings').control('bindings.reset').enabled
                 menu_picture('bindings','bindings-i',('bindings.key.inventory','bindings.done'))
                 close_bindings()
                 assert open_bindings().detail.lower()=='i'
@@ -209,6 +289,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
             def restore_inventory():
                 assert open_bindings().detail.lower()=='i'
                 bind_inventory('e')
+                assert not panel.wait('bindings').control('bindings.reset').enabled
                 menu_picture('bindings','bindings-restored',('bindings.key.inventory','bindings.done'))
                 close_bindings()
             if menu_only:
@@ -216,44 +297,63 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 # throwaway world or manufacturing DOM/telemetry output.
                 title_ru=title_contract(menu_picture('title','title-ru',title_ids))
                 assert title_ru.language=='ru',('expected clean-profile Russian menu',title_ru.language)
+                at=panel.mark();gui.press('Escape')
+                title_contract(panel.current());no_intermediate_screen(at,('solo','create'))
+                # Next ordinary title action proves Escape did not close the window.
                 panel.open('title','title.accessibility','accessibility',language='ru')
                 default_access=menu_picture('accessibility','title-accessibility-ru',('accessibility.view_bobbing','accessibility.done'))
                 assert default_access.control('accessibility.view_bobbing').detail=='Вкл.'
+                panel.open('accessibility','accessibility.controls','controls')
+                menu_picture('controls','title-accessibility-controls-ru',('controls.bindings','controls.done'))
+                panel.open('controls','controls.done','accessibility')
                 panel.open('accessibility','accessibility.done','title')
-                panel.open('title','title.singleplayer','solo')
-                solo_ru=menu_picture('solo','solo-ru',solo_ids)
-                assert not any(c.id.startswith('solo.world.') for c in solo_ru.controls),('fresh profile unexpectedly has worlds',solo_ru.controls)
-                panel.open('solo','solo.create','create',language='ru')
+                # Exact empty-profile flow: direct Create, no visible dummy
+                # Select World screen, both explicit Cancel and Escape.
+                at=panel.mark();panel.open('title','title.singleplayer','create',language='ru')
+                no_intermediate_screen(at,('solo',))
+                create_origin='title'
                 game_tab(menu_picture('create','create-game-ru',create_game))
-                at=panel.click('create','create.tab.world')
+                at=panel.mark();control_chord('Tab')
                 panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
                 world_tab(menu_picture('create','create-world-ru',create_world))
-                at=panel.click('create','create.tab.more');panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.commands')))
+                at=panel.click('create','create.tab.more');panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.experiments')))
                 more_tab(menu_picture('create','create-more-ru',create_more))
-                panel.open('create','create.back','solo')
-                # Prove an ordinary Escape transition too; no test shortcuts.
-                at=panel.mark();gui.press('Escape');panel.wait('title',after=at)
+                at=panel.mark();control_chord('1');game_tab(panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.name'))))
+                menu_picture('create','create-keyboard-game-ru',create_game)
+                at=panel.mark();panel.open('create','create.back','title');no_intermediate_screen(at,('solo',))
+                title_contract(menu_picture('title','empty-create-cancel-title',title_ids))
+                assert not list(data.rglob('created/world-*/meta.json'))
+                at=panel.mark();panel.open('title','title.singleplayer','create');no_intermediate_screen(at,('solo',))
+                game_tab(panel.wait('create'))
+                at=panel.mark();gui.press('Escape');panel.wait('title',after=at);no_intermediate_screen(at,('solo',))
+                assert not list(data.rglob('created/world-*/meta.json'))
+                title_contract(menu_picture('title','empty-create-escape-title',title_ids))
                 panel.open('title','title.settings','settings')
-                menu_picture('settings','settings-ru',settings_ids)
+                settings_contract(menu_picture('settings','settings-ru',settings_ids))
+                actual_online_options('title')
+                panel.open('settings','settings.packs','packs')
+                menu_picture('packs','title-resource-packs',('packs.folder','packs.done'))
+                panel.open('packs','packs.done','settings')
                 panel.open('settings','settings.language','language')
-                menu_picture('language','language-ru',('language.ru','language.en','language.done'))
+                disabled(menu_picture('language','language-ru',('language.ru','language.en','language.font','language.done')),('language.font',))
                 at=panel.click('language','language.en')
                 panel.wait('language',after=at,language='en')
-                menu_picture('language','language-en',('language.ru','language.en','language.done'))
+                disabled(menu_picture('language','language-en',('language.ru','language.en','language.font','language.done')),('language.font',))
                 panel.open('language','language.done','settings',language='en')
-                menu_picture('settings','settings-en',settings_ids)
+                settings_contract(menu_picture('settings','settings-en',settings_ids))
                 prove_rebound()
                 # Survival additionally demonstrates the remap on actual inventory
                 # input after creation; Creative restores immediately to avoid
                 # conflating its palette and Survival's ordinary inventory.
                 if mode=='creative':restore_inventory()
                 panel.open('settings','settings.graphics','graphics')
-                menu_picture('graphics','graphics-before',('graphics.fov','graphics.scale','graphics.done'))
+                menu_picture('graphics','graphics-before',('graphics.scale','graphics.done'))
+                assert not panel.wait('graphics').control('graphics.fov'), 'FOV remains misplaced in Graphics'
                 old=options();assert old['language']=='en' and old['menuScale']==100 and old['fov']==70,old
                 at=panel.click('graphics','graphics.scale')
                 panel.wait('graphics',after=at)
                 assert options()['menuScale']==115
-                menu_picture('graphics','graphics-changed',('graphics.fov','graphics.scale','graphics.done'))
+                menu_picture('graphics','graphics-changed',('graphics.scale','graphics.done'))
                 at=panel.mark();gui.press('Escape');panel.wait('settings',after=at)
                 panel.open('settings','settings.graphics','graphics')
                 assert options()['menuScale']==115 and options()['language']=='en'
@@ -275,21 +375,39 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                     delta=ImageStat.Stat(ImageChops.difference(ru.convert('RGB').crop(box),en.convert('RGB').crop(box))).mean
                     assert max(delta)>1,('rendered language did not change',delta)
             def field(screen,id,value):
-                panel.click(screen,id)
-                for key in value:gui.press('minus' if key=='-' else key)
+                at=panel.click(screen,id)
+                if not value:
+                    control_chord('a');gui.press('BackSpace')
+                else:
+                    for key in value:gui.press('minus' if key=='-' else key)
                 gui.press('Return')
-                return panel.wait(screen,predicate=lambda m:bool(m.control(id) and m.control(id).detail.strip()==value))
+                m=panel.wait(screen,after=at,predicate=lambda m:bool(m.control(id) and m.control(id).detail.strip()==value))
+                assert 'Atomic client world:' not in lines()[at:],('field Enter started a game',screen,id)
+                return m
             def create_named(name,mode,seed,*,full=False,capture=True):
                 # Current ordinary menu only; no debug entry, generated save
                 # fixture or arbitrary bypass. The compact routes keep their
                 # untouched default preferences and controls throughout.
                 state=panel.current()
+                nonlocal create_origin
+                active=bool(list(data.rglob('created/world-*/meta.json')))
                 if state.screen=='title':
                     title_contract(state)
-                    panel.open('title','title.singleplayer','solo',language=state.language)
-                current=panel.wait('solo')
-                if full:menu_picture('solo','solo-en',solo_ids)
-                panel.open('solo','solo.create','create',language=current.language)
+                    at=panel.mark()
+                    if active:
+                        solo_contract(panel.open('title','title.singleplayer','solo',language=state.language))
+                    else:
+                        panel.open('title','title.singleplayer','create',language=state.language)
+                        no_intermediate_screen(at,('solo',))
+                current=panel.current()
+                if active:
+                    assert current.screen=='solo',('populated profile must show actual Select World',current.screen)
+                    if full:solo_contract(menu_picture('solo','solo-en',solo_ids))
+                    create_origin='solo'
+                    panel.open('solo','solo.create','create',language=current.language)
+                else:
+                    assert current.screen=='create',('fresh profile should be direct Create',current.screen)
+                    create_origin='title'
                 if full:game_tab(menu_picture('create','create-game-en',create_game))
                 else:game_tab(panel.wait('create'))
                 field('create','create.name',name)
@@ -301,13 +419,13 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 else:assert panel.semantic('create','create.mode').detail==mode_label
                 if full:
                     at=panel.click('create','create.tab.more')
-                    panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.commands')))
+                    panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.experiments')))
                     more_tab(menu_picture('create','create-more-en',create_more))
                 at=panel.click('create','create.tab.world')
                 panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
                 world_tab(field('create','create.seed',str(seed)))
                 if full:menu_picture('create','create-world-en',create_world)
-                if capture:gui.frame(out,win,label+'-create') # existing evidence consumers
+                if capture:nm.capture_menu(panel,data,'create',label+'-create',create_world,create_origin) # existing evidence consumers
                 before=lines().count(f'Atomic seeded first frame: {seed} ')
                 at=panel.click('create','create.commit')
                 gui.wait_for(lambda:'Atomic client world: '+mode.title() in lines()[at:],'actual named world did not start',125)
@@ -339,8 +457,6 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 gui.press('i');event(opened,before+1)
                 gui.frame(out,win,label+'-inventory-remapped-i')
                 before=lines().count(closed);gui.press('i');event(closed,before+1)
-            ns=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
-            nm=importlib.util.module_from_spec(ns);ns.loader.exec_module(nm)
             nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode,capture_menus=menu_only or bobbing_only)
             if menu_only:
                 hover_receipts=[]
@@ -355,21 +471,32 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 # first presentation, before any route-specific world action.
                 gui.frame(out,win,label+'-menu-pre-pause')
                 nav.open_pause()
-                menu_picture('pause','pause',('pause.resume','pause.settings','pause.save_quit'))
+                pause_contract(menu_picture('pause','pause',('pause.resume','pause.settings','pause.save_quit','pause.world_options')))
+                actual_world_options()
+                settings_origin='pause'
                 panel.open('pause','pause.settings','settings')
-                menu_picture('settings','pause-settings',settings_ids)
+                settings_contract(menu_picture('settings','pause-settings',settings_ids))
+                actual_online_options('pause')
+                panel.open('settings','settings.packs','packs')
+                menu_picture('packs','pause-resource-packs',('packs.folder','packs.done'))
+                panel.open('packs','packs.done','settings')
+                panel.open('settings','settings.graphics','graphics')
+                graphics=menu_picture('graphics','pause-video-settings',('graphics.scale','graphics.done'))
+                assert not graphics.control('graphics.fov') and graphics.control('graphics.scale').enabled
+                assert options()['menuScale']==100
+                panel.open('graphics','graphics.done','settings')
                 if mode=='survival':restore_inventory()
                 set_bobbing(False,'en')
-                panel.open('settings','settings.graphics','graphics')
-                at=panel.click('graphics','graphics.fov');panel.wait('graphics',after=at)
+                at=panel.click('settings','settings.fov');panel.wait('settings',after=at)
                 assert options()['fov']==80
-                menu_picture('graphics','pause-fov80',('graphics.fov','graphics.done'))
-                panel.open('graphics','graphics.done','settings')
+                menu_picture('settings','pause-fov80',('settings.fov','settings.done'))
                 panel.open('settings','settings.language','language')
+                menu_picture('language','pause-language-en',('language.ru','language.en','language.font','language.done'))
                 at=panel.click('language','language.ru');panel.wait('language',after=at,language='ru')
+                menu_picture('language','pause-language-ru',('language.ru','language.en','language.font','language.done'))
                 panel.open('language','language.done','settings',language='ru')
                 at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='ru')
-                menu_picture('pause','pause-ru',('pause.resume','pause.settings','pause.save_quit'))
+                pause_contract(menu_picture('pause','pause-ru',('pause.resume','pause.settings','pause.save_quit','pause.world_options')))
                 at=panel.click('pause','pause.resume')
                 live_ru=f'Atomic world view presented: mode={mode} language=ru fov=80 menu_scale=100 view_bobbing=false'
                 gui.wait_for(lambda:live_ru in lines()[at:],'live paused FOV/language did not actually present',35)
@@ -379,12 +506,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 nav.open_pause()
                 panel.open('pause','pause.settings','settings',language='ru')
                 set_bobbing(True,'ru')
-                panel.open('settings','settings.graphics','graphics')
                 assert options()['fov']==80
                 for fov in (90,100,110,30,40,45,50,60,70):
-                    at=panel.click('graphics','graphics.fov');panel.wait('graphics',after=at)
+                    at=panel.click('settings','settings.fov');panel.wait('settings',after=at)
                     assert options()['fov']==fov
-                panel.open('graphics','graphics.done','settings')
                 panel.open('settings','settings.language','language')
                 at=panel.click('language','language.en');panel.wait('language',after=at,language='en')
                 panel.open('language','language.done','settings',language='en')
@@ -404,6 +529,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 # profile. No duplicate full menu-management scenario.
                 normal=f'Atomic world view presented: mode={mode} language=ru fov=70 menu_scale=100'
                 event(normal+' view_bobbing=true')
+                settings_origin='pause'
                 nav.open_pause()
                 panel.open('pause','pause.settings','settings',language='ru')
                 set_bobbing(False,'ru')
@@ -446,19 +572,29 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert json.loads(original_meta)=={'version':1,'name':name,'mode':mode}
                 assert not retired.exists()
                 panel.open('title','title.singleplayer','solo')
+                solo_contract(menu_picture('solo','solo-populated',solo_ids))
+                create_origin='solo'
+                panel.open('solo','solo.create','create');game_tab(menu_picture('create','populated-create-cancel',create_game))
+                panel.open('create','create.back','solo');solo_contract(panel.wait('solo'))
+                panel.open('solo','solo.create','create');game_tab(panel.wait('create'))
+                at=panel.mark();gui.press('Escape');panel.wait('solo',after=at)
+                assert source.read_bytes()==source_bytes and meta.read_bytes()==original_meta
+                assert len(list(data.rglob('created/world-*/meta.json')))==1
                 chosen=panel.choose_world(name)
                 assert chosen.control('solo.edit').enabled and chosen.control('solo.delete').enabled and chosen.control('solo.recreate').enabled
                 panel.open('solo','solo.edit','editworld')
                 assert panel.semantic('editworld','edit.name').detail==name
                 renamed='native-renamed-'+str(seed)
                 field('editworld','edit.name',renamed)
-                menu_picture('editworld','edit-rename',('edit.name','edit.save','edit.cancel'))
+                exact(menu_picture('editworld','edit-rename',('edit.name','edit.save','edit.cancel')),('edit.name','edit.save','edit.cancel'))
                 panel.open('editworld','edit.save','solo')
                 panel.choose_world(renamed)
                 renamed_meta=meta.read_bytes()
                 assert json.loads(renamed_meta)=={'version':1,'name':renamed,'mode':mode}
                 assert source.read_bytes()==source_bytes and not retired.exists()
                 def recreate_preview(prefix):
+                    nonlocal create_origin
+                    create_origin='recreate'
                     panel.open('solo','solo.recreate','create')
                     m=game_tab(panel.wait('create'))
                     expect=renamed+' - Copy'
@@ -474,6 +610,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                     return expect
                 copy_name=recreate_preview('recreate-cancel')
                 panel.open('create','create.back','solo')
+                assert source.read_bytes()==source_bytes and meta.read_bytes()==renamed_meta
+                panel.choose_world(renamed)
+                assert recreate_preview('recreate-escape')==copy_name
+                at=panel.mark();gui.press('Escape');panel.wait('solo',after=at)
                 assert source.read_bytes()==source_bytes and meta.read_bytes()==renamed_meta
                 assert not list(data.rglob('created/world-0002/world.json'))
                 panel.choose_world(renamed)
@@ -499,23 +639,81 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 panel.open('title','title.singleplayer','solo')
                 panel.choose_world(renamed,require_single=False)
                 panel.open('solo','solo.delete','deleteconfirm')
-                menu_picture('deleteconfirm','delete-cancel',('delete.info','delete.cancel','delete.confirm'))
+                exact(menu_picture('deleteconfirm','delete-cancel',('delete.confirm','delete.cancel')),('delete.confirm','delete.cancel'))
                 panel.open('deleteconfirm','delete.cancel','solo')
                 assert source.read_bytes()==source_bytes and meta.read_bytes()==renamed_meta and not retired.exists()
                 assert copied.read_bytes()==copy_world_bytes and copied_meta.read_bytes()==copy_meta_bytes
                 panel.choose_world(renamed,require_single=False)
                 panel.open('solo','solo.delete','deleteconfirm')
-                menu_picture('deleteconfirm','delete-confirm',('delete.info','delete.cancel','delete.confirm'))
+                exact(menu_picture('deleteconfirm','delete-confirm',('delete.confirm','delete.cancel')),('delete.confirm','delete.cancel'))
                 panel.open('deleteconfirm','delete.confirm','solo')
                 final_list=panel.wait('solo',predicate=lambda m:[c.label for c in m.controls if c.id.startswith('solo.world.')]==[copy_name])
                 assert not meta.exists() and json.loads(retired.read_bytes())==json.loads(renamed_meta)
                 assert source.read_bytes()==source_bytes
                 assert copied.read_bytes()==copy_world_bytes and copied_meta.read_bytes()==copy_meta_bytes
                 menu_picture('solo','retired-original-copy-intact',('solo.create','solo.play'))
+                # True overflow: four additional real disposable worlds
+                # through ordinary Create, load, Pause, Save and Quit. No
+                # seeded metadata fixture or synthetic row is written.
+                filler=[]
+                for i in range(1,5):
+                    fname='zscroll'+str(i);fseed=70+i
+                    create_named(fname,'survival',fseed,capture=False)
+                    filler.append((fname,fseed))
+                    nav.open_pause()
+                    panel.open('pause','pause.save_quit','title')
+                    panel.open('title','title.singleplayer','solo')
+                assert len(list(data.rglob('created/world-*/meta.json')))==5
+                def visible_worlds(m):
+                    return tuple((c.id,c.label) for c in m.controls if re.fullmatch(r'solo\.world\.\d+',c.id))
+                first=solo_contract(panel.wait('solo'))
+                initial_rows=visible_worlds(first);assert len(initial_rows)==4
+                # Normalize via actual scroll-up within visible world list,
+                # then observe one physical down action change stable IDs.
+                if initial_rows[0][0]!='solo.world.0':
+                    at=panel.mark();wheel_over(first,initial_rows[1][0],1)
+                    first=panel.wait('solo',after=at,predicate=lambda m:bool(visible_worlds(m) and visible_worlds(m)[0][0]=='solo.world.0'))
+                baseline_rows=visible_worlds(first)
+                menu_picture('solo','wheel-initial',solo_ids+tuple(i for i,_ in baseline_rows))
+                at=panel.mark();wheel_over(first,baseline_rows[1][0],-1)
+                scrolled=panel.wait('solo',after=at,predicate=lambda m:visible_worlds(m)!=baseline_rows)
+                scrolled_rows=visible_worlds(scrolled)
+                assert len(scrolled_rows)==4 and len(set(scrolled_rows)&set(baseline_rows))==3,(baseline_rows,scrolled_rows)
+                assert scrolled_rows[0]==baseline_rows[1],(baseline_rows,scrolled_rows)
+                menu_picture('solo','wheel-next',solo_ids+tuple(i for i,_ in scrolled_rows))
+                at=panel.mark();wheel_over(scrolled,scrolled_rows[1][0],1)
+                restored_list=panel.wait('solo',after=at,predicate=lambda m:visible_worlds(m)==baseline_rows)
+                menu_picture('solo','wheel-back',solo_ids+tuple(i for i,_ in baseline_rows))
+                # Real text filtering, including no matches
+                # (a plain message, never a fake row or enabled Play).
+                empty=solo_contract(field('solo','solo.search','zznomatch'))
+                assert not visible_worlds(empty)
+                disabled(empty,('solo.play','solo.edit','solo.delete','solo.recreate'))
+                menu_picture('solo','search-empty',solo_ids)
+                matched=solo_contract(field('solo','solo.search','zscroll4'))
+                assert len(visible_worlds(matched))==1 and visible_worlds(matched)[0][1]=='zscroll4'
+                selected=panel.choose_world('zscroll4',require_single=False)
+                menu_picture('solo','search-filter-selected',solo_ids+tuple(i for i,_ in visible_worlds(selected)))
+                before=lines().count('Atomic seeded first frame: 74 ')
+                at=panel.click('solo','solo.play')
+                gui.wait_for(lambda:'Atomic client world: Survival' in lines()[at:],'selected filtered world did not actually Play',125)
+                event('Atomic seeded first frame: 74 ',before+1)
+                nav.open_pause();panel.open('pause','pause.save_quit','title')
+                panel.open('title','title.singleplayer','solo')
+                # Search and list offsets reset when returning to the real
+                # title, not by driver editing an internal setting.
+                cleared=solo_contract(panel.wait('solo'))
+                assert len(visible_worlds(cleared))==4 and cleared.control('solo.search').detail==''
+                assert copied.read_bytes()==copy_world_bytes and copied_meta.read_bytes()==copy_meta_bytes
+                scroll_proof={'created_real_filler_worlds':filler,'wheel_initial':baseline_rows,
+                              'wheel_next':scrolled_rows,'wheel_back':visible_worlds(restored_list),
+                              'search_empty_no_selection':True,'filtered_world_played_seed':74}
                 world_manage={'renamed':renamed,'source_world_sha256':hashlib.sha256(source_bytes).hexdigest(),
                               'recreated_name':copy_name,'recreated_seed':seed,'recreated_mode':mode,
                               'copy_world_sha256':hashlib.sha256(copy_world_bytes).hexdigest(),
-                              'recreate_cancel_preserved':True,'delete_cancel_preserved':True,'retired_only_selected_metadata':True}
+                              'recreate_cancel_preserved':True,'delete_cancel_preserved':True,'retired_only_selected_metadata':True,
+                              'empty_create_cancel_and_escape_direct_title':True,'populated_create_cancel_and_escape_back_to_list':True,
+                              'physical_search_and_scroll':scroll_proof,'binding_wheel_proved':binding_wheel_proved}
                 panel.open('solo','solo.back','title')
                 title_contract(menu_picture('title','final-title',title_ids))
                 receipt={'source':'ordinary physical native launcher Play, visible rendered controls, no injected game actions',

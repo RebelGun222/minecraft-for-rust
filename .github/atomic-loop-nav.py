@@ -2,6 +2,113 @@
 from pathlib import Path
 import math,time,json,re
 import atomic_sight264
+def physical_wheel(gui,win,windows,x,y,steps):
+    """One deliberate physical wheel action over the actual rendered list."""
+    assert isinstance(steps,int) and steps!=0
+    if windows:
+        import ctypes
+        import win32api as a,win32gui as g,win32con as k
+        assert g.GetForegroundWindow()==win
+        _,_,w,h=g.GetClientRect(win);assert 0<=x<w and 0<=y<h
+        point=g.ClientToScreen(win,(int(x),int(y)))
+        a.SetCursorPos(point);time.sleep(.15)
+        assert a.GetCursorPos()==point and g.GetForegroundWindow()==win
+        hit=g.WindowFromPoint(point)
+        assert hit==win or g.IsChild(win,hit)
+        # DWORD wheel payload encodes negative signed WHEEL_DELTA too.
+        ctypes.windll.user32.mouse_event(k.MOUSEEVENTF_WHEEL,0,0,ctypes.c_uint32(120*steps),0)
+    else:
+        assert gui.xdo("getwindowfocus")==str(win)
+        gui.xdo("mousemove","--window",win,int(x),int(y));time.sleep(.12)
+        assert gui.xdo("getwindowfocus")==str(win)
+        gui.xdo("click","--repeat",abs(steps),4 if steps>0 else 5)
+
+def menu_context(data,menu,origin):
+    # Registered ordinary disposable saves, never test-created profile rows.
+    active=list(data.rglob("created/world-*/meta.json"))
+    context={"mode":"singleplayer","network":"offline","worlds":"nonempty" if active else "empty",
+             "origin":origin}
+    if menu.screen=="create":
+        tabs=[c.id.removeprefix("create.tab.") for c in menu.controls
+              if c.id.startswith("create.tab.") and c.selected]
+        assert len(tabs)==1 and tabs[0] in ("game","world","more"),("ambiguous actual Create tab",tabs)
+        context["tab"]=tabs[0]
+    if menu.screen=="bindings":
+        key_order=("forward","back","left","right","jump","attack","use","inventory",
+                   "hotbar.1","hotbar.2","hotbar.3","hotbar.4","hotbar.5","hotbar.6",
+                   "hotbar.7","hotbar.8","hotbar.9","toggleperspective")
+        observed=[c.id.removeprefix("bindings.key.") for c in menu.controls if c.id.startswith("bindings.key.")]
+        assert observed and all(k in key_order for k in observed),("unknown visible key subscription",observed)
+        start=key_order.index(observed[0])
+        assert tuple(observed)==key_order[start:start+len(observed)],("noncontiguous real key list",observed)
+        context["scroll"]=start
+        context["binding_start"]=start
+        context["offset"]=start
+    if menu.screen=="solo":
+        rows=[c for c in menu.controls if re.fullmatch(r"solo\.world\.\d+",c.id)]
+        context["list"]="visible" if rows else "empty"
+        assert active,"empty profile must not show Select World"
+    return context
+
+def button_face_present(image,rect):
+    # Shared actual Atomic theme: gradient face colors for normal/hovered/
+    # disabled/pressed rows, not a comparison against a synthetic mockup.
+    # Sample several off-text points in each recorded visible button rect.
+    x,y,w,h=rect
+    pairs=[((69,65,76),(57,53,64)),((81,72,94),(57,53,64)),
+           ((45,42,53),(36,33,43)),((51,43,64),(51,43,64))]
+    palette=[tuple(round(a[i]+(b[i]-a[i])*k/4) for i in range(3))
+             for a,b in pairs for k in range(5)]
+    matches=0
+    for u in (.13,.87):
+        for v in (.22,.42,.68,.81):
+            pixel=image.getpixel((round(x+w*u),round(y+h*v)))[:3]
+            if any(max(abs(a-b) for a,b in zip(pixel,c))<=7 for c in palette):
+                matches+=1
+    return matches>=5
+
+def capture_menu(panel,data,screen,label,required,origin):
+    """Commit only a matching real screenshot and actual presented receipt.
+    Bad front-buffer attempts remain unmodified under their own filenames.
+    """
+    from PIL import Image
+    required=tuple(required)
+    attempt=0
+    def visible():
+        nonlocal attempt
+        m=panel.wait(screen)
+        context=menu_context(data,m,origin)
+        assert all(m.control(i) for i in required),("missing required controls",screen,required)
+        candidate=f"{label}-present-{attempt:02d}";attempt+=1
+        try:
+            captured=panel.picture(screen,candidate,required=required)
+        except AssertionError as exc:
+            if "blank ordinary control pixels" not in str(exc):raise
+            return None
+        except RuntimeError as exc:
+            if "blank/undersized "+candidate not in str(exc):raise
+            return None
+        proof=panel.proofs.pop()
+        path=panel.out/(candidate+".png")
+        # Real required generic button faces must be present at the receipt
+        # coordinates. Search/name fields and world cards have own geometry;
+        # they remain checked by MenuInput.picture and semantic route.
+        excluded={"solo.search","create.name","create.seed","edit.name","settings.fov"}
+        with Image.open(path) as raw:
+            image=raw.convert("RGB")
+            ordinary=[captured.control(i) for i in required if i not in excluded and not i.startswith("solo.world.")]
+            if ordinary and not all(button_face_present(image,c.rect) for c in ordinary):
+                return None
+        # Reject a screen transition that raced the screenshot.
+        latest=panel.current()
+        if latest.screen!=captured.screen or latest.language!=captured.language or latest.controls!=captured.controls:
+            return None
+        final=panel.out/(label+".png");path.rename(final)
+        proof["frame"]=final.name;proof["context"]=context;proof["size"]=list(panel.bounds())
+        panel.proofs.append(proof)
+        return captured
+    return panel.gui.wait_for(visible,"no matching presented native menu pixels: "+label,15)
+
 class Nav:
     def __init__(self,gui,win,log,out,win32,data,menu,seed,name,mode,capture_menus=False):
         self.gui=gui;self.win=win;self.log=log;self.out=out;self.windows=win32;self.data=data;self.menu=menu;self.seed=seed;self.name=name;self.mode=mode;self.capture_menus=capture_menus;self.gains=[.012,.012];self.pressed=set();self.buttons=set();self.reopens=0
@@ -96,14 +203,15 @@ class Nav:
         return self.menu.wait('pause',after=at)
     def save_and_quit(self):
         self.open_pause()
-        if self.capture_menus:self.menu.picture('pause',self.name+f'-save{self.reopens+1}-pause',required=('pause.resume','pause.save_quit'))
+        if self.capture_menus:capture_menu(self.menu,self.data,"pause",self.name+f"-save{self.reopens+1}-pause",("pause.resume","pause.save_quit"),"pause")
         at=self.menu_click('pause','pause.save_quit')
         self.menu.wait('title',after=at)
         return self.read_save()
     def reopen(self):
         self.release()
+        assert list(self.data.rglob("created/world-*/meta.json")), "reopen must have a real registered save"
         self.menu.open('title','title.singleplayer','solo')
-        if self.capture_menus:self.menu.picture('solo',self.name+f'-reopen{self.reopens+1}-solo',required=('solo.play','solo.create'))
+        if self.capture_menus:capture_menu(self.menu,self.data,"solo",self.name+f"-reopen{self.reopens+1}-solo",("solo.play","solo.create"),"title")
         at=self.menu.select_created(self.name)
         self.wait(lambda:'Atomic death screen: pending' in self.log()[at:] or f'Atomic seeded first frame: {self.seed} ' in self.log()[at:],'world did not reopen alive or dead',100)
         self.reopens+=1;return self.read_save()
