@@ -131,7 +131,11 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
                 finally:nav.release()
                 assert isinstance(receipt,dict) and receipt and nav.reopens>=1,'normal save/reopen required'
                 (out/'outcomes.json').write_text(json.dumps({'source':'normal native OS input in a clean disposable launcher profile','seed':seed,'mode':mode,'host':'Windows' if WIN else 'Linux','report':receipt,'native_reopens':nav.reopens},indent=2))
-                print('Survival normal route',seed,receipt,flush=True)
+                # GitHub's Windows redirected stdout can use cp1252, while
+                # real route reports include Unicode labels (e.g. U+2192).
+                # Emit the identical report as ASCII-escaped JSON, not repr of
+                # the dict; do not lose a successfully verified native route.
+                print('Survival normal route',seed,json.dumps(receipt,ensure_ascii=True),flush=True)
                 return
             fall_receipt=None
             if mode=='survival' and seed==42:
