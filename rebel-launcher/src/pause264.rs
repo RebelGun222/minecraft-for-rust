@@ -83,7 +83,7 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
         let (visual,input_action)=input.frame(&rows,&layout,true);
         let action=if is_key_pressed(KeyCode::Escape){Some(Action::Back)}else{input_action};
         let hint=if note.is_empty()&&matches!(page,Page::Graphics|Page::Language){
-            prefs.lang.text("Изменения применяются при следующем входе в мир.","Changes apply the next time you enter a world.")
+            prefs.lang.text("Язык и обзор применятся при возвращении. Масштаб меняет меню.","Language and FOV apply on resume. Scale affects menus.")
         }else{note.as_str()};
         theme::render(&fonts,&layout,page,prefs.lang,&rows,visual,hint);
         // A receipt describes only the rows actually submitted to the shared
@@ -118,7 +118,9 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
                 if candidate!=prefs {
                     if prefs_path.as_ref().is_some_and(|p|store::write_options(p,candidate).is_ok()){
                         prefs=candidate;
-                        note=prefs.lang.text("Сохранено. Вступит в силу при следующем входе в мир.","Saved. Takes effect when you next enter a world.").into();
+                        note=if action==Some(Action::Scale){
+                            prefs.lang.text("Масштаб меню сохранён.","Menu scale saved.")
+                        }else{prefs.lang.text("Сохранено. Язык и обзор применятся при возвращении.","Saved. Language and FOV apply on resume.")}.into();
                         input=Input::default();
                     } else {note=prefs.lang.text("Настройки не сохранены.","Settings could not be saved.").into();}
                 }

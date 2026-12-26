@@ -387,14 +387,14 @@ pub async fn play_with_profile(
     path: PathBuf,
     texture: Option<PathBuf>,
     return_to_client: bool,
-    view: crate::ClientView,
+    mut view: crate::ClientView,
     art: ArtInput,
     ui_font: Option<&Font>,
     skin: Option<&image::RgbaImage>,
 ) {
     // Legacy standalone callers without the installed UI face use the
     // English fallback instead of drawing unsupported glyphs as boxes.
-    let russian = view.russian && ui_font.is_some();
+    let mut russian = view.russian && ui_font.is_some();
     let mut world = match World::open_creative(&path) {
         Ok(world) => world,
         Err(e) => {
@@ -431,6 +431,8 @@ pub async fn play_with_profile(
     let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
     let mut geometry = mesh(&world, &textures);
     let mut probe=crate::exploration264::FrameProbe::new(&world);
+    let view_probe=std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1");
+    let mut previous_view=None;
     loop {
         let window = vec2(screen_width(), screen_height());
         let layout = PaletteLayout::new(window);
@@ -498,6 +500,7 @@ pub async fn play_with_profile(
                 }
             }
             if view.pause_menu.is_some(){
+                view=view.resumed(); russian=view.russian && ui_font.is_some();
                 set_cursor_grab(captured);show_mouse(!captured);
                 motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
                 continue;
@@ -658,12 +661,14 @@ pub async fn play_with_profile(
                 }
             }
             if view.pause_menu.is_some(){
+                view=view.resumed(); russian=view.russian && ui_font.is_some();
                 set_cursor_grab(captured);show_mouse(!captured);
                 motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
                 continue;
             }
         }
         next_frame().await;
+        if view_probe { view.presented("creative",&camera,russian,&mut previous_view); }
         probe.observe(player.position().to_array());
     }
 }

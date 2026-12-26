@@ -1039,7 +1039,7 @@ fn death_panel(view:crate::ClientView,font:Option<&Font>,ready:bool,error:&str,p
 
 pub async fn play_with_profile(
     path: PathBuf, texture: Option<PathBuf>, return_to_client: bool, practice: bool,
-    rules: Option<Arc<RuleSet>>, view: crate::ClientView, art: ArtInput, ui_font: Option<&Font>,
+    rules: Option<Arc<RuleSet>>, mut view: crate::ClientView, art: ArtInput, ui_font: Option<&Font>,
     skin: Option<&image::RgbaImage>,
 ) {
     // The ordinary world is locked to its 26.4 rules, not an optional 26.3 teaching file.
@@ -1108,7 +1108,8 @@ pub async fn play_with_profile(
     let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let geo_world = !practice && world.deep_geology;
-    let seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
+    let mut seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
+    let mut previous_view=None;
     let sight_trace=gui_probe && world.terrain.is_some() && std::env::var("ATOMIC_TEST_SIGHT").as_deref()==Ok("1");
     let mut last_trace=-1f64;
     let mut report_geo_frame = gui_probe && geo_world;
@@ -1185,6 +1186,8 @@ pub async fn play_with_profile(
                     Err(e) => message = format!("Save failed: {e}"),
                 }},
             }
+            view=view.resumed();
+            seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
             capture(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
             if !practice {
@@ -1841,6 +1844,8 @@ pub async fn play_with_profile(
                     Err(e) => message = format!("Save failed: {e}"),
                 }},
             }
+            view=view.resumed();
+            seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
             capture(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
             if !practice {
@@ -1849,6 +1854,7 @@ pub async fn play_with_profile(
         }
         next_frame().await;
         if gui_probe {
+            if !practice { view.presented("survival",&camera,view.russian&&ui_font.is_some(),&mut previous_view); }
             let held_frame=pose.visible_first_person_stack(first_person,&textures);
             if held_frame!=previous_visible_stack {
                 if let Some(item)=held_frame {

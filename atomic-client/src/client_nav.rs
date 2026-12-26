@@ -58,6 +58,8 @@ pub struct ClientView {
     pub fov_degrees: u16,
     pub russian: bool,
     pub menu_scale: u16,
+    /// Optional host-owned settings reader, invoked once when a pause returns.
+    pub refresh_after_pause: Option<fn(Self) -> Self>,
     pub pause_menu:
         Option<fn(Self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ReturnChoice>>>>,
 }
@@ -67,11 +69,27 @@ impl Default for ClientView {
             fov_degrees: 70,
             russian: false,
             menu_scale: 100,
+            refresh_after_pause: None,
             pause_menu: None,
         }
     }
 }
 impl ClientView {
+    pub(crate) fn resumed(self) -> Self {
+        self.refresh_after_pause.map_or(self, |refresh| refresh(self))
+    }
+
+    /// Receipt after the frame which actually used this projection was presented.
+    /// Restricted to native acceptance probes; no path/profile or game state changes.
+    pub(crate) fn presented(self, mode: &str, camera: &Camera3D, russian: bool, previous: &mut Option<(bool,u16,u16)>) {
+        let now = (russian,camera.fovy.to_degrees().round() as u16,self.menu_scale);
+        if *previous != Some(now) {
+            *previous = Some(now);
+            eprintln!("Atomic world view presented: mode={mode} language={} fov={} menu_scale={}",
+                if russian {"ru"} else {"en"},now.1,now.2);
+        }
+    }
+
     pub fn camera(self, eye: Vec3, look: Vec3) -> Camera3D {
         Camera3D {
             position: eye,
@@ -86,6 +104,18 @@ impl ClientView {
 mod tests {
     use super::*;
 
+    #[test]
+    fn resumed_view_uses_only_the_host_current_preferences() {
+        let old = ClientView::default();
+        assert_eq!(old.resumed().fov_degrees,70);
+        let refresh = ClientView { refresh_after_pause:Some(|mut v| {
+            v.fov_degrees=100; v.russian=true; v.menu_scale=115; v
+        }), ..old };
+        let resumed=refresh.resumed();
+        assert_eq!((resumed.fov_degrees,resumed.russian,resumed.menu_scale),(100,true,115));
+        assert!((resumed.camera(Vec3::ZERO,Vec3::NEG_Z).fovy.to_degrees()-100.).abs()<0.001);
+        assert_eq!((old.fov_degrees,old.russian,old.menu_scale),(70,false,100));
+    }
     #[test]
     fn player_view_fov_changes_projection_and_keeps_the_look_target() {
         let eye = Vec3::new(0., 2., 3.);

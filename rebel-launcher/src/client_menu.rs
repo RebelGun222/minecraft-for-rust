@@ -160,6 +160,34 @@ fn pause_menu(view: ClientView)->std::pin::Pin<Box<dyn std::future::Future<Outpu
     Box::pin(pause264::run(view))
 }
 
+// Apply valid persisted values to the current game view, only after leaving
+// the pause callback. Missing/corrupt settings keep the working view unchanged.
+fn refresh_from_path(mut view:ClientView,path:&std::path::Path)->ClientView{
+    if path.is_file() && let Ok(prefs)=store::read_options(path) {
+        view.fov_degrees=prefs.fov;
+        view.russian=prefs.lang==Lang::Ru;
+        view.menu_scale=prefs.scale;
+    }
+    view
+}
+fn refresh_after_pause(view:ClientView)->ClientView {
+    GamePaths::discover().ok().map_or(view,|paths|refresh_from_path(view,&paths.root.join("client-options.json")))
+}
+#[cfg(test)]
+#[test]
+fn live_pause_prefs_are_validated_and_missing_or_bad_files_keep_current_view(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("client-options.json");
+    let initial=ClientView{fov_degrees:90,russian:false,menu_scale:100,..Default::default()};
+    assert_eq!(refresh_from_path(initial,&path).fov_degrees,90);
+    store::write_options(&path,Options{fov:100,lang:Lang::Ru,scale:115}).unwrap();
+    let current=refresh_from_path(initial,&path);
+    assert_eq!((current.fov_degrees,current.russian,current.menu_scale),(100,true,115));
+    std::fs::write(&path,b"{bad").unwrap();
+    let unchanged=refresh_from_path(current,&path);
+    assert_eq!((unchanged.fov_degrees,unchanged.russian,unchanged.menu_scale),(100,true,115));
+}
+
 fn rescan(paths:&GamePaths,named:&mut Vec<NamedWorld>,list:&mut usize,selected:&mut Option<PathBuf>,note:&mut String,l:Lang){
     match store::playable_worlds(&paths.root.join("worlds")){
         Ok(worlds)=>*named=worlds,
@@ -269,7 +297,7 @@ pub(super) async fn run() {
         // Publish geometry only after the ordinary rendered frame is presented.
         next_frame().await;
         theme::publish_probe();
-        let view=ClientView{fov_degrees:prefs.fov,russian:l==Lang::Ru,menu_scale:prefs.scale,pause_menu:Some(pause_menu)};
+        let view=ClientView{fov_degrees:prefs.fov,russian:l==Lang::Ru,menu_scale:prefs.scale,refresh_after_pause:Some(refresh_after_pause),pause_menu:Some(pause_menu)};
         let mut play=None;
         match action{
             Some(Action::Exit)=>return,
