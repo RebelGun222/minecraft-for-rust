@@ -106,6 +106,55 @@ pub(crate) fn draw_target_outline(world: &World, cell: crate::Cell) {
     }
 }
 
+// Local ambient occlusion sampled in the layer just outside the visible
+// surface. Quarter-block offsets distinguish both sides of a slab seam.
+fn casts_shadow(world: &World, sample: Vec3) -> bool {
+    let base = sample.floor();
+    let cell = base.as_ivec3().to_array();
+    if !world.solid(cell) || world.gate(cell).is_some() {
+        return false;
+    }
+    let [lo, hi] = vertical_span(world, cell, SharedChannel::Occlusion);
+    (lo..hi).contains(&(sample.y - base.y))
+}
+
+fn corner_occlusion(world: &World, position: Vec3, normal: crate::Cell, corner: [f32; 3]) -> usize {
+    let n = Vec3::from_array(normal.map(|v| v as f32));
+    let p = position + n * 0.25;
+    let (u, v) = match normal {
+        [0, _, 0] => (Vec3::X, Vec3::Z),
+        [0, 0, _] => (Vec3::X, Vec3::Y),
+        _ => (Vec3::Y, Vec3::Z),
+    };
+    let side = Vec3::from_array(corner) * 0.5 - Vec3::splat(0.25);
+    let (a, b) = (u * side, v * side);
+    let left = casts_shadow(world, p + a - b);
+    let right = casts_shadow(world, p - a + b);
+    if left && right {
+        3
+    } else {
+        usize::from(left || right) + usize::from(casts_shadow(world, p + a + b))
+    }
+}
+
+// Choose the diagonal across the less occluded pair of vertices to avoid
+// a hard dark crease across the face. Both orders keep the same winding.
+fn face_indices(base: u16, occlusion: [usize; 4]) -> [u16; 6] {
+    if occlusion[0] + occlusion[2] > occlusion[1] + occlusion[3] {
+        [0, 1, 3, 1, 2, 3]
+    } else {
+        [0, 1, 2, 0, 2, 3]
+    }
+    .map(|i| base + i)
+}
+
+const AMBIENT: [[f32; 3]; 4] = [
+    [1., 1., 1.],
+    [0.89, 0.90, 0.93],
+    [0.78, 0.80, 0.85],
+    [0.65, 0.69, 0.76],
+];
+
 pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
     let mut result = Vec::new();
     let new_mesh = |tex: &Texture2D| Mesh {
@@ -188,9 +237,11 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
                     result.push(std::mem::replace(m, new_mesh(texture)));
                 }
                 let base = m.vertices.len() as u16;
-                for (p, uv) in corners
+                let mut occlusion = [0; 4];
+                for (i, (p, uv)) in corners
                     .into_iter()
                     .zip([(0., 0.), (1., 0.), (1., 1.), (0., 1.)])
+                    .enumerate()
                 {
                     let local_y = if p[1] == 0. { low } else { high };
                     let position = vec3(x as f32 + p[0], y as f32 + local_y, z as f32 + p[2]);
@@ -200,14 +251,15 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
                         (crate::atelier264::grass_uv([x,y,z],uv),
                          crate::atelier264::grass_colour(x+p[0] as i32,z+p[2] as i32))
                     } else {(uv,[1.;3])};
+                    occlusion[i] = corner_occlusion(world, position, dir, p);
+                    let [ar, ag, ab] = AMBIENT[occlusion[i]];
                     m.vertices.push(Vertex::new2(
                         position,
                         vec2(uv.0, uv.1),
-                        Color::new(light * red*r, light * green*g, light * blue*b, 1.),
+                        Color::new(light * red*r*ar, light * green*g*ag, light * blue*b*ab, 1.),
                     ));
                 }
-                m.indices
-                    .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+                m.indices.extend(face_indices(base, occlusion));
             }
         }
     }
@@ -657,4 +709,25 @@ fn v15_ore_geology_mesh_uses_exposed_faces_and_preserves_internal_occlusion(){
     assert!(faces<15000);
     assert!(w.set([-5,-70,-7],false));
     assert_eq!(count(&w),(cells-1,faces+6));
+}
+
+#[test]
+fn corner_light_distinguishes_open_sides_diagonals_and_slab_halves() {
+    use crate::geometry::SlabKind;
+    let mut world = World::starter();
+    let top = |w: &World| corner_occlusion(w, vec3(1., 1., 1.), [0, 1, 0], [1., 1., 1.]);
+    assert_eq!(top(&world), 0);
+    assert!(world.put_slab([1, 1, 1], SlabKind::Top));
+    assert_eq!(top(&world), 0);
+    assert!(world.set([1, 1, 1], false));
+    assert!(world.put_slab([1, 1, 1], SlabKind::Bottom));
+    assert_eq!(top(&world), 1);
+    assert!(world.set([0, 1, 1], true));
+    assert_eq!(top(&world), 2);
+    assert!(world.set([1, 1, 0], true));
+    assert_eq!(top(&world), 3);
+    assert!(world.set([1, 1, 1], false));
+    assert_eq!(top(&world), 3);
+    assert_eq!(face_indices(8, [3, 0, 1, 0]), [8, 9, 11, 9, 10, 11]);
+    assert_eq!(face_indices(8, [0, 3, 0, 1]), [8, 9, 10, 8, 10, 11]);
 }

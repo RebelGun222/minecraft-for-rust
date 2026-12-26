@@ -35,8 +35,17 @@ fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::from_rgba(r, g, b, 255)
 }
 
-fn tint(c: Color, factor: f32) -> Color {
-    Color::new(c.r * factor, c.g * factor, c.b * factor, c.a)
+// Warm key, soft sky fill and cool rim. Normals rotate with the object.
+pub(super) fn illumination(n: Vec3) -> Color {
+    let n = n.normalize_or_zero();
+    let key = n.dot(vec3(-0.47, 0.74, 0.48)).max(0.);
+    let fill = n.dot(vec3(0.75, 0.32, -0.58)).max(0.);
+    Color::new(
+        (0.61 + key * 0.45 + fill * 0.15).min(1.),
+        (0.64 + key * 0.39 + fill * 0.20).min(1.),
+        (0.69 + key * 0.31 + fill * 0.28).min(1.),
+        1.,
+    )
 }
 
 // Arrays of (normal, down, right) with face-local UVs keep the material upright.
@@ -55,17 +64,21 @@ fn cuboid<'a>(
     size: Vec3,
     mut surface: impl FnMut(Vec3) -> (Option<&'a Texture2D>, Color),
 ) {
-    let light = vec3(-0.48, 0.77, 0.42).normalize();
     for (normal, down, right) in FACES {
         let (texture, color) = surface(normal);
-        let n = pose.transform_vector3(normal).normalize_or_zero();
+        let light = illumination(pose.transform_vector3(normal));
         let offset = center + (normal - down - right) * size * 0.5;
         draw_affine_parallelogram(
             pose.transform_point3(offset),
             pose.transform_vector3(down * size),
             pose.transform_vector3(right * size),
             texture,
-            tint(color, 0.68 + 0.32 * n.dot(light).max(0.)),
+            Color::new(
+                color.r * light.r,
+                color.g * light.g,
+                color.b * light.b,
+                color.a,
+            ),
         );
     }
 }
@@ -151,9 +164,95 @@ fn stack_model(item: Item) -> Option<Held> {
     })
 }
 
-// World-space items use the same cutouts as the slot and hand. The default
-// shader also writes depth through transparent pixels, so draw solids first
-// and order the camera-facing cutouts back to front, without editing drops.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Grip {
+    Sword,
+    Tool,
+    Carry,
+}
+
+fn grip(item: Item) -> Grip {
+    let key = &catalog().item(item).java_key;
+    if key.ends_with("_sword") {
+        Grip::Sword
+    } else if item == Item::Stick
+        || ["_pickaxe", "_axe", "_shovel", "_hoe"]
+            .iter()
+            .any(|s| key.ends_with(s))
+    {
+        Grip::Tool
+    } else {
+        Grip::Carry
+    }
+}
+
+// A repeating mining request starts a new swing at the halfway mark.
+// Finish the visible arc there as well so the wrist never teleports back.
+pub(super) fn stroke(held: Option<Held>, swing: f32, mining: bool) -> Mat4 {
+    let phase = if mining { (swing * 2.).min(1.) } else { swing };
+    if phase <= 0. || phase >= 1. {
+        return Mat4::IDENTITY;
+    }
+    let t = phase * phase * (3. - 2. * phase);
+    let arc = (t * std::f32::consts::PI).sin();
+    match held.map(|model| match model {
+        Held::Stack(item) => grip(item),
+        _ => Grip::Carry,
+    }) {
+        Some(Grip::Sword) => {
+            Mat4::from_translation(vec3(-0.32 * arc, 0.16 * arc, -0.10 * arc))
+                * Mat4::from_rotation_z(1.05 * arc)
+                * Mat4::from_rotation_y(0.16 * arc)
+                * Mat4::from_rotation_x(0.12 * arc)
+        }
+        Some(Grip::Tool) => {
+            // Lift before driving the head forward, then recover below
+            // the outward path. Keep the head clear of the cuff.
+            let lift = (t * std::f32::consts::TAU).sin();
+            Mat4::from_translation(vec3(-0.30 * arc, 0.125 * arc + 0.08 * lift, -0.16 * arc))
+                * Mat4::from_rotation_y(0.45 * arc)
+                * Mat4::from_rotation_x(-0.50 * arc + 0.18 * lift)
+                * Mat4::from_rotation_z(0.20 * arc)
+        }
+        _ => super::rustcraft::whack(t),
+    }
+}
+
+fn carried(palm: Mat4, item: Item) -> Mat4 {
+    let kind = grip(item);
+    if kind == Grip::Carry {
+        return palm
+            * Mat4::from_translation(vec3(-0.105, 0.305, -0.13))
+            * Mat4::from_rotation_y(0.45)
+            * Mat4::from_rotation_x(-0.16)
+            * Mat4::from_scale(Vec3::splat(0.31));
+    }
+    // The starter tools and all five sets have the grip at bottom left.
+    // Pivot at the wrapped handle instead of balancing a blade on the palm.
+    let span = if kind == Grip::Sword { 0.50 } else { 0.46 };
+    palm * Mat4::from_translation(vec3(-0.062, 0.17, -0.11))
+        * Mat4::from_rotation_y(-0.38)
+        * Mat4::from_rotation_x(-0.34)
+        * Mat4::from_rotation_z(1.10)
+        * Mat4::from_scale(Vec3::splat(span))
+        * Mat4::from_translation(vec3(0.285, 0.285, 0.))
+}
+
+fn drop_transform(cell: crate::Cell, time: f32, scale: f32) -> Mat4 {
+    let [x, y, z] = cell.map(|n| n as f32);
+    let phase = x * 1.72 + y * 0.84 + z * 2.17;
+    let center = vec3(
+        x + 0.5,
+        y + 0.46 + 0.045 * (time * 2.5 + phase).sin(),
+        z + 0.5,
+    );
+    Mat4::from_translation(center)
+        * Mat4::from_rotation_y(time * 1.27 + phase)
+        * Mat4::from_scale(Vec3::splat(scale))
+}
+
+// Nearby loot uses the same solid relief as the hand. Distant cutouts are
+// drawn last, back to front. No simulation position is changed.
 pub(crate) fn draw_drops(
     drops: &[crate::survival::Drop],
     art: &GpuArt,
@@ -161,6 +260,7 @@ pub(crate) fn draw_drops(
     sprites: &mut Vec<(f32, Vec3, Item)>,
 ) {
     sprites.clear();
+    let time = (get_time() % (std::f64::consts::TAU * 100.)) as f32;
     let forward = (camera.target - camera.position).normalize();
     let right = forward.cross(camera.up).normalize();
     let down = forward.cross(right);
@@ -171,10 +271,15 @@ pub(crate) fn draw_drops(
             continue;
         }
         if let Some(model) = stack_model(d.item) {
-            let pose = Mat4::from_translation(pos) * Mat4::from_scale(Vec3::splat(0.23));
+            let pose = drop_transform(d.cell, time, 0.23);
             display_item(pose, model, art);
         } else {
-            sprites.push((depth, pos, d.item));
+            let pose = drop_transform(d.cell, time, 0.31);
+            if (pos - camera.position).length_squared() > 64.
+                || !art.draw_relief(d.item, pose, 0.115)
+            {
+                sprites.push((depth, pose.w_axis.truncate(), d.item));
+            }
         }
     }
     sprites.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
@@ -204,24 +309,53 @@ fn display_item(pose: Mat4, item: Held, art: &GpuArt) {
         }
         Held::Stack(Item::CobblestoneSlab) => block(pose, art, Material::Cobblestone, true),
         Held::Stack(item) => {
-            let def = catalog().item(item);
             if let Some(model) = stack_model(item) {
                 display_item(pose, model, art);
-            } else if let Some(tex) = art.item_sprite(item) {
-                // Existing item cutouts follow the wrist in 3D. Their alpha is
-                // rendered after the glove, rather than carving out its depth.
-                let span = if def.durability > 0 { 1.95 } else { 1.28 };
-                let m = pose * Mat4::from_rotation_y(-0.35) * Mat4::from_scale(Vec3::splat(span));
-                draw_affine_parallelogram(
-                    m.transform_point3(vec3(-0.5, 0.5, 0.)),
-                    m.transform_vector3(-Vec3::Y),
-                    m.transform_vector3(Vec3::X),
-                    Some(tex),
-                    WHITE,
-                );
+            } else {
+                art.draw_relief(item, pose, 0.10);
             }
         }
     }
+}
+
+// Orthographic inspection in the unused left column of the inventory.
+// Reserve the near depth interval, leaving the world depth buffer intact.
+struct Inspection(Mat4);
+impl Camera for Inspection {
+    fn matrix(&self) -> Mat4 {
+        self.0
+    }
+    fn depth_enabled(&self) -> bool {
+        true
+    }
+    fn render_pass(&self) -> Option<RenderPass> {
+        None
+    }
+    fn viewport(&self) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+}
+
+pub(crate) fn inspect(art: &GpuArt, item: Item, center: Vec2, side: f32) {
+    let block = stack_model(item);
+    if block.is_none() && art.item_sprite(item).is_none() {
+        return;
+    }
+    let screen = vec2(screen_width(), screen_height()).max(Vec2::ONE);
+    let window = center / screen * 2. - Vec2::ONE;
+    let camera = Mat4::from_translation(vec3(window.x, -window.y, -0.99))
+        * Mat4::from_scale(vec3(2. * side / screen.x, 2. * side / screen.y, -0.009));
+    let angle = (get_time() * 1.35).sin() as f32;
+    let model = if block.is_some() {
+        Mat4::from_rotation_x(0.42)
+            * Mat4::from_rotation_y(2.68 + angle * 0.43)
+            * Mat4::from_scale(Vec3::splat(0.62))
+    } else {
+        Mat4::from_rotation_x(-0.14) * Mat4::from_rotation_y(0.84 * angle)
+    };
+    set_camera(&Inspection(camera));
+    display_item(model, block.unwrap_or(Held::Stack(item)), art);
+    set_default_camera();
 }
 
 impl Pose {
@@ -240,7 +374,86 @@ impl Pose {
         set_camera(&Foreground(screen_width() / screen_height().max(1.)));
         glove(self.grip);
         if let Some(item) = self.held {
-            display_item(self.held_transform(), item, art);
+            let model = match item {
+                Held::Stack(stack) if stack_model(stack).is_none() => carried(self.grip, stack),
+                _ => self.held_transform(),
+            };
+            display_item(model, item, art);
+        }
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    #[test]
+    fn pivot_and_motion_distinguish_a_sword_a_tool_and_a_wearable() {
+        let sword = Item::Named("minecraft:diamond_sword");
+        let helmet = Item::Named("minecraft:iron_helmet");
+        assert_eq!(grip(sword), Grip::Sword);
+        assert_eq!(grip(Item::WoodenPickaxe), Grip::Tool);
+        assert_eq!(grip(helmet), Grip::Carry);
+        let anchor = vec3(-0.285, -0.285, 0.);
+        for item in [sword, Item::WoodenPickaxe, Item::StonePickaxe] {
+            let model = carried(Mat4::IDENTITY, item);
+            assert!(
+                model
+                    .transform_point3(anchor)
+                    .abs_diff_eq(vec3(-0.062, 0.17, -0.11), 1e-5)
+            );
+            let held = Some(Held::Stack(item));
+            assert_eq!(stroke(held, 0., false), Mat4::IDENTITY);
+            assert_eq!(stroke(held, 1., false), Mat4::IDENTITY);
+            assert_eq!(stroke(held, 0.5, true), Mat4::IDENTITY);
+            assert_ne!(stroke(held, 0.25, true), Mat4::IDENTITY);
+        }
+        let slash = stroke(Some(Held::Stack(sword)), 0.5, false);
+        let chop = stroke(Some(Held::Stack(Item::WoodenPickaxe)), 0.5, false);
+        assert_ne!(slash, chop);
+    }
+
+    #[test]
+    fn tool_heads_and_blades_stay_in_view_throughout_the_stroke() {
+        for aspect in [4. / 3., 16. / 9., 21. / 9.] {
+            let projection = Foreground(aspect).matrix();
+            for item in [
+                Item::Named("minecraft:diamond_sword"),
+                Item::Named("minecraft:copper_pickaxe"),
+            ] {
+                for step in 0..=40 {
+                    let pose = super::super::rustcraft::arm_offset(0.)
+                        * stroke(Some(Held::Stack(item)), step as f32 / 40., false);
+                    let model = projection * carried(pose, item);
+                    let head = model.project_point3(vec3(0.27, 0.27, 0.));
+                    let grip = model.project_point3(vec3(-0.285, -0.285, 0.));
+                    assert!(
+                        head.abs().max_element() < 1.,
+                        "{aspect} {item:?} {step} {head:?}"
+                    );
+                    assert!(
+                        grip.truncate().distance(head.truncate()) > 0.14,
+                        "{aspect} {item:?} {step}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn animated_loot_keeps_its_model_inside_the_pickup_cell() {
+        let cell = [-12, 7, -9];
+        let base = Vec3::from_array(cell.map(|x| x as f32));
+        for phase in 0..24 {
+            let pose = drop_transform(cell, phase as f32, 0.31);
+            for x in [-0.5, 0.5] {
+                for y in [-0.5, 0.5] {
+                    for z in [-0.5, 0.5] {
+                        let p = pose.transform_point3(vec3(x, y, z)) - base;
+                        assert!(p.min_element() > 0. && p.max_element() < 1.);
+                    }
+                }
+            }
         }
     }
 }

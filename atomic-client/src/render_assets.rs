@@ -440,11 +440,23 @@ pub fn face_tint(material: Material, source: Source) -> [f32; 3] {
     }
 }
 
+struct Sprite {
+    texture: Texture2D,
+    relief: crate::motion::relief::Relief,
+}
+
+impl Sprite {
+    fn new(pixels: &RgbaImage) -> Self {
+        Self { texture: app::upload(pixels), relief: crate::motion::relief::Relief::new(pixels) }
+    }
+}
+
 pub(crate) struct GpuArt {
     pub(crate) vary_stock_grass: bool,
     blocks: Vec<(Texture2D, Source)>,
-    icons: HashMap<Key, (Texture2D, Source)>,
-    equipment: HashMap<&'static str, Texture2D>,
+    icons: HashMap<Key, (Sprite, Source)>,
+    equipment: HashMap<&'static str, Sprite>,
+    sprite_batch: std::cell::RefCell<crate::motion::relief::Batch>,
     shared: HashMap<&'static str, usize>,
 }
 // A QA-only receipt of the actual decoded pixels handed to the native renderer.
@@ -456,7 +468,7 @@ fn gpu_input_receipt(key:&str, rgba:&RgbaImage) {
 }
 impl GpuArt {
     pub fn new(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
-        let upload = |key: Key, pixels: Pixels| {
+        let receipt = |key: Key, pixels: &Pixels| {
             let (w, h) = pixels.rgba.dimensions();
             gpu_input_receipt(key.relative_path(),&pixels.rgba);
             if pixels.source != Source::Own || previously_embedded(key).is_none() || std::env::var_os("ATOMIC_VISUAL_FRAME_SAMPLE").is_some() {
@@ -466,17 +478,23 @@ impl GpuArt {
                     pixels.source
                 );
             }
-            // Each face keeps its native resolution, nearest filter and edge clamp.
-            (app::upload(&pixels.rgba), pixels.source)
         };
         let blocks = SURFACES
             .into_iter()
-            .map(|key| upload(key, block_pixels(art, legacy, key)))
+            .map(|key| {
+                let pixels = block_pixels(art, legacy, key);
+                receipt(key, &pixels);
+                (app::upload(&pixels.rgba), pixels.source)
+            })
             .collect();
         let icons = ICONS
             .into_iter()
             .chain(Key::ADDITIONAL_ITEM_FROM_PACK)
-            .filter_map(|k| icon_pixels(art, k).map(|p| (k, upload(k, p))))
+            .filter_map(|key| {
+                let pixels = icon_pixels(art,key)?;
+                receipt(key, &pixels);
+                Some((key, (Sprite::new(&pixels.rgba), pixels.source)))
+            })
             .collect();
         Self {
             blocks,
@@ -485,9 +503,10 @@ impl GpuArt {
             equipment: crate::atelier264::ICONS.lines().filter_map(|path| {
                 let id = path.strip_prefix("item/")?.strip_suffix(".png")?;
                 let pixels = equipment_pixels(art, path)?;
-                Some((id, app::upload(&pixels.rgba)))
+                Some((id, Sprite::new(&pixels.rgba)))
             }).collect(),
             shared: HashMap::new(),
+            sprite_batch: std::cell::RefCell::new(crate::motion::relief::Batch::new()),
         }
     }
 
@@ -568,6 +587,14 @@ impl GpuArt {
         mineral_backdrop(key,*source)
     }
     pub(crate) fn item_sprite(&self, item: Item) -> Option<&Texture2D> {
+        self.sprite(item).map(|s| &s.texture)
+    }
+    pub(crate) fn draw_relief(&self, item: Item, pose: Mat4, depth: f32) -> bool {
+        let Some(s) = self.sprite(item) else {return false};
+        self.sprite_batch.borrow_mut().draw(&s.texture, &s.relief, pose, depth);
+        true
+    }
+    fn sprite(&self, item: Item) -> Option<&Sprite> {
         let java = catalog().item(item).java_key.as_str();
         if let Some(ItemVisual::Sprite(key)) = item_visual(java) {
             return self.icons.get(&key).map(|(texture, _)| texture);

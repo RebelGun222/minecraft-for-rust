@@ -331,6 +331,7 @@ fn normal_inventory_panel(
     textures: &GpuArt,
     icon: &mut Mesh,
     message: &mut String,
+    selected: usize,
 ) {
     let layout = NormalLayout::new(screen_width(), screen_height(), editor.side());
     let k = layout.scale;
@@ -397,6 +398,7 @@ fn normal_inventory_panel(
     );
     draw_text("→", panel.x + 180. * k, panel.y + 73. * k, 20. * k, WHITE);
     let preview = editor.preview();
+    let mut hovered = None;
     for (slot, r) in layout.slots() {
         let hover = r.contains(pointer);
         let color = if hover {
@@ -413,8 +415,20 @@ fn normal_inventory_panel(
             InventorySlot::Output => preview,
         };
         if let Some(stack) = stack {
+            if hover {
+                hovered = Some(stack);
+            }
             draw_stack(stack, r.center(), 18. * k, textures, icon);
         }
+    }
+    // The left of the crafting grid contains no mouse targets. The preview
+    // only reads a stack, never equipping, consuming or moving it.
+    if let Some(stack) = editor.cursor().or(hovered).or(editor.hot[selected]) {
+        let center = panel.point() + vec2(49., 62.) * k;
+        let side = 68. * k;
+        draw_rectangle(center.x-side/2., center.y-side/2., side, side,
+            Color::from_rgba(19, 21, 32, 238));
+        crate::motion::inspect(textures, stack.item, center, 60. * k);
     }
     if !message.is_empty() {
         draw_text(
@@ -1519,6 +1533,7 @@ pub async fn play_with_art_and_font(
                         &textures,
                         &mut icon,
                         &mut message,
+                        selected,
                     );
                 }
             }

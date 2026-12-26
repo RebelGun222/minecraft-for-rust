@@ -1,8 +1,9 @@
 //! Cosmetic state fed by the existing controllers. No world writes, gameplay
 //! clock, loot randomness or serialized avatar state belong in this module.
 
+pub(crate) mod relief;
 mod render;
-pub(crate) use render::draw_drops;
+pub(crate) use render::{draw_drops, inspect};
 mod rustcraft;
 #[cfg(test)]
 mod tests;
@@ -74,6 +75,7 @@ pub(crate) struct Motion {
     carry: f64,
     pending_distance: f32,
     was_mining: bool,
+    mining_stroke: bool,
     pub(crate) bobbing: bool,
     report: bool,
     saw_step: bool,
@@ -100,6 +102,7 @@ impl Motion {
             carry: 0.,
             pending_distance: 0.,
             was_mining: false,
+            mining_stroke: false,
             bobbing: true,
             report: std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1"),
             saw_step: false,
@@ -114,6 +117,7 @@ impl Motion {
         self.last_feet = feet;
         self.pending_distance = 0.;
         self.was_mining = false;
+        self.mining_stroke = false;
     }
 
     pub(crate) fn advance(&mut self, input: Input) -> Pose {
@@ -160,6 +164,9 @@ impl Motion {
             let started =
                 self.hand
                     .advance(duration, action != Action::Idle, mining && self.was_mining);
+            if started {
+                self.mining_stroke = mining;
+            }
             if action == Action::Placed {
                 self.hand.used();
             }
@@ -183,7 +190,7 @@ impl Motion {
         let grip = tilt
             * self.sway.view(partial, yaw, pitch)
             * rustcraft::arm_offset(lower)
-            * rustcraft::whack(swing);
+            * render::stroke(shown, swing, self.mining_stroke);
         if self.report && !self.saw_step && stride.1 > 0.01 && tilt != Mat4::IDENTITY {
             self.saw_step = true;
             let (phase, speed) = self.walk.sample(partial);
