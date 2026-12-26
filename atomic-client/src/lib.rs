@@ -679,7 +679,7 @@ impl World {
 
     pub(crate) fn collision_boxes(&self, cell: Cell) -> [Option<Aabb>; 4] {
         let mut a = [None; 4];
-        if matches!(self.block_at(cell),Some(BlockAt::Native(id,_)) if !atomic_voxelgen::block::is_solid(id)){return a}
+        if let Some(BlockAt::Native(id,state))=self.block_at(cell){return exploration264::native_collision(id,state,cell)}
         if let Some(BlockAt::Shared(cube)) = self.block_at(cell) {
             a[0] = cube.bounds(SharedChannel::Collision).map(|b| b.at(cell));
         } else if let Some(gate) = self.gate(cell) {

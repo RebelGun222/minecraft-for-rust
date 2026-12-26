@@ -105,7 +105,7 @@ def run(exe,out,seed,mode):
             saved_pose=d['pose']['feet']
             if seed==2 and mode=='survival':
                 assert [5,2,2] in d['removed']
-                assert sum(it['count'] for it in j['slots'] if it and it['item']=='minecraft:oak_planks')==4,j['slots']
+                assert sum(it['count'] for it in j['slots'] if it and it['item']=='atomic:planks')==4,j['slots']
             gui.click(win,500,328);event('Atomic client menu screen: Solo',2)
             btn(4);event(f'Atomic seeded first frame: {seed} ',2)
             gui.frame(out,win,label+'-reopened')
