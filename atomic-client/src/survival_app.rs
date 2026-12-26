@@ -1298,6 +1298,9 @@ pub async fn play_with_profile(
             last_trace=get_time();
             let foot=player.position();let cell=target.map(|(c,_)|c).unwrap_or([i32::MIN;3]);
             eprintln!("Atomic sight: {:.4} {:.4} {:.4} {:.5} {:.5} {} {} {}",foot.x,foot.y,foot.z,yaw,pitch,cell[0],cell[1],cell[2]);
+            if let Some((a,Some(n)))=target {
+                eprintln!("Atomic placement ray: slot={selected} item={} anchor={},{},{} neighbor={},{},{}",state.slots[selected].map_or("empty", |v|v.item.label()),a[0],a[1],a[2],n[0],n[1],n[2]);
+            }
         }
         let normal_station = if !practice && menu.is_none() && !switched && !state.vitals_dead() {
             if e {
@@ -1498,8 +1501,10 @@ pub async fn play_with_profile(
                                 message = "Gate placed; right click to open".into();
                             }
                         } else {
+                            let item=state.slots[selected].map(|v|v.item);
                             changed = player.can_place(cell)
                                 && state.place_against(&mut world, cell, anchor, selected);
+                            if sight_trace {eprintln!("Atomic ordinary placement: slot={selected} item={} anchor={anchor:?} cell={cell:?} changed={changed}", item.map_or("empty",|i|i.label()));}
                         }
                     }
                 }

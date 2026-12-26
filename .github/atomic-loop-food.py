@@ -85,10 +85,26 @@ def run(gui,win,log,out,win32,nav):
     for i in (0,1,3,4):click(ing(i),"right")
     click(hot(1));craft_output("Crafting table");click(hot(2))
     close()
-    nav.press("3")
-    # The verified upward face, not a test-placed workstation.
-    aim_point(4.5,18.999,15.5,(4,18,15))
-    nav.mouse("right",True);time.sleep(.13);nav.mouse("right",False)
+    # Independently check what normal inventory clicks actually committed. Do not
+    # add/move any content through the save; reopen normally, then select it.
+    earned=nav.save_and_reopen()
+    actual=[i for i,stack in enumerate(earned["slots"]) if stack and stack["item"]=="atomic:crafting_table" and stack["count"]==1]
+    assert actual==[2],("earned table not in the expected real slot",earned["slots"],earned.get("storage"))
+    def tap_use(seconds=.23):
+        nav.mouse("right",True)
+        try:time.sleep(seconds)
+        finally:nav.mouse("right",False)
+    # A block id alone is insufficient at a corner: a side ray places
+    # elsewhere. First require the actual intended face/empty neighbor + held table.
+    at=len(lines());nav.press("3",seconds=.25)
+    px,py,pz,_,_=xyzo()
+    dx,dy,dz=4.5-px,18.999-py-1.62,15.5-pz
+    nav.aim(math.atan2(dx,-dz)%(2*math.pi),math.atan2(dy,math.hypot(dx,dz)))
+    nav.wait(lambda:"Atomic placement ray: slot=2 item=Crafting table anchor=4,18,15 neighbor=4,19,15" in lines()[at:],
+             "no actual selected table pointing at the top of the intended support",seconds=8)
+    place_at=len(lines());tap_use()
+    nav.wait(lambda:"Atomic ordinary placement: slot=2 item=Crafting table anchor=[4, 18, 15] cell=[4, 19, 15] changed=true" in lines()[place_at:],
+             "earned table was not placed on the verified support",seconds=8)
     aim_point(4.5,19.5,15.5,(4,19,15))
     n=lines().count("Atomic survival inventory: Workbench")
     nav.mouse("right",True);time.sleep(.13);nav.mouse("right",False)
