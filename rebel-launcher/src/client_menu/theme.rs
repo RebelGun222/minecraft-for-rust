@@ -1,3 +1,5 @@
+#[path="panorama.rs"]
+mod panorama;
 use super::model::{Lang, Layout, Page, Row, Symbol, heading};
 use crate::{Fonts, area, shell_part, text};
 use macroquad::prelude::*;
@@ -39,48 +41,7 @@ fn gradient(rect: Rect, top: Color, bottom: Color, bands: usize) {
         );
     }
 }
-fn background() {
-    let (w, h) = (screen_width(), screen_height());
-    clear_background(Theme::BG_BASE);
-    gradient(Rect::new(0., 0., w, h), Theme::BG_TOP, Theme::BG_BASE, 48);
-    // Own static geometry, not an external panorama. Keep the centre quiet
-    // and leave all of the sharper detail outside the controls.
-    for i in 0..5 {
-        let d = i as f32 * 0.058;
-        let c = Color::new(0.39, 0.34, 0.47, 0.095 - i as f32 * 0.013);
-        draw_triangle(
-            vec2(0., h * (0.66 + d)),
-            vec2(w * (0.56 - d), h),
-            vec2(0., h),
-            c,
-        );
-        draw_triangle(
-            vec2(w, h * (0.46 + d)),
-            vec2(w * (0.63 + d * 0.8), 0.),
-            vec2(w, 0.),
-            c,
-        );
-        draw_line(
-            0.,
-            h * (0.60 + d),
-            w * (0.62 - d),
-            h,
-            1.,
-            Color::new(0.66, 0.60, 0.74, 0.075),
-        );
-        draw_line(
-            w,
-            h * (0.48 + d),
-            w * (0.60 + d * 0.75),
-            0.,
-            1.,
-            Color::new(0.66, 0.60, 0.74, 0.075),
-        );
-    }
-    let b = (h / 200.).clamp(2., 6.);
-    draw_rectangle(0., 0., w, b, Color::from_hex(0x191521));
-    draw_rectangle(0., h - b, w, b, Color::from_hex(0x15121d));
-}
+fn background() { panorama::draw(); }
 fn size_to_fit(font: &Font, label: &str, size: f32, max: f32) -> u16 {
     let nominal = size.round().max(1.) as u16;
     let base = measure_text(label, Some(font), nominal, 1.).width.max(1.);
