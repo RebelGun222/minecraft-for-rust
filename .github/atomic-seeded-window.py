@@ -3,7 +3,7 @@ CI only: all paths belong to a temporary profile; no EXE or player file is a tes
 """
 from pathlib import Path
 from collections import Counter
-import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math
+import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math, traceback
 from PIL import Image, ImageStat, ImageChops
 hud_spec=importlib.util.spec_from_file_location('hud_witness',Path(__file__).with_name('atomic-hud-pixels.py'))
 hud_witness=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud_witness)
@@ -254,6 +254,9 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
             (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))
             finish_clip()
             print(metrics,flush=True)
+        except Exception:
+            (out/'driver-error.txt').write_text(traceback.format_exc(),encoding='utf-8')
+            raise
         finally:
             if rec is not None:
                 # Preserve gameplay exceptions; retain a partial recording if possible.
