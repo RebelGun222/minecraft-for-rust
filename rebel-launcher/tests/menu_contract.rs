@@ -15,7 +15,7 @@ fn title_leads_to_singleplayer_and_only_active_pointer_hits() {
         .iter()
         .find(|row| row.action == Some(Action::Open(Page::Solo)))
         .unwrap();
-    let realms = labels.iter().find(|row| row.label.ru == "Realms").unwrap();
+    let realms = labels.iter().find(|row| row.id == "title.realms").unwrap();
     let bounds = screen.rect(primary.place);
     assert_eq!(
         hit(&labels, &screen, bounds.center()),
@@ -150,7 +150,7 @@ fn arms_a_single_button_until_release_and_keyboard_skips_unavailable() {
         release_action(&rows, &layout, row_at(&rows, &layout, start), start),
         Some(Action::Open(Page::Solo))
     );
-    assert_eq!(tab(&rows, Some(0), false), Some(3));
+    assert_eq!(tab(&rows, Some(0), false), Some(4));
     assert_eq!(directional(&rows, Some(0), 0., 1.), Some(4));
 }
 
@@ -303,7 +303,8 @@ fn explicit_create_tabs_and_confirm_cancel_are_real_and_bounded(){
     }
     let confirm=delete_confirm(&opt,"A");
     let first=tab(&confirm,None,false).unwrap();
-    assert_eq!(confirm[first].action,Some(Action::Back));
+    assert_eq!(confirm[first].action,Some(Action::ConfirmDelete)); // documented actual visual order
+    assert_eq!(confirm[1].action,Some(Action::Back)); // host gives Cancel the initial focus
     assert_eq!(confirm.iter().find(|r|r.id=="delete.confirm").unwrap().action,Some(Action::ConfirmDelete));
 }
 
@@ -464,4 +465,64 @@ fn preference_v1_keeps_existing_bytes_until_explicit_v2_bob_change_and_invalid_v
         assert_eq!(std::fs::read(&path).unwrap(),bad);
     }
     assert_eq!(std::fs::read(&canary).unwrap(),b"exact original world");
+}
+
+#[test]
+fn pinned_title_and_create_control_sets_and_relative_order(){
+    let ids=|rows:Vec<Row>|rows.into_iter().map(|r|r.id).collect::<Vec<_>>();
+    for l in [Lang::Ru,Lang::En]{
+        let o=Options{lang:l,..Options::default()};
+        let rows=title(&o);
+        assert_eq!(ids(rows.clone()),["title.singleplayer","title.multiplayer","title.realms","title.friends","title.language","title.accessibility","title.settings","title.quit"]);
+        assert_eq!(rows.iter().map(|r|r.enabled).collect::<Vec<_>>(),vec![true,false,false,false,true,true,true,true]);
+        assert!(rows[3..6].iter().all(|r|r.icon.is_some()&&r.place.y==rows[3].place.y&&r.place.w==r.place.h));
+        assert_eq!(rows[4].place.center().x,240.);
+        assert!(rows[2].place.bottom()<rows[3].place.y&&rows[3].place.bottom()<rows[6].place.y);
+        assert_eq!(escape_action(Page::Title),None);
+        assert_eq!(singleplayer_target(0),Page::Create);
+        assert_eq!(singleplayer_target(1),Page::Solo);
+        let common=["create.tab.game","create.tab.world","create.tab.more"];
+        for (tab,center) in [
+            (CreateTab::Game,vec!["create.name","create.mode","create.difficulty","create.commands"]),
+            (CreateTab::World,vec!["create.worldtype","create.customize","create.seed","create.structures","create.bonus_chest"]),
+            (CreateTab::More,vec!["create.gamerules","create.experiments","create.datapacks"]),
+        ]{
+            let mut expected=common.to_vec();expected.extend(center);expected.extend(["create.commit","create.back"]);
+            let rows=create_seeded(&o,"A",true,true,"42",tab);
+            assert_eq!(ids(rows.clone()),expected);
+            assert!(rows.iter().filter(|r|matches!(r.id.as_str(),"create.difficulty"|"create.commands"|"create.worldtype"|"create.customize"|"create.structures"|"create.bonus_chest"|"create.gamerules"|"create.experiments"|"create.datapacks")).all(|r|!r.enabled&&r.action.is_none()));
+        }
+        assert_eq!(ids(edit_world(&o,"A",true)),["edit.name","edit.save","edit.cancel"]);
+        assert_eq!(ids(delete_confirm(&o,"A")),["delete.confirm","delete.cancel"]);
+    }
+    let tabs=[CreateTab::Game,CreateTab::World,CreateTab::More];
+    for (i,t) in tabs.into_iter().enumerate(){
+        assert_eq!(CreateTab::numbered(i),Some(t));
+        assert_eq!(t.step(false),tabs[(i+1)%3]);
+        assert_eq!(t.step(true),tabs[(i+2)%3]);
+    }
+    assert_eq!(CreateTab::numbered(3),None);
+}
+#[test]
+fn world_search_scroll_and_selection_are_real_and_stably_indexed(){
+    let o=Options::default();
+    let worlds=(0..7).map(|i|WorldRow{name:format!("World {i}"),detail:"Survival".into(),managed:true}).collect::<Vec<_>>();
+    assert!(world_matches("Мой МИР","world-0001","мир"));
+    assert!(world_matches("A","world-0001","0001"));
+    assert!(!world_matches("A","world-0001","absent"));
+    let all=(0..7).collect::<Vec<_>>();
+    assert_eq!(list_scroll(0,all.len(),1),1);
+    assert_eq!(list_scroll(2,all.len(),99),3);
+    assert_eq!(list_scroll(3,all.len(),-99),0);
+    let selected=solo_filtered(&o,&worlds,&all,2,Some(5),true,"");
+    let row_ids=selected.iter().filter(|r|matches!(r.action,Some(Action::Named(_)))).map(|r|r.id.as_str()).collect::<Vec<_>>();
+    assert_eq!(row_ids,["solo.world.2","solo.world.3","solo.world.4","solo.world.5"]);
+    assert!(selected.iter().find(|r|r.id=="solo.play").unwrap().enabled);
+    assert!(!selected.iter().any(|r|matches!(r.id.as_str(),"solo.prev"|"solo.next"|"solo.empty")));
+    let filtered=solo_filtered(&o,&worlds,&[5],0,Some(0),true,"5");
+    assert!(filtered.iter().any(|r|r.id=="solo.world.5"&&r.action==Some(Action::Named(5))));
+    assert!(!filtered.iter().find(|r|r.id=="solo.play").unwrap().enabled);
+    let no_match=solo_filtered(&o,&worlds,&[],0,None,false,"missing");
+    assert_eq!(no_match.len(),7);assert_eq!(no_match[0].id,"solo.search");
+    assert!(no_match.iter().any(|r|r.id=="solo.create"&&r.enabled));
 }

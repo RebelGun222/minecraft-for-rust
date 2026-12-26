@@ -167,6 +167,16 @@ fn symbol(icon: Symbol, p: Vec2, k: f32, color: Color) {
                 last = next;
             }
         }
+    } else if icon==Symbol::Friends {
+        // Two original outlined silhouettes, no Mojang icon texture.
+        draw_circle_lines(p.x-3.7*k,p.y-3.3*k,2.6*k,weight,color);
+        draw_circle_lines(p.x+3.7*k,p.y-3.3*k,2.6*k,weight,color);
+        for x in [p.x-3.7*k,p.x+3.7*k]{
+            draw_line(x-3.2*k,p.y+4.8*k,x-2.5*k,p.y+1.0*k,weight,color);
+            draw_line(x-2.5*k,p.y+1.0*k,x+2.5*k,p.y+1.0*k,weight,color);
+            draw_line(x+2.5*k,p.y+1.0*k,x+3.2*k,p.y+4.8*k,weight,color);
+            draw_line(x-3.2*k,p.y+4.8*k,x+3.2*k,p.y+4.8*k,weight,color);
+        }
     } else {
         draw_circle_lines(p.x, p.y, radius + 0.6 * k, weight, color);
         draw_circle(p.x, p.y - 4. * k, 1.3 * k, color);
@@ -245,6 +255,24 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
     }
     let label = row.visible_label(l);
     let detail = row.visible_status(l);
+    if matches!(row.action,Some(super::model::Action::Named(_))){
+        // A list entry uses the save's actual display name and mode, with
+        // the 26.4 gray hover outline rather than a separate Play button.
+        if glow && !row.selected{draw_rectangle_lines(r.x,r.y,r.w,r.h,1.2*k,Color::from_hex(0xa2a2ab));}
+        let name_size=size_to_fit(&fonts.ui,label,13.8*k,r.w-18.*k);
+        text(&fonts.ui,label,r.x+9.*k,c.y-1.*k,name_size,fg);
+        let mode_size=size_to_fit(&fonts.ui,detail,10.4*k,r.w-18.*k);
+        text(&fonts.ui,detail,r.x+9.*k,c.y+11.*k,mode_size,Theme::MUTED);
+        return;
+    }
+    if matches!(row.action,Some(super::model::Action::WorldSearch)){
+        // The actual search text is the field value. Its label is a
+        // placeholder, not another control or always-visible caption.
+        let value=if detail.is_empty(){label}else{detail};
+        let size=size_to_fit(&fonts.ui,value,13.2*k,r.w-16.*k);
+        text(&fonts.ui,value,r.x+8.*k,c.y+4.5*k,size,if detail.is_empty(){Theme::MUTED}else{fg});
+        return;
+    }
     if detail.is_empty() {
         center(&fonts.ui, label, c, 14.2 * k, r.w - 10. * k, fg);
     } else {
@@ -323,7 +351,7 @@ pub fn render(
     });
     let tooltip=(!note.is_empty()).then_some(note).or(icon_tip.as_deref());
     if let Some(s) = tooltip {
-        let y = if page == Page::Title { 310. } else { 338. };
+        let y = if page == Page::Title { 322. } else { 338. };
         center(
             &fonts.ui,
             s,
@@ -405,5 +433,36 @@ pub fn pack_lines(fonts: &Fonts, layout: &Layout, lines: &[String; 4]) {
             410. * k,
             col,
         );
+    }
+}
+
+/// Static list feedback/scroll position; not synthetic disabled buttons and
+/// not a separate pointer target. Actual scrolling follows the list wheel.
+pub(super) fn solo_list_status(fonts:&Fonts,layout:&Layout,l:Lang,start:usize,matching:usize){
+    let k=layout.scale;
+    if matching==0{
+        center(&fonts.ui,l.text("Ничего не найдено","No matching worlds"),layout.point(240.,178.),13.*k,370.*k,Theme::MUTED);
+        return;
+    }
+    let visible=super::model::NAMED_PAGE;
+    if matching>visible{
+        let bar=layout.rect(Rect::new(436.,110.,4.,136.));
+        draw_rectangle(bar.x,bar.y,bar.w,bar.h,Theme::BEVEL_BOTTOM);
+        let size=bar.h*visible as f32/matching as f32;
+        let y=bar.y+(bar.h-size)*start as f32/(matching-visible) as f32;
+        draw_rectangle(bar.x,y,bar.w,size.max(4.*k),Theme::MUTED);
+    }
+}
+/// Confirmation's question, selected real name and truthful Atomic retention
+/// policy are plain text. Only Delete and Cancel are interactive controls.
+pub(super) fn delete_text(fonts:&Fonts,layout:&Layout,l:Lang,name:&str){
+    let k=layout.scale;
+    for (y,line,sz) in [
+        (123.,l.text("Вы действительно хотите удалить этот мир?","Are you sure you want to delete this world?"),17.),
+        (158.,name,17.),
+        (203.,l.text("Мир исчезнет из списка.","The world will be removed from the list."),12.),
+        (224.,l.text("Файлы сохранены для восстановления.","Files are retained for recovery."),12.),
+    ]{
+        center(&fonts.ui,line,layout.point(240.,y),sz*k,410.*k,Theme::FG);
     }
 }

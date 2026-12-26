@@ -129,7 +129,7 @@ impl Input {
                 );
                 if action.is_none(){
                     action=self.focus.and_then(|i|rows.get(i)).and_then(|r|r.action)
-                        .filter(|a|matches!(a,Action::Name|Action::Seed));
+                        .filter(|a|matches!(a,Action::Name|Action::Seed|Action::WorldSearch));
                 }
             } else if let Some((_, dx, dy)) = moved {
                 self.focus = model::directional(rows, self.focus, dx, dy);
@@ -189,17 +189,17 @@ fn live_pause_prefs_are_validated_and_missing_or_bad_files_keep_current_view(){
     assert_eq!((unchanged.fov_degrees,unchanged.russian,unchanged.menu_scale,unchanged.view_bobbing),(100,true,115,false));
 }
 
-fn rescan(paths:&GamePaths,named:&mut Vec<NamedWorld>,list:&mut usize,selected:&mut Option<PathBuf>,note:&mut String,l:Lang){
+fn rescan(paths:&GamePaths,named:&mut Vec<NamedWorld>,list:&mut usize,selected:&mut Option<PathBuf>,note:&mut String,l:Lang)->bool{
     match store::playable_worlds(&paths.root.join("worlds")){
         Ok(worlds)=>*named=worlds,
-        Err(_)=>{named.clear();*note=l.text("Не удалось прочитать список миров","Could not read saved worlds").into();}
+        Err(_)=>{*note=l.text("Не удалось прочитать список миров","Could not read saved worlds").into();return false;}
     }
     if selected.as_ref().is_some_and(|p|!named.iter().any(|w|&w.path==p)){*selected=None;}
-    let max=named.len().saturating_sub(1)/model::NAMED_PAGE;
-    *list=(*list).min(max);
+    *list=(*list).min(named.len().saturating_sub(model::NAMED_PAGE));
     if let Some(i)=selected.as_ref().and_then(|p|named.iter().position(|w|&w.path==p)){
-        *list=i/model::NAMED_PAGE;
+        if i<*list{*list=i;}else if i>=*list+model::NAMED_PAGE{*list=i+1-model::NAMED_PAGE;}
     }
+    true
 }
 fn recreate_for(paths:&GamePaths,w:&NamedWorld,l:Lang)->Option<RecreateOptions>{
     if !w.managed{return None}
@@ -211,8 +211,28 @@ fn recreate_for(paths:&GamePaths,w:&NamedWorld,l:Lang)->Option<RecreateOptions>{
     drop(lock);value
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
-enum Field{ Name,Seed }
-struct TextEdit{ field:Field, original:String, replace:bool }
+enum Field{ Name,Seed,Search }
+impl Field{
+    fn action(self)->Action{
+        match self{Self::Name=>Action::Name,Self::Seed=>Action::Seed,Self::Search=>Action::WorldSearch}
+    }
+}
+struct TextEdit{ field:Field, replace:bool }
+fn reset_creation(l:Lang,name:&mut String,seed:&mut String,survival:&mut bool,tab:&mut CreateTab){
+    *name=l.text("Новый мир","New World").into();seed.clear();*survival=true;*tab=CreateTab::Game;
+}
+fn matching_worlds(named:&[NamedWorld],query:&str,l:Lang)->Vec<usize>{
+    named.iter().enumerate().filter_map(|(i,w)|{
+        let folder=if w.managed{w.path.parent().and_then(|p|p.file_name())}else{w.path.file_name()}
+            .and_then(|s|s.to_str()).unwrap_or("");
+        let display=if w.managed{w.name.as_str()}else if w.survival{l.text("Прежний мир выживания","Legacy Survival")}else{l.text("Прежний творческий мир","Legacy Creative")};
+        model::world_matches(display,folder,query).then_some(i)
+    }).collect()
+}
+fn select_page_or_first_create(nav:&mut Nav,count:usize){
+    if nav.page()==Page::Solo && count==0{nav.back();}
+    nav.open(model::singleplayer_target(count));
+}
 
 pub(super) async fn run() {
     let paths=match GamePaths::discover().and_then(|p|{p.prepare()?;Ok(p)}){
@@ -235,6 +255,7 @@ pub(super) async fn run() {
     let mut input=Input::default();
     let mut named=Vec::<NamedWorld>::new();
     let mut list=0;
+    let mut query=String::new();
     let mut selected:Option<PathBuf>=None;
     let mut selected_snapshot:Option<NamedWorld>=None;
     let mut recreate:Option<RecreateOptions>=None;
@@ -249,21 +270,25 @@ pub(super) async fn run() {
         let page=nav.page();
         let l=prefs.lang;
         let editing_now=editing.is_some();
-        let consumed_escape=editing_now&&is_key_pressed(KeyCode::Escape);
-        let leaving_tab=editing_now&&is_key_pressed(KeyCode::Tab);
+        let escape=is_key_pressed(KeyCode::Escape);
+        let ctrl=is_key_down(KeyCode::LeftControl)||is_key_down(KeyCode::RightControl);
+        let shift=is_key_down(KeyCode::LeftShift)||is_key_down(KeyCode::RightShift);
+        let shortcut=if page==Page::Create&&ctrl{
+            if is_key_pressed(KeyCode::Tab){Some(create_tab.step(shift))}
+            else{[KeyCode::Key1,KeyCode::Key2,KeyCode::Key3].into_iter().position(is_key_pressed).and_then(CreateTab::numbered)}
+        }else{None};
+        let leaving_tab=editing_now&&!ctrl&&is_key_pressed(KeyCode::Tab);
         let old_field=editing.as_ref().map(|e|e.field);
         let chars:Vec<_>=std::iter::from_fn(get_char_pressed).collect();
-        if consumed_escape{
-            let e=editing.take().unwrap();
-            if e.field==Field::Seed{seed_text=e.original;}else{name=e.original;}
-        }else if let Some(e)=editing.as_mut(){
-            let target=if e.field==Field::Seed{&mut seed_text}else{&mut name};
+        let before_query=query.clone();
+        if shortcut.is_none() && !escape && let Some(e)=editing.as_mut(){
+            let target=match e.field{Field::Seed=>&mut seed_text,Field::Search=>&mut query,Field::Name=>&mut name};
             if (is_key_down(KeyCode::LeftControl)||is_key_down(KeyCode::RightControl))&&is_key_pressed(KeyCode::A){
                 e.replace=true;
             }
             if chars.iter().any(|c|!c.is_control()){
                 if e.replace{target.clear();e.replace=false;}
-                if e.field==Field::Seed{
+                if e.field==Field::Seed||e.field==Field::Search{
                     for c in chars.into_iter().rev(){if target.chars().count()<128&&!c.is_control(){target.push(c)}}
                 }else{store::append_name_batch(target,chars.into_iter());}
             }
@@ -272,8 +297,24 @@ pub(super) async fn run() {
             }
             if is_key_pressed(KeyCode::Enter)||is_key_pressed(KeyCode::Tab){editing=None;}
         }
-        let selected_index=selected.as_ref().and_then(|p|named.iter().position(|w|&w.path==p));
         let layout=Layout::new(screen_width(),screen_height(),prefs.scale);
+        let matching=matching_worlds(&named,&query,l);
+        if page==Page::Solo{
+            if query!=before_query{list=0;selected=None;recreate=None;}
+            if layout.rect(model::SOLO_LIST).contains(mouse_position().into()){
+                let wheel=mouse_wheel().1;
+                if wheel!=0.{
+                    let next=model::list_scroll(list,matching.len(),if wheel>0.{-1}else{1});
+                    if next!=list{list=next;input=Input::default();}
+                }
+            }
+            list=model::list_scroll(list,matching.len(),0);
+            if selected.as_ref().and_then(|p|named.iter().position(|w|&w.path==p))
+                .is_some_and(|i|!matching.iter().skip(list).take(model::NAMED_PAGE).any(|n|*n==i)){
+                selected=None;recreate=None;
+            }
+        }
+        let selected_index=selected.as_ref().and_then(|p|named.iter().position(|w|&w.path==p));
         let caret=|field:Field,text:&str|if editing.as_ref().is_some_and(|e|e.field==field){format!("{text}▏")}else{text.to_owned()};
         let rows=match page{
             Page::Title=>model::title(&prefs),
@@ -283,7 +324,7 @@ pub(super) async fn run() {
                     detail:l.text(if w.survival{"Выживание"}else{"Творческий"},if w.survival{"Survival"}else{"Creative"}).into(),
                     managed:w.managed,
                 }).collect::<Vec<_>>();
-                model::solo(&prefs,&labels,list,selected_index,recreate.is_some())
+                model::solo_filtered(&prefs,&labels,&matching,list,selected_index,recreate.is_some(),&caret(Field::Search,&query))
             }
             Page::Create=>model::create_seeded(&prefs,&caret(Field::Name,&name),survival,store::valid_name(&name),&caret(Field::Seed,&seed_text),create_tab),
             Page::EditWorld=>model::edit_world(&prefs,&caret(Field::Name,&name),store::valid_name(&name)),
@@ -291,20 +332,26 @@ pub(super) async fn run() {
             _=>model::options_page(page,&prefs),
         };
         let hint=if !note.is_empty(){note.as_str()}else if editing.is_some(){
-            l.text("Enter — готово, Esc — отменить ввод","Enter — accept, Esc — cancel input")
+            l.text("Enter — готово, Esc — назад","Enter — accept, Esc — back")
         }else{""};
+        // Do not let an unarmed Enter confirm destructive intent. The actual
+        // visible Cancel button gets default keyboard focus in this dialog.
+        if page==Page::DeleteConfirm && input.focus.is_none(){
+            input.focus=rows.iter().position(|r|r.action==Some(Action::Back));
+        }
         let (mut visual,mut action)=input.frame(&rows,&layout,!editing_now);
         if leaving_tab{
-            let current=rows.iter().position(|r|r.action==Some(if old_field==Some(Field::Seed){Action::Seed}else{Action::Name}));
+            let current=old_field.and_then(|field|rows.iter().position(|r|r.action==Some(field.action())));
             input.focus=model::tab(&rows,current,is_key_down(KeyCode::LeftShift)||is_key_down(KeyCode::RightShift));
             visual.focus=input.focus;
-            action=input.focus.and_then(|i|rows.get(i)).and_then(|r|r.action).filter(|a|matches!(a,Action::Name|Action::Seed));
+            action=input.focus.and_then(|i|rows.get(i)).and_then(|r|r.action).filter(|a|matches!(a,Action::Name|Action::Seed|Action::WorldSearch));
         }
         theme::render(&fonts,&layout,page,l,&rows,visual,hint);
+        if page==Page::Solo{theme::solo_list_status(&fonts,&layout,l,list,matching.len());}
+        if page==Page::DeleteConfirm{theme::delete_text(&fonts,&layout,l,selected_snapshot.as_ref().map_or("",|w|w.name.as_str()));}
         if page==Page::Packs{theme::pack_lines(&fonts,&layout,&packs.lines(l));}
-        if !consumed_escape&&is_key_pressed(KeyCode::Escape)&&!editing_now{
-            action=Some(if page==Page::Title{Action::Exit}else{Action::Back});
-        }
+        if let Some(tab)=shortcut{action=Some(Action::Tab(tab));}
+        if escape{action=model::escape_action(page);}
         // Publish geometry only after the ordinary rendered frame is presented.
         next_frame().await;
         theme::publish_probe();
@@ -314,21 +361,32 @@ pub(super) async fn run() {
             Some(Action::Exit)=>return,
             Some(Action::Back)=>{
                 if nav.back(){note.clear();input=Input::default();editing=None;selected_snapshot=None;
-                    if nav.page()==Page::Solo{rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));}
+                    if nav.page()==Page::Solo{
+                        if rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l)&&named.is_empty(){
+                            select_page_or_first_create(&mut nav,0);reset_creation(l,&mut name,&mut seed_text,&mut survival,&mut create_tab);query.clear();
+                        }
+                        recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));
+                    }
                 }
             }
             Some(Action::Open(Page::Bindings))=>{bindings::open(&fonts,prefs,&key_path).await;input=Input::default();}
             Some(Action::Open(p))=>{
-                nav.open(p);note.clear();input=Input::default();editing=None;
-                if p==Page::Packs{packs.refresh();}
-                if p==Page::Solo{rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));}
-                if p==Page::Create{
-                    seed_text.clear();name=l.text("Новый мир","New World").into();survival=true;create_tab=CreateTab::Game;
+                note.clear();input=Input::default();editing=None;
+                if p==Page::Solo{
+                    list=0;query.clear();selected=None;recreate=None;
+                    if rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l){
+                        select_page_or_first_create(&mut nav,named.len());
+                        if nav.page()==Page::Create{reset_creation(l,&mut name,&mut seed_text,&mut survival,&mut create_tab);}
+                    }
+                }else{
+                    nav.open(p);
+                    if p==Page::Packs{packs.refresh();}
+                    if p==Page::Create{reset_creation(l,&mut name,&mut seed_text,&mut survival,&mut create_tab);}
                 }
             }
             Some(Action::Named(i))=>{
                 if let Some(w)=named.get(i){
-                    selected=Some(w.path.clone());note.clear();
+                    selected=Some(w.path.clone());note.clear();editing=None;
                     recreate=recreate_for(&paths,w,l);
                 }
             }
@@ -342,7 +400,10 @@ pub(super) async fn run() {
                         play=Some((p,if w.survival{Mode::Survival}else{Mode::Creative}));
                     }else{
                         note=l.text("Выбранный мир недоступен","The selected world is no longer available").into();
-                        rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));
+                        if rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l)&&named.is_empty(){
+                            select_page_or_first_create(&mut nav,0);reset_creation(l,&mut name,&mut seed_text,&mut survival,&mut create_tab);query.clear();
+                        }
+                        recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));
                     }
                 }
             }
@@ -377,17 +438,14 @@ pub(super) async fn run() {
                         Ok(())=>{
                             if action==Some(Action::ConfirmDelete){selected=None;}
                             selected_snapshot=None;editing=None;nav.back();input=Input::default();note.clear();
-                            rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l);recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));
+                            if rescan(&paths,&mut named,&mut list,&mut selected,&mut note,l)&&named.is_empty(){
+                                select_page_or_first_create(&mut nav,0);reset_creation(l,&mut name,&mut seed_text,&mut survival,&mut create_tab);query.clear();
+                            }
+                            recreate=selected.as_ref().and_then(|p|named.iter().find(|w|&w.path==p)).and_then(|w|recreate_for(&paths,w,l));
                         }
                         Err(_)=>note=l.text("Мир не изменён. Повторите попытку после закрытия мира.","World unchanged. Close any open copy and try again.").into(),
                     }
                 }
-            }
-            Some(Action::ListPage(delta))=>{
-                list=list.saturating_add_signed(isize::from(delta)).min(named.len().saturating_sub(1)/model::NAMED_PAGE);
-                // Hidden rows are never treated as the visible selection.
-                if selected_index.is_some_and(|i|i/model::NAMED_PAGE!=list){selected=None;recreate=None;}
-                input=Input::default();
             }
             Some(Action::SetLang(_)|Action::Fov|Action::Scale|Action::ToggleViewBobbing)=>{
                 let mut candidate=prefs;
@@ -405,11 +463,10 @@ pub(super) async fn run() {
                     Err(_)=>l.text("Не удалось открыть папку. Путь указан выше.","Could not open folder. See the path above.").into(),
                 };
             }
-            Some(Action::Name|Action::Seed)=>{
-                let field=if action==Some(Action::Seed){Field::Seed}else{Field::Name};
+            Some(Action::Name|Action::Seed|Action::WorldSearch)=>{
+                let field=match action{Some(Action::Seed)=>Field::Seed,Some(Action::WorldSearch)=>Field::Search,_=>Field::Name};
                 if !editing.as_ref().is_some_and(|e|e.field==field){
-                    let original=if field==Field::Seed{seed_text.clone()}else{name.clone()};
-                    editing=Some(TextEdit{field,original,replace:true});
+                    editing=Some(TextEdit{field,replace:true});
                 }
                 input.focus=rows.iter().position(|r|r.action==action);
                 input.arm=None;
@@ -444,4 +501,22 @@ pub(super) async fn run() {
         }
         if nav.page()!=page{eprintln!("Atomic client menu screen: {:?}",nav.page());}
     }
+}
+
+
+#[cfg(test)]
+#[test]
+fn first_and_last_world_selector_routes_have_the_real_parent(){
+    let mut nav=Nav::new(Page::Title);
+    select_page_or_first_create(&mut nav,0);
+    assert_eq!(nav.page(),Page::Create);
+    assert!(nav.back());assert_eq!(nav.page(),Page::Title);
+    select_page_or_first_create(&mut nav,1);
+    assert_eq!(nav.page(),Page::Solo);
+    nav.open(Page::Create);assert!(nav.back());assert_eq!(nav.page(),Page::Solo);
+    // Last confirmed retirement returns to the selector, which now bypasses
+    // its empty list. Cancel returns to Title, not a dead empty screen.
+    select_page_or_first_create(&mut nav,0);
+    assert_eq!(nav.page(),Page::Create);assert!(nav.back());assert_eq!(nav.page(),Page::Title);
+    assert!(!nav.back());
 }

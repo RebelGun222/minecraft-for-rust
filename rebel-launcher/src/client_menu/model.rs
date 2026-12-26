@@ -53,6 +53,7 @@ pub enum Action {
     ToggleViewBobbing,
     Name,
     Seed,
+    WorldSearch,
     CycleMode,
     Create,
     LoadRules,
@@ -99,6 +100,7 @@ impl Label {
 pub enum Symbol {
     Language,
     Access,
+    Friends,
 }
 #[derive(Clone)]
 pub struct Row {
@@ -299,58 +301,80 @@ fn back() -> Row {
         Some(Action::Back),
     )
 }
+/// The ordinary Title does not close the application on Escape. A first
+/// Singleplayer visit bypasses Select World only after a successful scan.
+pub fn escape_action(page:Page)->Option<Action>{
+    (page!=Page::Title).then_some(Action::Back)
+}
+pub fn singleplayer_target(world_count:usize)->Page{
+    if world_count==0{Page::Create}else{Page::Solo}
+}
+impl CreateTab{
+    pub fn step(self,reverse:bool)->Self{
+        let tabs=[Self::Game,Self::World,Self::More];
+        let i=tabs.iter().position(|&t|t==self).unwrap();
+        tabs[(i+if reverse{2}else{1})%3]
+    }
+    pub fn numbered(i:usize)->Option<Self>{
+        [Self::Game,Self::World,Self::More].get(i).copied()
+    }
+}
 pub fn title(_: &Options) -> Vec<Row> {
     use Action::*;
+    // Three main actions, centered icon row, then two equal footer actions.
+    // Local art and spacing; not a reproduction of protected UI sprites.
     vec![
-        Row::new(center(149.),"Одиночная игра","Singleplayer",Some(Open(Page::Solo))).id("title.singleplayer"),
-        Row::new(center(186.),"Сетевая игра","Multiplayer",None).id("title.multiplayer"),
-        Row::new(center(223.),"Realms","Realms",None).id("title.realms"),
-        Row::new(rect(100.,265.,31.,30.),"Язык","Language",Some(Open(Page::Language))).icon(Symbol::Language).id("title.language"),
-        Row::new(rect(138.,265.,98.,30.),"Настройки…","Options…",Some(Open(Page::Settings))).id("title.settings"),
-        Row::new(rect(244.,265.,98.,30.),"Выйти","Quit Game",Some(Exit)).id("title.quit"),
-        Row::new(rect(349.,265.,31.,30.),"Доступность","Accessibility",Some(Open(Page::Accessibility))).icon(Symbol::Access).id("title.accessibility"),
-        Row::new(rect(386.,149.,76.,29.),"Друзья","Friends",None).id("title.friends"),
+        Row::new(center(126.),"Одиночная игра","Singleplayer",Some(Open(Page::Solo))).id("title.singleplayer"),
+        Row::new(center(164.),"Сетевая игра","Multiplayer",None).id("title.multiplayer"),
+        Row::new(center(202.),"Minecraft Realms","Minecraft Realms",None).id("title.realms"),
+        Row::new(rect(191.,240.,30.,30.),"Друзья","Friends",None).icon(Symbol::Friends).id("title.friends"),
+        Row::new(rect(225.,240.,30.,30.),"Смена языка","Language...",Some(Open(Page::Language))).icon(Symbol::Language).id("title.language"),
+        Row::new(rect(259.,240.,30.,30.),"Специальные возможности","Accessibility Settings...",Some(Open(Page::Accessibility))).icon(Symbol::Access).id("title.accessibility"),
+        Row::new(rect(100.,278.,136.,30.),"Настройки...","Options...",Some(Open(Page::Settings))).id("title.settings"),
+        Row::new(rect(244.,278.,136.,30.),"Выйти из игры","Quit Game",Some(Exit)).id("title.quit"),
     ]
 }
-pub const NAMED_PAGE: usize = 4;
-/// An actual existing save row. The UI controls never create a starter
-/// world implicitly or open a practice room in normal Singleplayer.
+pub const NAMED_PAGE: usize=4;
+pub const SOLO_LIST:Rect=Rect::new(36.,110.,408.,136.);
+/// An actual existing save row; filtering does not change its absolute index.
 #[derive(Clone,Debug)]
 pub struct WorldRow {pub name:String,pub detail:String,pub managed:bool}
-pub fn solo(options:&Options,named:&[WorldRow],list:usize,selected:Option<usize>,can_recreate:bool)->Vec<Row>{
+pub fn world_matches(name:&str,folder:&str,query:&str)->bool{
+    let q=query.to_lowercase();
+    name.to_lowercase().contains(&q)||folder.to_lowercase().contains(&q)
+}
+pub fn list_scroll(start:usize,matching_count:usize,delta:i32)->usize{
+    start.saturating_add_signed(delta as isize).min(matching_count.saturating_sub(NAMED_PAGE))
+}
+pub fn solo_filtered(options:&Options,named:&[WorldRow],matching:&[usize],start:usize,selected:Option<usize>,can_recreate:bool,query:&str)->Vec<Row>{
     use Action::*;
     let l=options.lang;
-    let mut rows=Vec::new();
-    if named.is_empty(){
-        rows.push(Row::new(rect(36.,92.,408.,62.),"Нет сохранённых миров","No saved worlds",None)
-            .value(l.text("Создайте новый мир, чтобы начать игру","Create a new world to start playing")).id("solo.empty"));
-    }else{
-        for (i,world) in named.iter().enumerate().skip(list*NAMED_PAGE).take(NAMED_PAGE){
-            rows.push(Row::new(rect(36.,77.+(i%NAMED_PAGE) as f32*36.,408.,32.),"Мир","World",Some(Named(i)))
+    let mut rows=vec![Row::new(rect(100.,77.,280.,27.),"Поиск...","Search...",Some(WorldSearch))
+        .value(query).id("solo.search")];
+    let displayed=matching.iter().skip(start).take(NAMED_PAGE);
+    for (row,&i) in displayed.enumerate(){
+        if let Some(world)=named.get(i){
+            rows.push(Row::new(rect(42.,110.+row as f32*34.,390.,32.),"Мир","World",Some(Named(i)))
                 .custom(world.name.as_str()).value(world.detail.as_str()).selected(selected==Some(i)).id(format!("solo.world.{i}")));
         }
     }
-    let mut prev=Row::new(rect(36.,224.,105.,22.),"Предыдущая","Previous",Some(ListPage(-1))).id("solo.prev");
-    let mut next=Row::new(rect(339.,224.,105.,22.),"Следующая","Next",Some(ListPage(1))).id("solo.next");
-    prev.enabled=list>0;
-    next.enabled=(list+1)*NAMED_PAGE<named.len();
-    if !named.is_empty(){
-        rows.push(prev);
-        rows.push(next);
-    }
-    let chosen=selected.and_then(|i|named.get(i));
+    let chosen=selected.filter(|i|matching.iter().skip(start).take(NAMED_PAGE).any(|v|v==i)).and_then(|i|named.get(i));
     let managed=chosen.is_some_and(|w|w.managed);
     let mut play=Row::new(rect(36.,251.,200.,30.),"Играть в выбранном мире","Play Selected World",Some(PlaySelected)).id("solo.play");
     play.enabled=chosen.is_some();
     rows.push(play);
     rows.push(Row::new(rect(244.,251.,200.,30.),"Создать новый мир","Create New World",Some(Open(Page::Create))).id("solo.create"));
-    let mut edit=Row::new(rect(36.,288.,96.,30.),"Изменить","Edit",Some(EditSelected)).id("solo.edit");
+    let mut edit=Row::new(rect(36.,288.,96.,30.),"Настроить","Edit",Some(EditSelected)).id("solo.edit");
     let mut delete=Row::new(rect(140.,288.,96.,30.),"Удалить","Delete",Some(DeleteSelected)).id("solo.delete");
     edit.enabled=managed;delete.enabled=managed;
-    let recreate=Row::new(rect(244.,288.,96.,30.),"Пересоздать","Re-create",Some(RecreateSelected)).id("solo.recreate");
+    let recreate=Row::new(rect(244.,288.,96.,30.),"Пересоздать","Re-Create",Some(RecreateSelected)).id("solo.recreate");
     rows.extend([edit,delete,if managed&&can_recreate{recreate}else if chosen.is_some(){recreate.disabled().value(l.text("Недоступно","Unavailable"))}else{recreate.disabled()},
-        Row::new(rect(348.,288.,96.,30.),"Отмена","Cancel",Some(Back)).id("solo.back")]);
+        Row::new(rect(348.,288.,96.,30.),"Назад","Back",Some(Back)).id("solo.back")]);
     rows
+}
+// Compatibility wrapper for menu-model tests, using the ordinary unfiltered list.
+pub fn solo(o:&Options,named:&[WorldRow],start:usize,selected:Option<usize>,can_recreate:bool)->Vec<Row>{
+    solo_filtered(o,named,&(0..named.len()).collect::<Vec<_>>(),start,selected,can_recreate,"")
 }
 pub fn create_seeded(o:&Options,name:&str,survival:bool,valid:bool,seed:&str,tab:CreateTab)->Vec<Row>{
     use Action::*;
@@ -358,23 +382,26 @@ pub fn create_seeded(o:&Options,name:&str,survival:bool,valid:bool,seed:&str,tab
     let mut rows=vec![
         Row::new(rect(36.,77.,132.,28.),"Игра","Game",Some(Tab(CreateTab::Game))).selected(tab==CreateTab::Game).id("create.tab.game"),
         Row::new(rect(174.,77.,132.,28.),"Мир","World",Some(Tab(CreateTab::World))).selected(tab==CreateTab::World).id("create.tab.world"),
-        Row::new(rect(312.,77.,132.,28.),"Дополнительно","More",Some(Tab(CreateTab::More))).selected(tab==CreateTab::More).id("create.tab.more"),
+        Row::new(rect(312.,77.,132.,28.),"Прочее","More",Some(Tab(CreateTab::More))).selected(tab==CreateTab::More).id("create.tab.more"),
     ];
     match tab{
         CreateTab::Game=>rows.extend([
-            Row::new(rect(36.,119.,408.,38.),"Имя мира","World Name",Some(Name)).value(name).id("create.name"),
-            Row::new(rect(36.,168.,408.,38.),"Режим игры","Game Mode",Some(CycleMode)).value(if survival{l.text("Выживание","Survival")}else{l.text("Творческий","Creative")}).id("create.mode"),
-            Row::new(rect(36.,217.,408.,38.),"Сложность","Difficulty",None).value(l.text("Обычная · фиксирована","Normal · fixed")).id("create.difficulty"),
+            Row::new(rect(100.,115.,280.,37.),"Название мира","World Name",Some(Name)).value(name).id("create.name"),
+            Row::new(rect(100.,160.,280.,34.),"Режим игры","Game Mode",Some(CycleMode)).value(if survival{l.text("Выживание","Survival")}else{l.text("Творческий","Creative")}).id("create.mode"),
+            Row::new(rect(100.,201.,280.,34.),"Сложность","Difficulty",None).value(l.text("Нормальная · не настраивается","Normal · fixed")).id("create.difficulty"),
+            Row::new(rect(100.,242.,280.,34.),"Использование читов","Allow Commands",None).id("create.commands"),
         ]),
         CreateTab::World=>rows.extend([
-            Row::new(rect(36.,119.,408.,42.),"Сид мира","World Seed",Some(Seed)).value(if seed.is_empty(){l.text("Случайно","Random")}else{seed}).id("create.seed"),
-            Row::new(rect(36.,172.,408.,38.),"Тип мира","World Type",None).value(l.text("Обычный · фиксирован","Default · fixed")).id("create.worldtype"),
-            Row::new(rect(36.,221.,408.,38.),"Генерировать структуры","Generate Structures",None).id("create.structures"),
+            Row::new(rect(36.,115.,200.,34.),"Тип мира","World Type",None).value(l.text("Нормальный · фиксирован","Default · fixed")).id("create.worldtype"),
+            Row::new(rect(244.,115.,200.,34.),"Настроить","Customize",None).id("create.customize"),
+            Row::new(rect(36.,157.,408.,38.),"Ключ для генератора мира","World Seed",Some(Seed)).value(if seed.is_empty(){l.text("Случайно","Random")}else{seed}).id("create.seed"),
+            Row::new(rect(36.,203.,408.,32.),"Генерация строений","Generate Structures",None).id("create.structures"),
+            Row::new(rect(36.,242.,408.,32.),"Бонусный сундук","Bonus Chest",None).id("create.bonus_chest"),
         ]),
         CreateTab::More=>rows.extend([
-            Row::new(rect(36.,119.,408.,38.),"Игровые правила","Game Rules",None).id("create.gamerules"),
-            Row::new(rect(36.,168.,408.,38.),"Наборы данных","Data Packs",None).id("create.datapacks"),
-            Row::new(rect(36.,217.,408.,38.),"Разрешить команды","Allow Commands",None).id("create.commands"),
+            Row::new(rect(100.,119.,280.,38.),"Игровые правила","Game Rules",None).id("create.gamerules"),
+            Row::new(rect(100.,168.,280.,38.),"Эксперименты","Experiments",None).id("create.experiments"),
+            Row::new(rect(100.,217.,280.,38.),"Наборы данных","Data Packs",None).id("create.datapacks"),
         ]),
     }
     let make=Row::new(rect(36.,288.,200.,30.),"Создать новый мир","Create New World",Some(Create)).id("create.commit");
@@ -383,22 +410,18 @@ pub fn create_seeded(o:&Options,name:&str,survival:bool,valid:bool,seed:&str,tab
     rows
 }
 pub fn create(o:&Options,name:&str,survival:bool,valid:bool)->Vec<Row>{create_seeded(o,name,survival,valid,"",CreateTab::Game)}
-pub fn edit_world(o:&Options,name:&str,valid:bool)->Vec<Row>{
+pub fn edit_world(_: &Options,name:&str,valid:bool)->Vec<Row>{
     let mut save=Row::new(rect(36.,288.,200.,30.),"Сохранить","Save",Some(Action::CommitEdit)).id("edit.save");
     save.enabled=valid;
     vec![
-        Row::new(rect(36.,118.,408.,42.),"Имя мира","World Name",Some(Action::Name)).value(name).id("edit.name"),
-        Row::new(rect(36.,182.,408.,38.),"Игра и данные мира сохраняются","Game and world data are preserved",None)
-            .value(o.lang.text("Изменяется только название","Only the display name changes")).id("edit.info"),
+        Row::new(rect(100.,118.,280.,42.),"Название мира","World Name",Some(Action::Name)).value(name).id("edit.name"),
         save,Row::new(rect(244.,288.,200.,30.),"Отмена","Cancel",Some(Action::Back)).id("edit.cancel")
     ]
 }
-pub fn delete_confirm(o:&Options,name:&str)->Vec<Row>{
+pub fn delete_confirm(_: &Options,_:&str)->Vec<Row>{
     vec![
-        Row::new(rect(36.,104.,408.,54.),"Удалить выбранный мир?","Remove the selected world?",None)
-            .custom(name).value(o.lang.text("Мир исчезнет из списка; файлы сохранены для восстановления","Removed from list; files kept for recovery")).id("delete.info"),
-        Row::new(rect(36.,288.,200.,30.),"Отмена","Cancel",Some(Action::Back)).id("delete.cancel"),
-        Row::new(rect(244.,288.,200.,30.),"Удалить","Delete",Some(Action::ConfirmDelete)).id("delete.confirm"),
+        Row::new(rect(36.,288.,200.,30.),"Удалить","Delete",Some(Action::ConfirmDelete)).id("delete.confirm"),
+        Row::new(rect(244.,288.,200.,30.),"Отмена","Cancel",Some(Action::Back)).id("delete.cancel"),
     ]
 }
 type Entry = (&'static str, &'static str, Option<Action>);
@@ -632,7 +655,7 @@ pub fn heading(p: Page) -> Label {
         Page::Title => ("Главное меню", "Main Menu"),
         Page::Solo => ("Выбор мира", "Select World"),
         Page::Create => ("Создать новый мир", "Create New World"),
-        Page::EditWorld => ("Изменить мир","Edit World"),
+        Page::EditWorld => ("Настройка мира","Edit World"),
         Page::DeleteConfirm => ("Удаление мира","Delete World"),
         Page::Settings => ("Настройки", "Options"),
         Page::Graphics => ("Графика", "Video Settings"),
