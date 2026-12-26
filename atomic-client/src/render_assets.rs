@@ -715,7 +715,7 @@ mod shared_tests {
             assert_eq!(equipment_pixels(&art, path).unwrap().rgba.dimensions(), (64,64));
             count += 1;
         }
-        assert_eq!(count, 53);
+        assert_eq!(count, 55);
         let path = "item/diamond_sword.png";
         fs::write(home.path().join("textures").join(path), rgba_png(71)).unwrap();
         let custom = equipment_pixels(&art, path).unwrap().rgba;
@@ -1090,6 +1090,7 @@ mod coverage_atelier {
                 assert_eq!((px.source, px.rgba.dimensions()), (Source::Own, (64,64)));
                 "original-resource-sprite"
             } else if item_visual(id).is_some() {"ore-cube-surface"}
+            else if matches!(name,"bowl"|"mushroom_stew") && crate::atelier264::ICONS.lines().any(|k|k==format!("item/{name}.png")) {"original-food-sprite"}
             else if crate::atelier264::ICONS.lines().any(|k|k==format!("item/{name}.png")) {"original-equipment-sprite"}
             else if id=="minecraft:cobblestone_slab" {"legacy-slab"}
             else if catalog().item_from_java(id).is_some_and(|i|catalog().item(i).place.is_some()) {"legacy-3d-block"}
@@ -1099,6 +1100,7 @@ mod coverage_atelier {
         }
         assert_eq!(classifications.values().sum::<usize>(),1686);
         assert_eq!(classifications.get("original-equipment-sprite"),Some(&53));
+        assert_eq!(classifications.get("original-food-sprite"),Some(&2));
         assert_eq!(classifications.get("original-resource-sprite"),Some(&16));
         assert_eq!(classifications.get("ore-cube-surface"),Some(&14));
         assert_eq!(stations.len(),4);

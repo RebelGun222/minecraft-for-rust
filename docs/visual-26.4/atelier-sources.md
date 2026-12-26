@@ -154,3 +154,36 @@ ROW 4: DIAMOND helmet, diamond chestplate, diamond leg armor, pair of diamond bo
 ROW 5: BLACKENED ALLOY helmet, blackened alloy chestplate, blackened alloy leg armor, pair of blackened alloy boots. Very dark obsidian gunmetal with smoky violet bevels and thin lavender glints, tiny rose-gold studs.
 Use 4 columns by 5 rows of evenly spaced icons to fill portrait canvas.
 ```
+
+## food.png · 128×64
+
+Two original Atomic inventory cutouts, created specifically for the ordinary
+mushroom stew acquisition/use/remainder loop. This sheet does not import or
+trace any external game texture or change the previously released 207
+cells. Image generation was unavailable (usage limit); this pair was
+directly authored as new SVG polygons, with deliberate angular clusters,
+a shared carved warm-wood vessel, dark cavity and a painted amber/wine
+mushroom filling. The existing Atomic loot palette was the style reference;
+none of its pixels were added to the new sheet. Both objects share a
+silhouette exactly, while only the inset interior differs.
+
+* Editable source: [food-pair.svg](../../tools/atelier-food264/food-pair.svg)
+  SHA-256 `b38ab2370c5fe83ead498c287657f221f828b3a3e422f27b20c4d19915f960fd`.
+* Packed texture: `atomic-client/assets/atelier/food.png`,
+  SHA-256 `958d93a154202af60ebed619bbaf06dd5c5c92bc759e3b10eaf068d9ac698858`.
+* Left cell is `item/bowl.png`; right cell is `item/mushroom_stew.png`.
+  Repack to a **new** path using
+  `python tools/atelier-food264/pack.py /tmp/atomic-food-repacked.png`
+  (Inkscape native rasterization, Pillow binary-alpha cutout). The source
+  and PNG are checked in; normal game builds require neither tool.
+* Existing two-dimensional inventory/hotbar and three-dimensional
+  relief/drop systems resolve these IDs via the same registered sprites
+  as the other Atelier items. This is art coverage, not a claim of
+  functional parity.
+
+At nearest-neighbour icon sizes 16/24/32/64, respectively, the exact common
+opaque area is 97/219/387/1557 pixels. The stew is materially distinct from the
+empty bowl in 21/48/84/336 of those pixels (sum of absolute channel
+differences greater than 100). At those sizes the existing copper ingot has
+92/209/366/1472 solid pixels. CPU metrics and source review are not an
+in-game screenshot or a rendering test on the user's hardware.

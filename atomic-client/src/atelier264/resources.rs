@@ -10,7 +10,7 @@ struct Sheet {
     decoded: OnceLock<RgbaImage>,
 }
 
-static SHEETS: [Sheet; 10] = [
+static SHEETS: [Sheet; 11] = [
     Sheet {
         png: include_bytes!("../../assets/atelier/terrain.png"),
         paths: &[
@@ -253,6 +253,11 @@ static SHEETS: [Sheet; 10] = [
         decoded: OnceLock::new(),
     },
     Sheet {
+        png: include_bytes!("../../assets/atelier/food.png"),
+        paths: &["item/bowl.png", "item/mushroom_stew.png"],
+        decoded: OnceLock::new(),
+    },
+    Sheet {
         png: include_bytes!("../../assets/atelier/armor.png"),
         paths: &[
             "item/copper_helmet.png",
@@ -307,6 +312,30 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
+    fn forest_bowl_pair_has_one_contour_and_readable_contents_at_game_sizes() {
+        let empty = pixels("item/bowl.png").unwrap();
+        let full = pixels("item/mushroom_stew.png").unwrap();
+        let ingot = pixels("item/copper_ingot.png").unwrap();
+        for side in [16, 24, 32, 64] {
+            let size = |tile: &RgbaImage| image::imageops::resize(tile, side, side, image::imageops::Nearest);
+            let a = size(&empty);
+            let b = size(&full);
+            let c = size(&ingot);
+            let silhouette = |tile: &RgbaImage| tile.pixels().filter(|p| p[3] == 255).count();
+            let n = silhouette(&a);
+            assert_eq!(n, silhouette(&b));
+            // No visible halo/black rectangle, and comparable occupied area to a
+            // small metallic sprite from the existing Atelier collection.
+            assert!(n >= silhouette(&c) / 2 && n <= silhouette(&c) * 2);
+            assert!(a.pixels().zip(b.pixels()).all(|(p, q)| p[3] == q[3]));
+            let differences = a.pixels().zip(b.pixels()).filter(|(p,q)| {
+                p[3]==255 && p.0[..3].iter().zip(q.0[..3].iter()).map(|(x,y)| x.abs_diff(*y) as u16).sum::<u16>() > 100
+            }).count();
+            assert!(differences * 7 >= n, "{side}px: insufficient center contrast: {differences}/{n}");
+        }
+    }
+
+    #[test]
     fn distinct_cards_have_clean_boundaries_and_visible_small_silhouettes() {
         let mut paths = BTreeSet::new();
         let mut unique = BTreeSet::new();
@@ -348,7 +377,7 @@ mod tests {
             paths.iter().filter(|p| p.starts_with("block/")).count(),
             138
         );
-        assert_eq!(paths.iter().filter(|p| p.starts_with("item/")).count(), 69);
+        assert_eq!(paths.iter().filter(|p| p.starts_with("item/")).count(), 71);
         assert!(pixels("block/../stone.png").is_none());
     }
 }

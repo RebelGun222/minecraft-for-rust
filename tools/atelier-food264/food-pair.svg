@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="64" viewBox="0 0 128 64">
+  <title>Atomic · forestware: hollow bowl and mushroom stew</title>
+  <desc>Original hand-authored geometry. Both icons use the exact same carved vessel silhouette.</desc>
+  <defs>
+    <clipPath id="cavity"><path d="M13 26 15 22 22 18 30 17 39 18 47 21 51 25 49 29 43 32 33 34 24 33 17 30Z"/></clipPath>
+    <g id="bowl" stroke-linejoin="round" shape-rendering="crispEdges">
+      <!-- One contiguous dark silhouette; rim, turned foot, and angular stave facets. -->
+      <path fill="#291b19" d="M7 24 9 20 15 16 23 13 33 12 44 14 52 18 57 23 57 29 54 36 49 43 45 46 45 49 40 53 25 53 19 50 18 46 13 42 9 34 6 29Z"/>
+      <path fill="#57321e" d="M9 28 16 34 24 37 37 38 48 35 55 28 53 36 48 43 41 47 25 48 18 44 12 36Z"/>
+      <path fill="#7b4829" d="M9 28 16 34 21 36 25 46 18 43 13 36Z"/>
+      <path fill="#aa6835" d="M16 33 25 36 29 46 25 48 20 44Z"/>
+      <path fill="#92562e" d="M25 35 35 37 34 47 29 48Z"/>
+      <path fill="#6f3d28" d="M35 37 43 36 40 45 34 48Z"/>
+      <path fill="#4b2d23" d="M43 35 51 32 47 41 41 45Z"/>
+      <path fill="#e4b174" d="M13 33 20 37 24 38 24 40 20 39 14 36Z"/>
+      <!-- Carved ring along the exterior, fine facets instead of random noise. -->
+      <path fill="#c58a4e" d="M15 39 22 42 30 43 32 44 25 45 19 43Z"/>
+      <path fill="#4c2a1d" d="M20 41 27 43 33 43 37 41 44 40 44 42 38 44 34 46 27 46 22 44Z"/>
+      <path fill="#ab6d3c" d="M28 38 31 39 33 39 34 40 30 41 28 40Z"/>
+      <path fill="#b77947" d="M37 41 43 39 45 37 47 37 44 41 39 42Z"/>
+      <path fill="#442820" d="M21 47 27 49 37 49 44 46 44 49 39 51 25 52 21 50Z"/>
+      <path fill="#8c5b38" d="M22 49 28 50 36 50 39 49 37 51 27 51Z"/>
+      <path fill="#4c3024" d="M8 24 10 20 17 17 24 14 33 13 43 15 51 19 55 24 55 29 51 32 43 35 33 37 23 35 14 32 8 29Z"/>
+      <!-- Thick rim catchlights. -->
+      <path fill="#ba7540" d="M8 25 12 21 18 17 28 15 36 15 45 17 53 22 55 25 52 30 44 34 33 36 23 34 14 31 9 28Z"/>
+      <path fill="#edc48a" d="M9 24 13 21 20 17 29 15 34 15 33 17 23 18 17 21 13 25 10 26Z"/>
+      <path fill="#d29756" d="M34 15 44 17 51 20 54 24 51 26 48 22 43 19 36 17Z"/>
+      <path fill="#321e19" d="M13 26 15 22 22 18 30 17 39 18 47 21 51 25 49 29 43 32 33 34 24 33 17 30Z"/>
+      <path fill="#58402e" d="M15 26 20 23 29 21 36 22 43 25 46 28 42 31 32 33 24 32 18 29Z"/>
+      <path fill="#795136" d="M19 28 26 25 34 25 39 27 40 29 33 31 26 31 21 30Z"/>
+      <path fill="#3d291e" d="M25 29 31 27 36 27 38 29 32 31 27 30Z"/>
+      <path fill="#f0c78b" d="M10 27 15 30 22 32 30 33 34 33 33 35 23 34 15 32 10 29Z"/>
+      <path fill="#bd834b" d="M34 33 42 31 49 28 52 25 54 25 52 29 44 33 34 36Z"/>
+    </g>
+    <g id="stew" clip-path="url(#cavity)" shape-rendering="crispEdges">
+      <path fill="#d18e45" d="M13 24 20 20 29 18 39 19 47 22 51 25 49 30 42 33 33 34 23 33 16 30Z"/>
+      <path fill="#f2b75e" d="M15 25 22 21 31 20 38 21 46 24 45 28 39 30 30 31 20 29Z"/>
+      <path fill="#b56c35" d="M17 29 22 28 29 30 38 29 46 27 49 29 41 33 31 34 23 32Z"/>
+      <path fill="#ffd58a" d="M18 24 22 22 25 22 25 24 21 26 18 26 M38 26 42 25 45 27 41 28Z"/>
+      <!-- Dark forest mushroom, cap sculpted in clusters with a small pale stem. -->
+      <path fill="#6a332b" d="M19 24 21 20 25 19 29 20 31 22 31 25 26 27 23 27 19 26Z"/>
+      <path fill="#9e4d37" d="M20 23 22 20 26 20 29 22 28 24 24 25 21 25Z"/>
+      <path fill="#e29d62" d="M21 21 25 20 27 21 26 22 22 22Z"/>
+      <path fill="#e6c995" d="M24 25 27 25 27 29 24 29Z"/>
+      <path fill="#a77952" d="M26 26 27 27 27 29 26 29Z"/>
+      <!-- A second, wine-purple cap on the right. -->
+      <path fill="#542b3c" d="M35 24 38 21 42 21 46 24 46 26 43 28 40 28 36 27 34 26Z"/>
+      <path fill="#99505a" d="M36 24 38 22 42 22 45 24 42 26 37 26Z"/>
+      <path fill="#db8c82" d="M37 23 40 22 42 23 40 24Z"/>
+      <path fill="#e8cba0" d="M39 26 42 26 41 30 38 30Z"/>
+      <path fill="#7d4b32" d="M29 28 32 26 35 27 36 29 33 30 30 30Z"/>
+      <path fill="#ffe1a1" d="M30 24 33 23 35 24 34 25 31 25 M33 31 36 30 38 31 35 32Z"/>
+    </g>
+  </defs>
+  <use xlink:href="#bowl"/>
+  <g transform="translate(64 0)">
+    <use xlink:href="#bowl"/>
+    <use xlink:href="#stew"/>
+  </g>
+</svg>

@@ -1028,7 +1028,7 @@ minecraft:turtle_scute	no-dedicated-stock-icon
 minecraft:armadillo_scute	no-dedicated-stock-icon
 minecraft:wolf_armor	no-dedicated-stock-icon
 minecraft:flint_and_steel	no-dedicated-stock-icon
-minecraft:bowl	no-dedicated-stock-icon
+minecraft:bowl	original-food-sprite
 minecraft:apple	no-dedicated-stock-icon
 minecraft:bow	no-dedicated-stock-icon
 minecraft:arrow	no-dedicated-stock-icon
@@ -1083,7 +1083,7 @@ minecraft:netherite_pickaxe	original-equipment-sprite
 minecraft:netherite_axe	original-equipment-sprite
 minecraft:netherite_hoe	original-equipment-sprite
 minecraft:stick	original-resource-sprite
-minecraft:mushroom_stew	no-dedicated-stock-icon
+minecraft:mushroom_stew	original-food-sprite
 minecraft:string	no-dedicated-stock-icon
 minecraft:feather	no-dedicated-stock-icon
 minecraft:gunpowder	no-dedicated-stock-icon

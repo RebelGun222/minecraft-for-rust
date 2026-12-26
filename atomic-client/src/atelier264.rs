@@ -31,7 +31,7 @@ mod tests {
     #[test]
     fn every_existing_material_and_equipment_key_has_64px_art() {
         let surfaces = include_str!("../assets/atelier/keys.txt");
-        for (keys, count) in [(surfaces, 122), (ICONS, 56)] {
+        for (keys, count) in [(surfaces, 122), (ICONS, 58)] {
             assert_eq!(keys.lines().count(), count);
             for key in keys.lines() {
                 assert_eq!(resources::pixels(key).expect(key).dimensions(), (64, 64));

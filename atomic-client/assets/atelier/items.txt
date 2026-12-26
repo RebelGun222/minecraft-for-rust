@@ -1,3 +1,4 @@
+item/bowl.png
 item/copper_axe.png
 item/copper_boots.png
 item/copper_chestplate.png
@@ -34,6 +35,7 @@ item/iron_leggings.png
 item/iron_pickaxe.png
 item/iron_shovel.png
 item/iron_sword.png
+item/mushroom_stew.png
 item/netherite_axe.png
 item/netherite_boots.png
 item/netherite_chestplate.png
