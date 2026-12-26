@@ -51,3 +51,20 @@ Coordinates in the 320×232 logical panel before scaling: boots slot center
 backpack centers (41 + 29(i % 9),130 + 26(i / 9 floor)). Viewport origin +
 panel scale are calculated by NormalLayout. No native equivalence or paired
 Java observation is implied by the headless tests.
+
+**Earned from nothing:** the ordinary seed-2 headless test starts at (2,1,3),
+uses the real look ray each time, mines three oak logs, crafts both pickaxes,
+and routes around the actual cave floor. It uses 478 collision movement frames
+and 96 successful digs, including the copper at (-15,-5,-15) and (-15,-6,-15).
+Four raw copper are smelted with three planks in a placed furnace. At the real
+bench four ingots become boots, then equip → save/reopen → return to bag.
+The 168 logical actions are checked against the native keyboard/mouse itinerary.
+Run the complete test locally:
+
+    cargo test --manifest-path atomic-client/Cargo.toml --locked --lib fresh_seed_2_earned_copper -- --nocapture
+
+The sibling native runner can import .github/atomic-loop-armor.py; its script
+requires a fresh ordinary world and the actual window. It fails on an intervening
+ray, inventory divergence or ambiguous pixels. The sprite reader can be tested
+on composites, but those are **not** native evidence; only successful OS driver
+runs and resulting original frames qualify.

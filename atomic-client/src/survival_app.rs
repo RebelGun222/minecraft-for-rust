@@ -2086,3 +2086,7 @@ mod interaction_boundary_tests {
     }
 
 }
+
+#[cfg(test)]
+#[path="seeded_armor_route_tests.rs"]
+mod seeded_armor_route_tests;
