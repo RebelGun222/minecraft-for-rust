@@ -91,11 +91,12 @@ def run(gui,win,log,out,win32,nav):
     earned=nav.save_and_reopen()
     actual=[i for i,stack in enumerate(earned["slots"]) if stack and stack["item"]=="atomic:crafting_table" and stack["count"]==1]
     assert actual==[2],("earned table not in the expected real slot",earned["slots"],earned.get("storage"))
-    def tap_use(seconds=.16):
-        nav.mouse("right",True)
-        try:time.sleep(seconds)
-        finally:nav.mouse("right",False)
-        time.sleep(.09)
+    from atomic_win_pointer import PhysicalPointer
+    pointer=PhysicalPointer(nav,win,out,win32,"food")
+    guard_aim=pointer.guard_aim
+    def real_use_down(label):pointer.down("right",label)
+    def real_use_up(label):pointer.up("right",label)
+    def tap_use(seconds=.16,label="tap"):pointer.tap("right",label,seconds)
     def ray_tag(slot,item,anchor,target):
         fmt=lambda cell: ",".join(map(str,cell))
         return f"Atomic placement ray: slot={slot} item={item} anchor={fmt(anchor)} neighbor={fmt(target)}"
@@ -130,8 +131,9 @@ def run(gui,win,log,out,win32,nav):
         if placement_status(2,"Crafting table",anchor,table,place_at):
             break
         # Fresh same-table evidence ensures no second placement after depletion.
+        guard_aim("earned-table",anchor)
         fresh_ray(tag,len(lines()),seconds=5)
-        tap_use(.23)
+        tap_use(.23,"earned-table")
         for _ in range(10):
             if placement_status(2,"Crafting table",anchor,table,place_at):
                 break
@@ -139,7 +141,8 @@ def run(gui,win,log,out,win32,nav):
     assert placement_status(2,"Crafting table",anchor,table,place_at),"earned table was not placed on the verified support"
     aim_point(4.5,19.5,15.5,(4,19,15))
     n=lines().count("Atomic survival inventory: Workbench")
-    nav.mouse("right",True);time.sleep(.13);nav.mouse("right",False)
+    guard_aim("open-workbench",table)
+    tap_use(.13,"open-workbench")
     event("Atomic survival inventory: Workbench",n)
     click(hot(1))
     for i in (0,2,4):click(ing(i,3),"right")
@@ -155,7 +158,10 @@ def run(gui,win,log,out,win32,nav):
     nav.press("1");nav.aim(0.,1.1)
     starts=lines().count("Atomic survival food start:")
     finishes=lines().count("Atomic survival food complete:")
-    nav.mouse("right",True);time.sleep(2.);nav.mouse("right",False)
+    guard_aim("full-food-refusal")
+    try:
+        real_use_down("full-food-refusal");time.sleep(2.)
+    finally:real_use_up("full-food-refusal")
     assert lines().count("Atomic survival food start:")==starts, "ate while full"
     assert lines().count("Atomic survival food complete:")==finishes
     # Ordinary pillar built entirely from the nine earned remaining planks.
@@ -176,6 +182,7 @@ def run(gui,win,log,out,win32,nav):
             # repeating a rejected physical jump, never count apex as support.
             nav.wait(lambda:abs(xyzo()[1]-y)<.045,
                      f"not grounded before pillar retry {y}",seconds=6)
+            guard_aim(f"pillar-{y}",anchor)
             fresh_ray(tag,len(lines()))
             nav.key("space",True)
             try:
@@ -188,7 +195,7 @@ def run(gui,win,log,out,win32,nav):
                 for tap in range(6):
                     if placement_status(1,"Planks",anchor,target,began):
                         break
-                    tap_use(.08)
+                    tap_use(.08,f"pillar-{y}")
             finally:
                 nav.key("space",False)
                 nav.mouse("right",False)
@@ -220,13 +227,14 @@ def run(gui,win,log,out,win32,nav):
     visual=None
     pre=mid=post=None
     pose_end=lines().count("Atomic first-person food pose ended")
-    nav.mouse("right",True);event("Atomic survival food start: mushroom_stew",n,seconds=5)
+    guard_aim("eat-cancel")
     try:
+        real_use_down("eat-cancel");event("Atomic survival food start: mushroom_stew",n,seconds=5)
         if prove_pose:
             nav.wait(lambda:"Atomic first-person food pose presented: item=mushroom_stew" in lines(),
                      "actual stew relief never appeared in a completed eating frame",seconds=5)
         time.sleep(.2)
-    finally:nav.mouse("right",False)
+    finally:real_use_up("eat-cancel")
     event("Atomic survival food cancelled",c,seconds=5)
     assert lines().count("Atomic survival food complete:")==finishes
     if prove_pose:
@@ -238,9 +246,10 @@ def run(gui,win,log,out,win32,nav):
     # Only accept post-press observations. The transaction receipt comes from
     # actual immediate Vitals before/after the donor's completion, prior to
     # subsequent regeneration ticks. Never select a historical full-food sample.
+    guard_aim("eat-complete")
     offset=len(lines())
-    nav.mouse("right",True)
     try:
+        real_use_down("eat-complete")
         event("Atomic survival food start: mushroom_stew",n,seconds=5)
         if prove_pose:
             def during():
@@ -251,7 +260,7 @@ def run(gui,win,log,out,win32,nav):
             mid=nav.frame("food-pose-mid-use")
             assert lines().count("Atomic survival food complete:")==finishes,"capture missed the live eating interval"
         event("Atomic survival food complete: mushroom_stew remainder=bowl",finishes,seconds=12)
-    finally:nav.mouse("right",False)
+    finally:real_use_up("eat-complete")
     complete_text="Atomic survival food complete: mushroom_stew remainder=bowl"
     tx_re=(r"Atomic survival food transaction: item=mushroom_stew "
            r"before_health=([0-9.]+) before_food=(\d+) before_saturation=([0-9.]+) before_exhaustion=([0-9.]+) "

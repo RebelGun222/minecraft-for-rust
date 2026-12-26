@@ -1452,6 +1452,17 @@ pub async fn play_with_profile(
             ticks,
             grounded,
         ) };
+        // Read-only witness for native seed-2 armor and seed-2792 food cases:
+        // compare actual game button edges to the driver's OS pointer receipt.
+        // Neither observation nor its successful receipt enables gameplay input.
+        if sight_trace && world.terrain.as_ref().is_some_and(|t|matches!(t.seed(),2|2792))
+            && (is_mouse_button_pressed(MouseButton::Right) || is_mouse_button_released(MouseButton::Right)
+             || is_mouse_button_pressed(MouseButton::Left) || is_mouse_button_released(MouseButton::Left)) {
+            eprintln!("Atomic native pointer edge: left_pressed={} left_released={} left_down={} right_pressed={} right_released={} right_down={} bind_attack_pressed={} bind_attack_down={} bind_use_pressed={} bind_use_down={} captured={captured} switched={switched} active={active} slot={selected} held={} food_handled={} target={target:?} mining={work:?}",
+                is_mouse_button_pressed(MouseButton::Left),is_mouse_button_released(MouseButton::Left),is_mouse_button_down(MouseButton::Left),
+                is_mouse_button_pressed(MouseButton::Right),is_mouse_button_released(MouseButton::Right),is_mouse_button_down(MouseButton::Right),
+                binds.pressed(Bind::Attack),binds.down(Bind::Attack),binds.pressed(Bind::Use),binds.down(Bind::Use),held,food_result.handled());
+        }
         let mut action = match &work {
             Mining::Progress(..) => MotionAction::Mining,
             Mining::Broken => MotionAction::Broken,
