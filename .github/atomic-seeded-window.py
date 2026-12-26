@@ -4,7 +4,7 @@ CI only: all paths belong to a temporary profile; no EXE or player file is a tes
 from pathlib import Path
 from collections import Counter
 import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math
-from PIL import Image
+from PIL import Image, ImageStat, ImageChops
 hud_spec=importlib.util.spec_from_file_location('hud_witness',Path(__file__).with_name('atomic-hud-pixels.py'))
 hud_witness=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud_witness)
 WIN=os.name=='nt'
@@ -160,26 +160,50 @@ def run(exe,out,seed,mode,track=None,custom=False):
                 def disk_worlds():
                     return {str(p.relative_to(data)):(p.stat().st_mtime_ns,p.read_bytes()) for p in data.rglob('world.json')}
                 initial_files=disk_worlds()
-                for facing in ('Follow','Front','Eyes'):
-                    n=lines().count('Atomic camera: '+facing)
+                def avatar(view,held):
+                    return re.compile(r'^Atomic avatar: \w+ '+view+r' first=(?:true|false) held='+str(held).lower()+r' skin=\S+',re.M)
+                def shot_scene(path):
+                    with Image.open(path) as img:
+                        return img.convert('RGB').crop((240,180,700,450)).resize((60,40))
+                def camera_picture(facing,prefix,previous,require_different):
+                    n=lines().count('Atomic camera: '+facing);marker=avatar(facing,False);before=len(marker.findall(lines()))
                     gui.press('F5');event('Atomic camera: '+facing,n+1)
-                    gui.frame(out,win,'witness-2-view-'+facing)
+                    gui.wait_for(lambda:len(marker.findall(lines()))>before,'missing NEW draw for '+facing,15)
+                    # Render event precedes swap: Win32 software GL can queue multiple frames.
+                    # Check the actual unmodified front-buffer image, never relabel previous views.
+                    time.sleep(1.5 if WIN else .32)
+                    name=prefix+facing
+                    def presented():
+                        gui.frame(out,win,name)
+                        curr=shot_scene(out/(name+'.png'))
+                        if require_different:
+                            delta=ImageStat.Stat(ImageChops.difference(previous,curr)).mean
+                            if sum(delta)/3<=9:return None
+                        return curr
+                    return gui.wait_for(presented,'no visibly different presented '+facing,12)
+                previous=shot_scene(out/(label+'-spawn.png'))
+                for facing in ('Follow','Front','Eyes'):
+                    previous=camera_picture(facing,'witness-2-view-',previous,True)
                     assert initial_files==disk_worlds(),'ordinary F5 rewrote a named world'
                 n=lines().count('Atomic camera:');gui.press('F6')
                 assert lines().count('Atomic camera:')==n and disk_worlds()==initial_files
                 src=Path(__file__).with_name('atomic-natural-mine.py')
                 spec=importlib.util.spec_from_file_location('mine',src);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
                 m.run(gui,win,lines,out,WIN)
-                time.sleep(.65)
+                gui.wait_for(lambda:avatar('Eyes',True).search(lines()),'earned planks not submitted to renderer',12)
+                time.sleep(1.6 if WIN else .75)
                 gui.frame(out,win,'witness-2-held-planks')
-                # Return to empty slot and verify visible default/loaded arm.
-                gui.press('2');time.sleep(.65);gui.frame(out,win,'witness-2-empty-again')
+                hud_witness.inspect(out/'witness-2-held-planks.png',mode,planks=True)
+                # Return to empty slot and verify a NEW empty-hand draw, not a previous launch marker.
+                empty=avatar('Eyes',False);before=len(empty.findall(lines()))
+                gui.press('2');gui.wait_for(lambda:len(empty.findall(lines()))>before,'empty hand not drawn',12)
+                time.sleep(1.6 if WIN else .75);gui.frame(out,win,'witness-2-empty-again')
                 # This is a real natural world, after mining against the original tree, with
                 # no test wall injected. It complements (does not replace) camera collision tests.
                 for facing in ('Follow','Front','Eyes'):
-                    n=lines().count('Atomic camera: '+facing)
-                    gui.press('F5');event('Atomic camera: '+facing,n+1)
-                    gui.frame(out,win,'witness-2-after-mining-camera-'+facing)
+                    # At close obstacles Follow can intentionally fall back to first person;
+                    # don't insist all these particular images must have different projections.
+                    camera_picture(facing,'witness-2-after-mining-camera-',None,False)
                 gui.press('1');time.sleep(.65)
 
             if mode=='creative':gui.press('Return') # normal camera capture
