@@ -9,15 +9,18 @@ fn row(place:Rect,ru:&'static str,en:&'static str,action:Option<Action>)->Row {
 }
 fn pause_rows()->Vec<Row>{
     // Local closed singleplayer. Original Friends control is retained as a
-    // compact unavailable tile; Other Players is a multiplayer-only action.
+    // square unavailable icon, using the original Atomic Title glyph;
+    // Other Players is a multiplayer-only action.
     // External Mojang feedback/bug links are not Atomic gameplay controls.
     // Keep the icon band before Options/World Options, not a second large
     // Friends navigation button underneath Save and Quit.
+    let mut friends=row(Rect::new(225.,163.5,30.,30.),"Друзья","Friends",None).id("pause.friends");
+    friends.icon=Some(model::Symbol::Friends);
     vec![
         row(Rect::new(60.,80.,360.,34.),"Вернуться к игре","Back to Game",Some(Action::Stay)).id("pause.resume"),
         row(Rect::new(60.,122.,176.,34.),"Достижения","Advancements",None).id("pause.advancements"),
         row(Rect::new(244.,122.,176.,34.),"Статистика","Statistics",None).id("pause.statistics"),
-        row(Rect::new(196.,164.,88.,29.),"Друзья","Friends",None).id("pause.friends"),
+        friends,
         row(Rect::new(60.,206.,176.,34.),"Настройки...","Options...",Some(Action::Open(Page::Settings))).id("pause.settings"),
         row(Rect::new(244.,206.,176.,34.),"Настройки мира...","World Options...",Some(Action::Open(Page::WorldOptions))).id("pause.world_options"),
         row(Rect::new(60.,248.,360.,34.),"Сохранить и выйти","Save and Quit to Title",Some(Action::Save)).id("pause.save_quit"),
@@ -31,7 +34,9 @@ fn snapshot(page:Page,layout:&Layout,prefs:Options,rows:&[Row])->serde_json::Val
         "controls":rows.iter().map(|row|{
             let rect=layout.rect(row.place);
             json!({"id":row.id,"label":row.visible_label(prefs.lang),
-                "rect":[rect.x,rect.y,rect.w,rect.h],"enabled":row.enabled,"detail":row.visible_status(prefs.lang),"selected":row.selected})
+                "rect":[rect.x,rect.y,rect.w,rect.h],"enabled":row.enabled,
+                "detail":if row.icon.is_some(){""}else{row.visible_status(prefs.lang)},
+                "presentation":if row.icon.is_some(){"icon"}else{"text"},"selected":row.selected})
         }).collect::<Vec<_>>()})
 }
 
@@ -132,6 +137,44 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pause_friends_uses_existing_square_icon_without_becoming_an_action(){
+        let rows=pause_rows();
+        let (i,friend)=rows.iter().enumerate().find(|(_,r)|r.id=="pause.friends").unwrap();
+        let title=model::title(&Options::default());
+        let title_friend=title.iter().find(|r|r.id=="title.friends").unwrap();
+        assert!(friend.icon==Some(model::Symbol::Friends));
+        assert!(friend.icon==title_friend.icon);
+        assert_eq!((friend.place.w,friend.place.h),(title_friend.place.w,title_friend.place.h));
+        assert_eq!(friend.place.center().x,240.);
+        assert!(rows[i-1].place.bottom()<friend.place.y);
+        assert!(friend.place.bottom()<rows[i+1].place.y);
+        assert!(!friend.enabled&&friend.action.is_none());
+        for (w,h) in [(640.,360.),(1000.,680.),(1920.,1080.)]{
+            for scale in model::MENU_SCALES{
+                let layout=Layout::new(w,h,scale);
+                let r=layout.rect(friend.place);
+                assert_eq!(model::row_at(&rows,&layout,r.center()),None);
+                assert_eq!(model::release_action(&rows,&layout,Some(i),r.center()),None);
+            }
+        }
+        let mut current=None;
+        for _ in 0..rows.len(){
+            current=model::tab(&rows,current,false);
+            assert_ne!(current,Some(i));
+        }
+        for lang in [Lang::Ru,Lang::En]{
+            let prefs=Options{lang,..Options::default()};
+            let layout=Layout::new(1000.,680.,100);
+            let hovered=theme::icon_tooltip(&rows,&layout,layout.rect(friend.place).center(),None,lang).unwrap();
+            assert_eq!(hovered.1,lang.text("Друзья · Недоступно в этой сборке","Friends · Unavailable in this build"));
+            assert!(theme::icon_tooltip(&rows,&layout,Vec2::ZERO,None,lang).is_none());
+            let frame=snapshot(Page::Pause,&layout,prefs,&rows);
+            assert_eq!(frame["controls"][i]["presentation"],"icon");
+            assert_eq!(frame["controls"][i]["detail"],"");
+            assert_eq!(frame["controls"][i]["enabled"],false);
+        }
+    }
     #[test]
     fn pause_only_commits_real_actions_and_disabled_categories_cannot_be_selected(){
         let rows=pause_rows();

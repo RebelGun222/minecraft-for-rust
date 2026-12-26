@@ -311,6 +311,57 @@ pub struct FrameState {
     pub focus: Option<usize>,
     pub armed: Option<usize>,
 }
+// Hover must include disabled icons, independently of the actionable
+// hit-test. Keyboard tooltips follow actual enabled focus; unavailable
+// Friends does not become an additional focus stop or action.
+pub(super) fn icon_tooltip(
+    rows: &[Row], layout: &Layout, mouse: Vec2, focus: Option<usize>, lang: Lang,
+) -> Option<(Rect, String)> {
+    let row = rows.iter().find(|r| r.icon.is_some() && layout.rect(r.place).contains(mouse))
+        .or_else(|| focus.and_then(|i| rows.get(i)).filter(|r| r.enabled && r.icon.is_some()))?;
+    let text = if row.enabled {
+        row.visible_label(lang).to_owned()
+    } else {
+        format!("{} · {}", row.visible_label(lang),
+            lang.text("Недоступно в этой сборке", "Unavailable in this build"))
+    };
+    Some((layout.rect(row.place), text))
+}
+
+// Anchor the transient popup beside its icon (not a permanent second
+// caption or separate hit target). At the screen edge try the other side,
+// then below, and clamp the measured text panel inside the real viewport.
+fn tooltip_rect(anchor: Rect, dimensions: Vec2, screen: Vec2, k: f32) -> Rect {
+    let gap = 6. * k;
+    let margin = (3. * k).min(screen.x.min(screen.y) / 4.);
+    let size = dimensions.min(screen - Vec2::splat(2. * margin));
+    let right = anchor.right() + gap;
+    let left = anchor.x - gap - size.x;
+    let (x, y) = if right + size.x <= screen.x - margin {
+        (right, anchor.center().y - size.y / 2.)
+    } else if left >= margin {
+        (left, anchor.center().y - size.y / 2.)
+    } else {
+        (anchor.center().x - size.x / 2., anchor.bottom() + gap)
+    };
+    Rect::new(
+        x.clamp(margin, (screen.x - margin - size.x).max(margin)),
+        y.clamp(margin, (screen.y - margin - size.y).max(margin)),
+        size.x, size.y,
+    )
+}
+fn draw_icon_tooltip(font: &Font, layout: &Layout, anchor: Rect, label: &str) {
+    let k = layout.scale;
+    let screen = vec2(screen_width(), screen_height());
+    let padding = 6. * k;
+    let size = size_to_fit(font, label, 12. * k, (screen.x - 18. * k).max(1.));
+    let bounds = measure_text(label, Some(font), size, 1.);
+    let r = tooltip_rect(anchor, vec2(bounds.width + 2. * padding, bounds.height + 2. * padding), screen, k);
+    draw_rectangle(r.x, r.y, r.w, r.h, Color::from_rgba(20, 17, 27, 248));
+    draw_rectangle_lines(r.x, r.y, r.w, r.h, k.max(0.75), Theme::BEVEL_TOP);
+    center(font, label, r.center(), size as f32, (r.w - 2. * padding).max(1.), Theme::FG);
+}
+
 pub fn render(
     fonts: &Fonts,
     layout: &Layout,
@@ -375,16 +426,12 @@ pub fn render(
             hover && state.armed == Some(i),
         );
     }
-    // Small standard icon buttons remain understandable even when disabled.
-    let icon_tip=rows.iter().find(|r|r.icon.is_some()&&layout.rect(r.place).contains(mouse_position().into())).map(|r|{
-        if r.enabled{r.visible_label(lang).to_owned()}else{format!("{} · {}",r.visible_label(lang),lang.unavailable())}
-    });
-    let tooltip=(!note.is_empty()).then_some(note).or(icon_tip.as_deref());
-    if let Some(s) = tooltip {
+    // Status messages are separate from the actual transient icon tooltip.
+    if !note.is_empty() {
         let y = if page == Page::Title { 322. } else { 338. };
         center(
             &fonts.ui,
-            s,
+            note,
             layout.point(240., y),
             11. * k,
             450. * k,
@@ -403,6 +450,9 @@ pub fn render(
         );
 
     }
+    if let Some((anchor, tip)) = icon_tooltip(rows, layout, mouse_position().into(), state.focus, lang) {
+        draw_icon_tooltip(&fonts.ui, layout, anchor, &tip);
+    }
     queue_probe(page,lang,layout,rows);
 }
 
@@ -414,7 +464,9 @@ fn queue_probe(page:Page,lang:Lang,layout:&Layout,rows:&[Row]){
     if std::env::var("ATOMIC_GUI_PROBE").as_deref()!=Ok("1"){return}
     let controls:Vec<_>=rows.iter().map(|row|{
         let r=layout.rect(row.place);
-        serde_json::json!({"id":row.id,"label":row.visible_label(lang),"detail":row.visible_status(lang),
+        serde_json::json!({"id":row.id,"label":row.visible_label(lang),
+            "detail":if row.icon.is_some(){""}else{row.visible_status(lang)},
+            "presentation":if row.icon.is_some(){"icon"}else{"text"},
             "rect":[r.x,r.y,r.w,r.h],"enabled":row.enabled,"selected":row.selected})
     }).collect();
     let snapshot=serde_json::json!({"screen":screen_id(page),"controls":controls,"language":lang.text("ru","en")}).to_string();
@@ -494,5 +546,52 @@ pub(super) fn delete_text(fonts:&Fonts,layout:&Layout,l:Lang,name:&str){
         (224.,l.text("Файлы сохранены для восстановления.","Files are retained for recovery."),12.),
     ]{
         center(&fonts.ui,line,layout.point(240.,y),sz*k,410.*k,Theme::FG);
+    }
+}
+
+#[cfg(test)]
+mod icon_tooltip_tests {
+    use super::*;
+    use super::super::model::{self, Options};
+
+    #[test]
+    fn icon_tooltips_follow_hover_or_actual_keyboard_focus_in_both_languages() {
+        let rows = model::title(&Options::default());
+        let friend = rows.iter().position(|r| r.id == "title.friends").unwrap();
+        let language = rows.iter().position(|r| r.id == "title.language").unwrap();
+        let layout = Layout::new(1000., 680., 100);
+        let point = |i: usize| layout.rect(rows[i].place).center();
+        let outside = vec2(0., 0.);
+        for (lang, friends, enabled) in [
+            (Lang::Ru, "Друзья · Недоступно в этой сборке", "Смена языка"),
+            (Lang::En, "Friends · Unavailable in this build", "Language..."),
+        ] {
+            assert!(icon_tooltip(&rows, &layout, outside, None, lang).is_none());
+            assert!(icon_tooltip(&rows, &layout, outside, Some(friend), lang).is_none());
+            let hovered = icon_tooltip(&rows, &layout, point(friend), None, lang).unwrap();
+            assert_eq!(hovered, (layout.rect(rows[friend].place), friends.to_owned()));
+            assert_eq!(icon_tooltip(&rows, &layout, outside, Some(language), lang).unwrap().1, enabled);
+            assert_eq!(icon_tooltip(&rows, &layout, point(language), None, lang).unwrap().1, enabled);
+            assert!(icon_tooltip(&rows, &layout, point(0), None, lang).is_none());
+        }
+    }
+
+    #[test]
+    fn icon_popup_stays_on_screen_and_off_icon_at_current_menu_sizes() {
+        for (w,h) in [(640.,360.),(1000.,680.),(1920.,1080.)] {
+            for scale in model::MENU_SCALES {
+                let layout = Layout::new(w,h,scale);
+                let rows = model::title(&Options::default());
+                for icon in rows.iter().filter(|r| r.icon.is_some()) {
+                    let anchor = layout.rect(icon.place);
+                    let popup = tooltip_rect(anchor,vec2(236.,24.)*layout.scale,vec2(w,h),layout.scale);
+                    assert!(popup.x >= 0. && popup.right() <= w && popup.y >= 0. && popup.bottom() <= h);
+                    assert!(!popup.overlaps(&anchor));
+                }
+                let edge = Rect::new(w-30.,h-30.,25.,25.);
+                let popup = tooltip_rect(edge,vec2(236.,24.)*layout.scale,vec2(w,h),layout.scale);
+                assert!(popup.x >= 0. && popup.right() <= w && popup.y >= 0. && popup.bottom() <= h);
+            }
+        }
     }
 }

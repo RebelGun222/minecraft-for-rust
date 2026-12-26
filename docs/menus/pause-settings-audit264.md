@@ -15,7 +15,8 @@ contexts, not the historical standalone/practice two-button dialog.
   World Options belongs in the former Open to LAN position and has the
   General and Multiplayer sections, Friends was added, and Other Players
   is only available in multiplayer-open worlds (LAN/servers/Realms).
-  26.4 moves visibility into the Friends overlay.
+  26.4 moves visibility into the Friends overlay, changes the Friends icon
+  and reorders the pause icon buttons to match the main menu.
 - A legal, pinned Rust **secondary composition witness**, not Java runtime
   proof: Horizon `fdbb47cf967baeb810516332a19c79716f27cc39` (26.4).
   Three exact registry-tree blobs were read from their pinned source URLs
@@ -36,12 +37,25 @@ contexts, not the historical standalone/practice two-button dialog.
 
 ## Visible outcome and deliberate gaps
 
-- Pause: Resume, Advancements, Statistics, compact Friends, Options,
+- Pause: Resume, Advancements, Statistics, compact Friends icon, Options,
   World Options and Save and Quit. Unsupported Friends/Advancements/
-  Statistics remain original disabled categories. The disabled local
-  Other Players icon visible in the donor is **intentionally not shown**
-  by Atomic in its closed local world; official notes establish
-  availability only, not Java visibility. The donor compact bug/feedback
+  Statistics remain original disabled categories. The exact frozen donor's
+  [pause composition](https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/crates/horizon-client/src/game/interface/screens.rs#L151-L288)
+  is a horizontal row of four square icons after Statistics and before
+  Options: Friends, Other Players, Report Bugs, Feedback. The donor's
+  Friends availability follows the friends setting, Other Players the
+  multiplayer context; disabled icons are excluded from keyboard focus.
+  Following the Windows screenshot audit of the previous oversized text
+  button, Atomic uses its existing original Title Friends glyph (30x30
+  in Atomic layout units) centered in the reduced strip. No permanent
+  name/detail is painted. Its disabled local icon explains unavailability
+  on hover through a real anchored RU/EN tooltip; the shared icon renderer
+  also handles keyboard focus on enabled icons. The explanatory disabled
+  Friends tooltip is an Atomic accessibility choice, not a claim of exact
+  Java or Horizon tooltip parity. The disabled local Other Players icon
+  visible in the donor is **intentionally not shown** by Atomic in its
+  closed local world; official notes establish availability only, not
+  Java visibility. The donor compact bug/feedback
   links are also **omitted**, not fake Mojang report actions. LAN, dedicated,
   Realms, server links, custom server dialogs and account/friends features
   are explicitly omitted or disabled, not silently represented as working.
