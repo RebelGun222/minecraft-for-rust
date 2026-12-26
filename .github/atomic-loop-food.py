@@ -11,6 +11,49 @@ from atomic_sight264 import observations
 
 SEED=2792
 
+def stock_mushroom_crop(path, *, inventory=False):
+    """Actual slot-zero pixels must sample the existing Atelier brown cutout.
+    Use only fully opaque source interiors, away from the count overlay. The
+    bounded ±1 screen pixel alignment accounts for native raster rounding.
+    No image used for proof is painted or modified.
+    """
+    from PIL import Image
+    import hashlib
+    with Image.open(Path(__file__).resolve().parent.parent/'atomic-client/assets/atelier/nature.png') as atlas:
+        source=atlas.convert('RGBA').crop((64,128,128,192))
+    with Image.open(path) as raw: img=raw.convert('RGB')
+    w,h=img.size
+    if inventory:
+        scale=max(.01,min((w-14)/320,(h-14)/232,2))
+        cx=(w-320*scale)/2+41*scale;cy=(h-232*scale)/2+216*scale
+        side=18*scale
+    else:
+        scale=max(1,min(8,math.floor(min(w/320,h/240))))
+        scale=min(scale,(w-4)/182,h/23)
+        cx=math.floor((w-182*scale)/2)+11*scale
+        cy=max(0,math.floor(h-23*scale))+11*scale
+        side=14*scale
+    x0,y0=cx-side/2,cy-side/2
+    samples=[]
+    for y in range(math.ceil(y0)+1,math.floor(y0+side)-1):
+        for x in range(math.ceil(x0)+1,math.floor(x0+side)-1):
+            if x>=cx and y>=cy:continue # count digits
+            u=math.floor(64*(x+.5-x0)/side);v=math.floor(64*(y+.5-y0)/side)
+            if not (1<=u<=62 and 1<=v<=62):continue
+            candidates=[source.getpixel((u+du,v+dv)) for du in (-1,0,1) for dv in (-1,0,1)]
+            if any(c[3]!=255 for c in candidates):continue
+            samples.append((x,y,[c[:3] for c in candidates]))
+    assert len(samples)>=30, ('too few source foreground witnesses',len(samples),path)
+    def matches(offset_x,offset_y):
+        return sum(any(max(abs(a-b) for a,b in zip(img.getpixel((x+offset_x,y+offset_y)),color))<=4
+                       for color in palette) for x,y,palette in samples)
+    matched=max(matches(dx,dy) for dx in (-1,0,1) for dy in (-1,0,1))
+    ratio=matched/len(samples)
+    assert ratio>=.85, ('brown mushroom did not render its existing RGBA cutout',path,matched,len(samples),ratio)
+    return {'frame':Path(path).name,'region':[x0,y0,side,side],'foreground_match':round(ratio,4),
+            'sample_count':len(samples),'source_rgba_sha256':hashlib.sha256(source.tobytes()).hexdigest()}
+
+
 def run(gui,win,log,out,win32,nav):
     def lines():
         return log() if callable(log) else Path(log).read_text(encoding="utf8",errors="replace")
@@ -87,7 +130,13 @@ def run(gui,win,log,out,win32,nav):
     collect((0,18,15),"atomic:wood",[(2,17,14)])
     collect((0,19,15),"atomic:wood",[(1,17,14)])
     collect((6,19,12),"atomic:wood",[(2,17,14),(3,18,14),(4,19,14)],offset=(.1,.5,.25))
-    nav.frame("food-earned-ingredients")
+    nav.press("1") # actual acquired mushroom slot; no inventory mutation
+    event("Atomic first-person carried sprite presented: item=brown_mushroom",seconds=8)
+    time.sleep(.3)
+    mushroom_art={"hotbar":stock_mushroom_crop(nav.frame("food-earned-ingredients"))}
+    uploaded="Atomic GUI texture upload: item/brown_mushroom.png 64x64 rgba="+mushroom_art["hotbar"]["source_rgba_sha256"]
+    assert uploaded in lines(), "actual mushroom upload did not use the exact source RGBA"
+
     # Native NormalLayout scale and exact center coordinates on 1000×680.
     def hot(i):return (262+58*i,540)
     def ing(i,side=2):return ((442 if side==2 else 390)+52*(i%3),192+52*(i//3))
@@ -106,6 +155,7 @@ def run(gui,win,log,out,win32,nav):
         click(output);event(s,n)
     # Hot0 two mushrooms, hot1 four logs. Four outputs consume all logs.
     open_hands()
+    mushroom_art["inventory"]=stock_mushroom_crop(nav.frame("food-earned-mushroom-inventory"),inventory=True)
     click(hot(1));click(ing(0))
     for _ in range(4):craft_output("Planks",4)
     click(hot(1))
@@ -335,4 +385,4 @@ def run(gui,win,log,out,win32,nav):
     assert saved["vitals"]["food"]>bf
     assert lines()[offset:].count(complete_text)==1, "duplicate food completion"
     nav.frame("food-reopened")
-    return {"seed":SEED,"natural_mushrooms":2,"natural_logs":4,"owned_pillar_blocks":9,"hurt":hurt,"hungry":hungry,"fed":recovered,"transaction":{"before":[bh,bf,bs,be],"after":[ah,af,ass,ae]},"healed":healed,"first_person_visual":visual,"saved_vitals":saved["vitals"],"bowls":4}
+    return {"seed":SEED,"natural_mushrooms":2,"natural_logs":4,"owned_pillar_blocks":9,"hurt":hurt,"hungry":hungry,"fed":recovered,"transaction":{"before":[bh,bf,bs,be],"after":[ah,af,ass,ae]},"healed":healed,"first_person_visual":visual,"mushroom_art":mushroom_art,"saved_vitals":saved["vitals"],"bowls":4}

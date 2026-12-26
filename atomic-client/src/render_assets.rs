@@ -169,6 +169,16 @@ pub fn block_pixels(art: &ArtInput, legacy: Option<&RgbaImage>, key: Key) -> Pix
     }
 }
 pub fn icon_pixels(art: &ArtInput, key: Key) -> Option<Pixels> {
+    // These exact cutouts already exist in the original nature atlas. Both
+    // authorized item overrides precede either block override, then stock art.
+    // No water, leaves, inferred names or unrelated cube models are admitted.
+    if let Some(block) = key.nature_block_path() {
+        return own(art,key)
+            .or_else(|| external(art,key))
+            .or_else(|| shared_block_pixels(art,block))
+            .or_else(|| crate::seeded_visual264::nature_pixels(block)
+                .map(|rgba| Pixels { rgba, source: Source::Own }));
+    }
     if !ICONS.contains(&key) && !Key::ADDITIONAL_ITEM_FROM_PACK.contains(&key) {
         return None;
     }
@@ -215,6 +225,13 @@ fn sprite_key(java_key:&str)->Option<Key> {
         "minecraft:amethyst_shard"=>Key::AmethystShard,
         "minecraft:redstone"=>Key::Redstone,
         "minecraft:charcoal"=>Key::Charcoal,
+        "minecraft:poppy"=>Key::Poppy,
+        "minecraft:dandelion"=>Key::Dandelion,
+        "minecraft:short_grass"=>Key::ShortGrass,
+        "minecraft:fern"=>Key::Fern,
+        "minecraft:red_mushroom"=>Key::RedMushroom,
+        "minecraft:brown_mushroom"=>Key::BrownMushroom,
+        "minecraft:sugar_cane"=>Key::SugarCane,
         _=>return None,
     })
 }
@@ -463,7 +480,7 @@ pub(crate) struct GpuArt {
 }
 // A QA-only receipt of the actual decoded pixels handed to the native renderer.
 fn gpu_input_receipt(key:&str, rgba:&RgbaImage) {
-    if matches!(key, "block/andesite.png" | "block/cobblestone.png") && std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1") {
+    if (matches!(key, "block/andesite.png" | "block/cobblestone.png") || Key::NATURE_ITEM_FROM_PACK.iter().any(|k|k.relative_path()==key)) && std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1") {
         use sha2::{Digest,Sha256};
         eprintln!("Atomic GUI texture upload: {key} {w}x{h} rgba={:x}",Sha256::digest(rgba.as_raw()),w=rgba.width(),h=rgba.height());
     }
@@ -493,6 +510,7 @@ impl GpuArt {
         let icons = ICONS
             .into_iter()
             .chain(Key::ADDITIONAL_ITEM_FROM_PACK)
+            .chain(Key::NATURE_ITEM_FROM_PACK)
             .filter_map(|key| {
                 let pixels = icon_pixels(art,key)?;
                 receipt(key, &pixels);
@@ -656,6 +674,66 @@ mod shared_tests {
             assert_eq!(own.source,Source::Own);
             assert_eq!(*own.rgba.get_pixel(0,0),Rgba([211,37,91,255]));
             fs::remove_file(path).unwrap();
+        }
+    }
+    #[test]
+    fn existing_cross_plant_item_pixels_preserve_exact_rgba_and_override_precedence() {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join("textures/block")).unwrap();
+        fs::create_dir_all(home.path().join("textures/item")).unwrap();
+        let archive = home.path().join(crate::resource_packs::ARCHIVE_NAME);
+        let mut zip = ZipWriter::new(fs::File::create(&archive).unwrap());
+        zip.start_file("pack.mcmeta", SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        for key in Key::NATURE_ITEM_FROM_PACK {
+            for (path,value) in [(key.relative_path(),77),(key.nature_block_path().unwrap(),88)] {
+                zip.start_file(format!("assets/minecraft/textures/{path}"), SimpleFileOptions::default()).unwrap();
+                zip.write_all(&rgba_png(value)).unwrap();
+            }
+        }
+        zip.finish().unwrap();
+        let art = ArtInput { root: Some(home.path().into()), pack: Arc::new(LocalPack::scan(home.path())) };
+        assert_eq!((art.pack.loaded(),art.pack.supplemental_loaded(),art.pack.rejected),(0,0,0));
+        for key in Key::NATURE_ITEM_FROM_PACK {
+            let block = key.nature_block_path().unwrap();
+            let path = key.relative_path();
+            let java = format!("minecraft:{}",path.strip_prefix("item/").unwrap().strip_suffix(".png").unwrap());
+            let item = catalog().item_from_java(&java).expect(&java);
+            assert!(matches!(item_visual(&java),Some(ItemVisual::Sprite(found)) if found==key));
+            assert!(item_block(item).is_none(),"{java} must be a cutout, not a cube");
+            let stock = icon_pixels(&ArtInput::default(),key).unwrap();
+            assert_eq!(stock.source,Source::Own);
+            assert_eq!(stock.rgba,crate::seeded_visual264::nature_pixels(block).unwrap());
+            assert_eq!(stock.rgba.dimensions(),(64,64));
+            assert!(stock.rgba.pixels().any(|p|p[3]==0));
+            assert!(stock.rgba.pixels().any(|p|p[3]==255));
+            let own_block=home.path().join("textures").join(block);
+            fs::write(&own_block,rgba_png(200)).unwrap();
+            assert_eq!(*icon_pixels(&art,key).unwrap().rgba.get_pixel(0,0),Rgba([77,37,91,255]));
+            let own_item=home.path().join("textures").join(path);
+            fs::write(&own_item,rgba_png(211)).unwrap();
+            assert_eq!(*icon_pixels(&art,key).unwrap().rgba.get_pixel(0,0),Rgba([211,37,91,255]));
+            fs::remove_file(own_item).unwrap();
+            let no_pack = ArtInput { root: art.root.clone(), ..ArtInput::default() };
+            assert_eq!(*icon_pixels(&no_pack,key).unwrap().rgba.get_pixel(0,0),Rgba([200,37,91,255]));
+            fs::remove_file(own_block).unwrap();
+        }
+        // Independent block-only archive proves a fallback when the item path
+        // is absent or malformed (no read of unallowlisted IDs).
+        let mut zip = ZipWriter::new(fs::File::create(&archive).unwrap());
+        zip.start_file("pack.mcmeta", SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        zip.start_file("assets/minecraft/textures/block/brown_mushroom.png",SimpleFileOptions::default()).unwrap();
+        zip.write_all(&rgba_png(88)).unwrap();
+        zip.start_file("assets/minecraft/textures/item/brown_mushroom.png",SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"not a PNG").unwrap();
+        zip.finish().unwrap();
+        let block_art=ArtInput { pack: Arc::new(LocalPack::scan(home.path())), ..art };
+        let pixels=icon_pixels(&block_art,Key::BrownMushroom).unwrap();
+        assert_eq!(pixels.source,Source::LocalPack);
+        assert_eq!(*pixels.rgba.get_pixel(0,0),Rgba([88,37,91,255]));
+        for unsupported in ["minecraft:oak_leaves","minecraft:water","minecraft:tall_grass","minecraft:brown_mushroom_block","minecraft:crimson_fungus","minecraft:shelf_mushroom"] {
+            assert!(sprite_key(unsupported).is_none());
         }
     }
     use image::{ImageOutputFormat, Rgba};
@@ -1088,7 +1166,7 @@ mod coverage_atelier {
             else if let Some(ItemVisual::Sprite(k))=item_visual(id) {
                 let px = icon_pixels(&art, k).expect("stock icon");
                 assert_eq!((px.source, px.rgba.dimensions()), (Source::Own, (64,64)));
-                "original-resource-sprite"
+                if k.nature_block_path().is_some() {"original-nature-cutout"} else {"original-resource-sprite"}
             } else if item_visual(id).is_some() {"ore-cube-surface"}
             else if matches!(name,"bowl"|"mushroom_stew") && crate::atelier264::ICONS.lines().any(|k|k==format!("item/{name}.png")) {"original-food-sprite"}
             else if crate::atelier264::ICONS.lines().any(|k|k==format!("item/{name}.png")) {"original-equipment-sprite"}
@@ -1102,6 +1180,7 @@ mod coverage_atelier {
         assert_eq!(classifications.get("original-equipment-sprite"),Some(&53));
         assert_eq!(classifications.get("original-food-sprite"),Some(&2));
         assert_eq!(classifications.get("original-resource-sprite"),Some(&16));
+        assert_eq!(classifications.get("original-nature-cutout"),Some(&7));
         assert_eq!(classifications.get("ore-cube-surface"),Some(&14));
         assert_eq!(stations.len(),4);
         eprintln!("Default-art coverage (catalog IDs, NOT all obtainable items): {classifications:?}");

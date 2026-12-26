@@ -59,6 +59,7 @@ pub enum Key {
     AmethystShard,
     Redstone,
     Charcoal,
+    Poppy, Dandelion, ShortGrass, Fern, RedMushroom, BrownMushroom, SugarCane,
     WoodenPickaxe,
     StonePickaxe,
     CoalBlock,
@@ -90,6 +91,26 @@ impl Key {
         Self::RawGold, Self::RawCopper, Self::Diamond, Self::Emerald,
         Self::LapisLazuli, Self::AmethystShard, Self::Redstone, Self::Charcoal,
     ];
+
+    /// Exact item keys paired to already authored cross-plant block tiles.
+    /// Optional overrides do not change established pack counters.
+    pub(crate) const NATURE_ITEM_FROM_PACK: [Self; 7] = [
+        Self::Poppy, Self::Dandelion, Self::ShortGrass, Self::Fern,
+        Self::RedMushroom, Self::BrownMushroom, Self::SugarCane,
+    ];
+
+    pub(crate) const fn nature_block_path(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Poppy => "block/poppy.png",
+            Self::Dandelion => "block/dandelion.png",
+            Self::ShortGrass => "block/short_grass.png",
+            Self::Fern => "block/fern.png",
+            Self::RedMushroom => "block/red_mushroom.png",
+            Self::BrownMushroom => "block/brown_mushroom.png",
+            Self::SugarCane => "block/sugar_cane.png",
+            _ => return None,
+        })
+    }
 
     pub const fn relative_path(self) -> &'static str {
         match self {
@@ -129,6 +150,13 @@ impl Key {
             Self::AmethystShard => "item/amethyst_shard.png",
             Self::Redstone => "item/redstone.png",
             Self::Charcoal => "item/charcoal.png",
+            Self::Poppy => "item/poppy.png",
+            Self::Dandelion => "item/dandelion.png",
+            Self::ShortGrass => "item/short_grass.png",
+            Self::Fern => "item/fern.png",
+            Self::RedMushroom => "item/red_mushroom.png",
+            Self::BrownMushroom => "item/brown_mushroom.png",
+            Self::SugarCane => "item/sugar_cane.png",
             Self::WoodenPickaxe => "item/wooden_pickaxe.png",
             Self::StonePickaxe => "item/stone_pickaxe.png",
             Self::CoalBlock => "block/coal_block.png",
@@ -436,7 +464,7 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
         return Err(Problem::Metadata);
     }
     let mut images =
-        HashMap::with_capacity(Key::SUPPORTED_FROM_PACK.len() + Key::SUPPLEMENTAL_FROM_PACK.len() + Key::ADDITIONAL_ITEM_FROM_PACK.len());
+        HashMap::with_capacity(Key::SUPPORTED_FROM_PACK.len() + Key::SUPPLEMENTAL_FROM_PACK.len() + Key::ADDITIONAL_ITEM_FROM_PACK.len() + Key::NATURE_ITEM_FROM_PACK.len());
     let mut rejected = 0;
     for key in Key::SUPPORTED_FROM_PACK
         .into_iter()
@@ -456,7 +484,7 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
     }
     // These are optional named icon paths; malformed/missing optional files
     // cannot degrade or inflate the established 12+3 pack accounting.
-    for key in Key::ADDITIONAL_ITEM_FROM_PACK {
+    for key in Key::ADDITIONAL_ITEM_FROM_PACK.into_iter().chain(Key::NATURE_ITEM_FROM_PACK) {
         let name=format!("assets/minecraft/textures/{}",key.relative_path());
         if let Ok(Some(bytes))=read_member(&mut zip,&name,MAX_PNG_BYTES)
             && let Some(image)=decode_png(&bytes) {
