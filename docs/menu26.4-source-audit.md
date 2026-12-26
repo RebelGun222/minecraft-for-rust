@@ -25,10 +25,13 @@ resume, actual Options, save+return. Unimplemented Friends / World Options /
 Advancements / Statistics are clearly disabled, no fake screen/actions;
 Other Players absent in offline solo. Keyboard navigation uses the existing
 real renderer and hit rectangles. Esc at root resumes; Esc in Options backs
-to pause. FOV, scale, language saved through existing client options file with
-next-world-entry notice (current game's copied view unchanged); key binds
-use existing live editor. Shared main Title/Solo/Create owner wires callback
-and reloads prefs on game return. Atomic's current options UI is not full
+to pause. A single actual game framebuffer is preserved at the pause transition
+and darkened for paused pages; normal game ticks and movement do not advance there.
+Language and camera FOV apply to the active world when returning from pause;
+the scale setting controls menu size and does not claim to rescale the HUD.
+Key binds use the existing live editor. A missing or damaged options file
+leaves the current view intact. The game title screen reloads the same saved
+preferences on return. Atomic's current options UI is not full
 Java 26.4 settings, narrator or recipe-book parity.
 
 Ordinary named Creative captures directly and Esc opens pause once;
