@@ -1,0 +1,29 @@
+# Pre-registered before sampling new coordinates. seed, chunk_x, chunk_z.
+# Center block x=32*chunk_x+16, z=32*chunk_z+16.
+# Donor height h is count of solid terrain blocks; layers (h-1)//32 and one below.
+# Fail if a chosen pair has no lower layer; do not substitute a coordinate.
+seed	chunk_x	chunk_z
+2	1	0
+2	2	0
+2	-2	0
+2	-3	0
+2	0	2
+2	0	-3
+2	40	23
+2	-41	-23
+42	1	0
+42	2	0
+42	-2	0
+42	-3	0
+42	0	2
+42	0	-3
+42	40	23
+42	-41	-23
+-2026	1	0
+-2026	2	0
+-2026	-2	0
+-2026	-3	0
+-2026	0	2
+-2026	0	-3
+-2026	40	23
+-2026	-41	-23
