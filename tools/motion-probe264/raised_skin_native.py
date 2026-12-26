@@ -17,6 +17,10 @@ from raised_skin_fixture import PARTS, BASE, HEAD_BASE, image
 
 ROOT=Path(__file__).resolve().parents[2]
 DRIVER=ROOT/".github/atomic-seeded-window.py"
+# This tool imports the regular game driver from outside its directory.
+# Preserve that driver's explicit, repo-local module resolution for its real
+# mouse/raycast helpers, exactly as if launched directly from .github/.
+sys.path.insert(0, str(DRIVER.parent))
 FIXTURE=Path(__file__).with_name("diagnostic-raised-skin.png")
 CASES=("witness-2-view-Follow","witness-2-view-Front","witness-2-view-Eyes","witness-2-empty-again")
 
