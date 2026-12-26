@@ -26,6 +26,7 @@ use winapi::{
 
 mod clipboard;
 mod keycodes;
+mod owned_cursor;
 mod libopengl32;
 mod wgl;
 
@@ -36,6 +37,8 @@ pub(crate) struct WindowsDisplay {
     dpi_aware: bool,
     window_resizable: bool,
     cursor_grabbed: bool,
+    cursor_inset: bool,
+    cursor_clip: owned_cursor::OwnedClip,
     iconified: bool,
     content_scale: f32,
     window_scale: f32,
@@ -58,13 +61,7 @@ pub(crate) struct WindowsDisplay {
 impl WindowsDisplay {
     fn set_cursor_grab(&mut self, grab: bool) {
         self.cursor_grabbed = grab;
-        unsafe {
-            if grab {
-                update_clip_rect(self.wnd);
-            } else {
-                ClipCursor(NULL as _);
-            }
-        }
+        self.cursor_clip.refresh(self.wnd as _, grab, self.cursor_inset);
     }
     fn show_mouse(&mut self, shown: bool) {
         if self.show_cursor != shown {
@@ -214,34 +211,6 @@ fn get_win_style(is_fullscreen: bool, is_resizable: bool) -> DWORD {
     }
 }
 
-unsafe fn update_clip_rect(hwnd: HWND) {
-    // Retrieve the screen coordinates of the client area,
-    // and convert them into client coordinates.
-    let mut rect: RECT = std::mem::zeroed();
-
-    GetClientRect(hwnd, &mut rect as *mut _ as _);
-    let mut upper_left = POINT {
-        x: rect.left,
-        y: rect.top,
-    };
-    let mut lower_right = POINT {
-        x: rect.right,
-        y: rect.bottom,
-    };
-
-    ClientToScreen(hwnd, &mut upper_left as *mut _ as _);
-    ClientToScreen(hwnd, &mut lower_right as *mut _ as _);
-
-    SetRect(
-        &mut rect as *mut _ as _,
-        upper_left.x,
-        upper_left.y,
-        lower_right.x,
-        lower_right.y,
-    );
-    ClipCursor(&mut rect as *mut _ as _);
-}
-
 unsafe fn key_mods() -> KeyMods {
     let mut mods = KeyMods::default();
 
@@ -287,6 +256,7 @@ unsafe extern "system" fn win32_wndproc(
 
     match umsg {
         WM_CLOSE => {
+            payload.cursor_clip.release();
             let mut d = crate::native_display().lock().unwrap();
             // only give user a chance to intervene when sapp_quit() wasn't already called
             if !d.quit_ordered {
@@ -327,11 +297,11 @@ unsafe extern "system" fn win32_wndproc(
             return 1;
         }
         WM_SIZE => {
-            if payload.cursor_grabbed {
-                update_clip_rect(hwnd);
-            }
-
             let iconified = wparam == SIZE_MINIMIZED;
+            payload.cursor_clip.invalidate();
+            if iconified { payload.cursor_clip.release(); }
+            else { payload.cursor_clip.refresh(hwnd as _, payload.cursor_grabbed, payload.cursor_inset); }
+
             if iconified != payload.iconified {
                 payload.iconified = iconified;
                 if iconified {
@@ -409,8 +379,18 @@ unsafe extern "system" fn win32_wndproc(
             event_handler.mouse_motion_event(mouse_x, mouse_y);
         }
 
-        WM_MOVE if payload.cursor_grabbed => {
-            update_clip_rect(hwnd);
+        WM_MOVE | WM_SETFOCUS => {
+            payload.cursor_clip.invalidate();
+            payload.cursor_clip.refresh(hwnd as _, payload.cursor_grabbed, payload.cursor_inset);
+        }
+        WM_KILLFOCUS | WM_CANCELMODE | WM_DESTROY | WM_NCDESTROY => {
+            payload.cursor_clip.release();
+        }
+        WM_ACTIVATEAPP if wparam == 0 => {
+            payload.cursor_clip.release();
+        }
+        WM_ACTIVATE if LOWORD(wparam as _) == WA_INACTIVE as _ => {
+            payload.cursor_clip.release();
         }
 
         WM_INPUT => {
@@ -484,6 +464,7 @@ unsafe extern "system" fn win32_wndproc(
             event_handler.key_up_event(keycode, mods);
         }
         WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
+            payload.cursor_clip.release();
             SetTimer(
                 hwnd,
                 &mut payload.modal_resizing_timer as *mut _ as usize,
@@ -513,6 +494,8 @@ unsafe extern "system" fn win32_wndproc(
         }
         WM_EXITSIZEMOVE | WM_EXITMENULOOP => {
             KillTimer(hwnd, &mut payload.modal_resizing_timer as *mut _ as usize);
+            payload.cursor_clip.invalidate();
+            payload.cursor_clip.refresh(hwnd as _, payload.cursor_grabbed, payload.cursor_inset);
         }
         WM_DROPFILES => {
             let hdrop = wparam as HDROP;
@@ -858,6 +841,11 @@ impl WindowsDisplay {
                 self.update_requested = true;
             }
             SetCursorGrab(grab) => self.set_cursor_grab(grab),
+            SetCursorGrabInset(inset) => {
+                self.cursor_inset = inset;
+                self.cursor_clip.invalidate();
+                self.cursor_clip.refresh(self.wnd as _, self.cursor_grabbed, inset);
+            }
             ShowMouse(show) => self.show_mouse(show),
             SetMouseCursor(icon) => self.set_mouse_cursor(icon),
             SetWindowSize {
@@ -900,6 +888,8 @@ where
             dpi_aware: false,
             window_resizable: conf.window_resizable,
             cursor_grabbed: false,
+            cursor_inset: false,
+            cursor_clip: Default::default(),
             iconified: false,
             content_scale: 1.,
             mouse_scale: 1.,
@@ -996,6 +986,7 @@ where
             }
         }
 
+        display.cursor_clip.release();
         (display.libopengl32.wglDeleteContext)(gl_ctx);
         DestroyWindow(wnd);
     }

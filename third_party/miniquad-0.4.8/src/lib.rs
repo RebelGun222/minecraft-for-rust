@@ -205,6 +205,14 @@ pub mod window {
             .unwrap();
     }
 
+    /// Atomic Windows ordinary gameplay opt-in: use a safe interior clip.
+    /// This selects the native boundary only, not raw mouse-motion or buttons.
+    #[cfg(windows)]
+    pub fn set_cursor_grab_inset(inset: bool) {
+        let d = native_display().lock().unwrap();
+        d.native_requests.send(native::Request::SetCursorGrabInset(inset)).unwrap();
+    }
+
     /// With `conf.platform.blocking_event_loop`, `schedule_update` called from an
     /// event handler makes draw()/update() functions to be called without waiting
     /// for a next event.

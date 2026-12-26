@@ -33,3 +33,7 @@ windows-sys = { version = "=0.59.0", features = ["Win32_UI_Controls_Dialogs", "W
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
+[patch.crates-io]
+# Exact 0.4.8 registry source, with scoped native Win32 cursor ownership fix.
+miniquad = { path = "../third_party/miniquad-0.4.8" }

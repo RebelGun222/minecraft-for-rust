@@ -65,6 +65,8 @@ impl NativeDisplayData {
 pub(crate) enum Request {
     ScheduleUpdate,
     SetCursorGrab(bool),
+    #[cfg(windows)]
+    SetCursorGrabInset(bool),
     ShowMouse(bool),
     SetMouseCursor(crate::CursorIcon),
     SetWindowSize { new_width: u32, new_height: u32 },

@@ -1049,6 +1049,7 @@ mod orientation_tests {
 }
 
 pub mod window_workarea;
+mod gameplay_pointer;
 
 #[cfg(test)]
 mod creative_cubes_tests;

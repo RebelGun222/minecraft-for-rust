@@ -424,7 +424,7 @@ pub async fn play_with_profile(
     use crate::controls264::Action as Bind;
     let mut tick_carry = 0_f64;
     let mut captured = return_to_client && view.pause_menu.is_some();
-    set_cursor_grab(captured);show_mouse(!captured);
+    let mut gameplay_pointer=crate::gameplay_pointer::GameplayPointer::new(true,captured);
     let mut debug_overlay=false;
     if world.terrain.is_some(){textures.load_native_tiles();}
     let hud=world.terrain.is_some().then(crate::hud_hybrid264::Hud::load);
@@ -459,8 +459,7 @@ pub async fn play_with_profile(
         let world_input = event == PaletteEvent::World;
         match event {
             PaletteEvent::Opened => {
-                set_cursor_grab(false);
-                show_mouse(true);
+                gameplay_pointer.set(false);
                 let label = if russian {
                     "ru / bundled UI font"
                 } else {
@@ -469,8 +468,7 @@ pub async fn play_with_profile(
                 eprintln!("Atomic creative: palette open ({label})");
             }
             PaletteEvent::Closed => {
-                set_cursor_grab(captured);
-                show_mouse(!captured);
+                gameplay_pointer.set(captured);
             }
             PaletteEvent::Chosen(slot) => {
                 selected = slot;
@@ -488,7 +486,7 @@ pub async fn play_with_profile(
         let pause_requested = world_input && view.pause_menu.is_some() && is_key_pressed(KeyCode::Escape);
         let world_input = world_input && !pause_requested;
         if world_input && !captured && is_key_pressed(KeyCode::Escape) {
-            set_cursor_grab(false);show_mouse(true);
+            gameplay_pointer.set(false);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
@@ -502,7 +500,7 @@ pub async fn play_with_profile(
             }
             if view.pause_menu.is_some(){
                 view=view.resumed(); motion.apply_view(view); russian=view.russian && ui_font.is_some();
-                set_cursor_grab(captured);show_mouse(!captured);
+                gameplay_pointer.set(captured);
                 motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
                 continue;
             }
@@ -510,13 +508,11 @@ pub async fn play_with_profile(
         let mut just_grabbed = false;
         if world_input && is_key_pressed(KeyCode::Escape) && captured {
             captured = false;
-            set_cursor_grab(false);
-            show_mouse(true);
+            gameplay_pointer.set(false);
         } else if world_input && is_key_pressed(KeyCode::Enter) && !captured {
             captured = true;
             just_grabbed = true;
-            set_cursor_grab(true);
-            show_mouse(false);
+            gameplay_pointer.set(true);
         }
         if world_input && captured && !just_grabbed {
             let delta = mouse_delta_position();
@@ -649,7 +645,7 @@ pub async fn play_with_profile(
         );
         palette.draw(&layout, pointer, &textures, russian, ui_font);
         if pause_requested {
-            set_cursor_grab(false);show_mouse(true);
+            gameplay_pointer.set(false);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
@@ -663,7 +659,7 @@ pub async fn play_with_profile(
             }
             if view.pause_menu.is_some(){
                 view=view.resumed(); motion.apply_view(view); russian=view.russian && ui_font.is_some();
-                set_cursor_grab(captured);show_mouse(!captured);
+                gameplay_pointer.set(captured);
                 motion.reset(player.position(),yaw,pitch,palette.slots[selected].map(Held::from));
                 continue;
             }

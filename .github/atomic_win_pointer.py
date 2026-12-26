@@ -6,6 +6,7 @@ client area. Near edges/non-client region, recenter the actual system cursor,
 then reacquire the *previously observed* sight using actual Nav mouse motion.
 """
 import json
+import os
 import time
 from pathlib import Path
 
@@ -18,9 +19,10 @@ def inside_game_client(window, foreground, window_at_point, is_child, rect, xy):
 
 
 class PhysicalPointer:
-    def __init__(self, nav, win, out, windows, label):
+    def __init__(self, nav, win, out, windows, label, *, verify_only=False):
         self.nav=nav; self.win=win; self.out=Path(out)
         self.windows=bool(windows); self.label=label
+        self.verify_only=bool(verify_only) or os.environ.get("ATOMIC_POINTER_VERIFY_ONLY")=="1"
     def sample(self):
         if not self.windows:return None
         import win32api as api, win32gui as g
@@ -58,6 +60,7 @@ class PhysicalPointer:
             if p["safe"]:
                 if cell is not None:assert tuple(nav.pose()[5:])==tuple(cell),(label,nav.pose(),cell)
                 return
+            assert not self.verify_only,("production captured pointer outside safe client; no driver recovery",p)
             l,t,r,b=g.GetClientRect(win)
             nav.focus()
             api.SetCursorPos(g.ClientToScreen(win,((l+r)//2,(t+b)//2)))

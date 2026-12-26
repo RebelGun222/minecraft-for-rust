@@ -46,10 +46,6 @@ pub(crate) fn ordinary_target(world: &crate::World, eye: [f64; 3], look: [f64; 3
     crate::slab_practice::select(world, eye, look, crate::player_profile264::BLOCK_REACH)
 }
 
-fn capture(value: bool) {
-    set_cursor_grab(value);
-    show_mouse(!value);
-}
 
 #[derive(Clone, Copy)]
 enum Overlay {
@@ -1131,7 +1127,7 @@ pub async fn play_with_profile(
     let mut captured = !practice && return_to_client && !state.awaiting_respawn();
     let mut debug_overlay=false;
     let mut previous_death_frame=None;
-    capture(captured);
+    let mut gameplay_pointer=crate::gameplay_pointer::GameplayPointer::new(!practice,captured);
     let mut menu = None;
     let mut editor: Option<NormalCraft> = None;
     let mut thermal_editor: Option<normal_furnace_view::Editor> = None;
@@ -1166,7 +1162,7 @@ pub async fn play_with_profile(
     loop {
         if state.awaiting_respawn() {
             let start=*dead_since.get_or_insert_with(||{
-                capture(false);
+                gameplay_pointer.set(false);
                 if gui_probe {eprintln!("Atomic death screen: pending");}
                 get_time()
             });
@@ -1191,7 +1187,7 @@ pub async fn play_with_profile(
                         Ok(())=>{
                             player=p; yaw=y; pitch=a; selected=0; tick_carry=0.; message.clear();
                             last_selection=None; motion.reset(player.position(),yaw,pitch,in_hand(&state,selected));
-                            clear_input=true; captured=true; capture(true);
+                            clear_input=true; captured=true; gameplay_pointer.set(true);
                             previous_vitals=state.vitals();dead_since=None;
                             if gui_probe {eprintln!("Atomic respawn: saved feet={:?} health=20 food=20",player.position());}
                         }
@@ -1223,7 +1219,7 @@ pub async fn play_with_profile(
             && is_key_pressed(KeyCode::Escape)
         {
             food_use.cancel();
-            capture(false);
+            gameplay_pointer.set(false);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
@@ -1235,7 +1231,7 @@ pub async fn play_with_profile(
             view=view.resumed();
             if view.pause_menu.is_some(){motion.apply_view(view);}
             seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
-            capture(captured);
+            gameplay_pointer.set(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
             if !practice {
                 continue;
@@ -1271,17 +1267,17 @@ pub async fn play_with_profile(
                     menu = None;
                     grid = ReservedGrid::default();
                     captured = resume;
-                    capture(captured);
+                    gameplay_pointer.set(captured);
                     switched = true;
                 }
             }
         } else if escape && captured {
             captured = false;
-            capture(false);
+            gameplay_pointer.set(false);
             switched = true;
         } else if !pause_requested && is_key_pressed(KeyCode::Enter) && !captured && !state.vitals_dead() {
             captured = true;
-            capture(true);
+            gameplay_pointer.set(true);
             switched = true;
         }
         let (mx, my) = mouse_position();
@@ -1320,7 +1316,7 @@ pub async fn play_with_profile(
                 if state.record_death(player.position(),loose) {
                     food_use.cancel();
                     player.remember(&mut world,yaw,pitch);
-                    captured=false; capture(false);menu=None;grid=ReservedGrid::default();
+                    captured=false; gameplay_pointer.set(false);menu=None;grid=ReservedGrid::default();
                     message.clear();
                     if let Err(e)=state.save(&world,&path){message=format!("Save failed: {e}");}
                     if gui_probe {eprintln!("Atomic death recorded: feet={:?} stacks={} xp_sites={}",player.position(),state.death_drops().count(),state.death_xp_sites().count());}
@@ -1330,7 +1326,7 @@ pub async fn play_with_profile(
         }
         if state.vitals_dead() {
             captured=false;
-            capture(false);
+            gameplay_pointer.set(false);
             message="Death recorded. Respawn is not implemented; Esc to save/return.".into();
         }
         let eye = player.eye();
@@ -1392,7 +1388,7 @@ pub async fn play_with_profile(
             thermal_editor = Some(normal_furnace_view::Editor::new(cell));
             menu = Some((Overlay::NormalFurnace, captured));
             captured = false;
-            capture(false);
+            gameplay_pointer.set(false);
             switched = true;
             message.clear();
             eprintln!("Atomic normal furnace: opened {cell:?}");
@@ -1405,7 +1401,7 @@ pub async fn play_with_profile(
             editor = Some(NormalCraft::new(&state, station));
             menu = Some((Overlay::NormalInventory, captured));
             captured = false;
-            capture(false);
+            gameplay_pointer.set(false);
             switched = true;
             message.clear();
             eprintln!("Atomic survival inventory: {station:?}");
@@ -1423,7 +1419,7 @@ pub async fn play_with_profile(
             };
             menu = Some((overlay, captured));
             captured = false;
-            capture(false);
+            gameplay_pointer.set(false);
             switched = true;
         }
         if menu.is_none() && !switched {
@@ -1499,10 +1495,10 @@ pub async fn play_with_profile(
             ticks,
             grounded,
         ) };
-        // Read-only witness for native seed-2 armor and seed-2792 food cases:
+        // Read-only witness for native seed-2 armor, seed-42 pointer and seed-2792 food:
         // compare actual game button edges to the driver's OS pointer receipt.
         // Neither observation nor its successful receipt enables gameplay input.
-        if sight_trace && world.terrain.as_ref().is_some_and(|t|matches!(t.seed(),2|2792))
+        if sight_trace && world.terrain.as_ref().is_some_and(|t|matches!(t.seed(),2|42|2792))
             && (is_mouse_button_pressed(MouseButton::Right) || is_mouse_button_released(MouseButton::Right)
              || is_mouse_button_pressed(MouseButton::Left) || is_mouse_button_released(MouseButton::Left)) {
             eprintln!("Atomic native pointer edge: left_pressed={} left_released={} left_down={} right_pressed={} right_released={} right_down={} bind_attack_pressed={} bind_attack_down={} bind_use_pressed={} bind_use_down={} captured={captured} switched={switched} active={active} slot={selected} held={} food_handled={} target={target:?} mining={work:?}",
@@ -1893,7 +1889,7 @@ pub async fn play_with_profile(
         }
         if pause_requested {
             food_use.cancel();
-            capture(false);
+            gameplay_pointer.set(false);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
@@ -1905,7 +1901,7 @@ pub async fn play_with_profile(
             view=view.resumed();
             if view.pause_menu.is_some(){motion.apply_view(view);}
             seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
-            capture(captured);
+            gameplay_pointer.set(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
             if !practice {
                 continue;

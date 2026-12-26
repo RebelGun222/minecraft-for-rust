@@ -30,3 +30,7 @@ required-features = ["motion-evidence"]
 [[example]]
 name = "title_landscape"
 required-features = ["motion-evidence"]
+
+[patch.crates-io]
+# Exact 0.4.8 registry source, with scoped native Win32 cursor ownership fix.
+miniquad = { path = "../third_party/miniquad-0.4.8" }
