@@ -217,6 +217,7 @@ fn main() {
             Mode::Menu=>client_menu::config(),
         };
         macroquad::Window::from_config(cfg,async move {
+            atomic_client::window_workarea::fit_client_once();
             if mode==Mode::Menu {client_menu::run().await;} else {client_menu::enter(mode,false,None).await;}
         });
         return;

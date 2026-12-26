@@ -52,6 +52,8 @@ else:
         def frame(out,hwnd,label):
             if g.GetForegroundWindow()!=hwnd:raise RuntimeError('unexpected foreground window before capture')
             x,y=g.ClientToScreen(hwnd,(0,0));_,_,w,h=g.GetClientRect(hwnd)
+            monitor=api.MonitorFromWindow(hwnd,2);l,t,r,b=api.GetMonitorInfo(monitor)['Work']
+            assert l<=x and t<=y and x+w<=r and y+h<=b,('game behind the Windows taskbar', (x,y,w,h),(l,t,r,b))
             img=ImageGrab.grab((x,y,x+w,y+h)).convert('RGB')
             if w<500 or h<300 or len(img.resize((160,100)).getcolors(16000) or [])<18:raise RuntimeError('blank/undersized '+label)
             img.save(out/(label+'.png'))

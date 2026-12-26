@@ -1030,5 +1030,7 @@ mod orientation_tests {
     }
 }
 
+pub mod window_workarea;
+
 #[cfg(test)]
 mod creative_cubes_tests;

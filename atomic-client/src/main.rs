@@ -20,6 +20,7 @@ fn args() -> Result<(PathBuf, Option<PathBuf>), String> {
 
 fn main() {
     macroquad::Window::from_config(app::config(), async {
+        atomic_client::window_workarea::fit_client_once();
         match args() {
             Ok((world, texture)) => app::play(world, texture).await,
             Err(error) => app::error_screen(&error).await,
