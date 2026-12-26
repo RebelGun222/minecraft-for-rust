@@ -51,6 +51,7 @@ impl BarLayout {
         }
     }
 
+    pub fn ui_scale(&self)->f32{self.scale}
     fn slot_at(&self, pos: Vec2) -> Option<usize> {
         self.slots
             .iter()
@@ -89,6 +90,7 @@ impl BarLayout {
         tooltip: Option<&str>,
         tooltip_font: Option<&Font>,
         tooltip_alpha: f32,
+        hud: Option<(&crate::hud_hybrid264::Hud,Option<u64>)>,
         mut draw_slot: impl FnMut(usize, Vec2, f32),
     ) {
         let s = self.scale;
@@ -96,6 +98,9 @@ impl BarLayout {
             return;
         }
         let b = self.body;
+        if let Some((skin,xp))=hud{
+            skin.bar(b,&self.slots,selected,cursor.and_then(|p|self.slot_at(p)),s,xp);
+        }else{
         draw_rectangle(b.x, b.y + s, b.w, b.h, Color::from_rgba(0, 0, 0, 112));
         fill(b, Color::from_rgba(34, 36, 38, 243));
         let hovering = cursor.and_then(|pos| self.slot_at(pos));
@@ -154,6 +159,7 @@ impl BarLayout {
             s,
             Color::from_rgba(241, 242, 240, 255),
         );
+        }
         for (i, slot) in self.slots.iter().copied().enumerate() {
             draw_slot(i, slot.center(), 14. * s);
         }
@@ -161,7 +167,7 @@ impl BarLayout {
             let size = (8. * s) as u16;
             let info = measure_text(label, tooltip_font, size, 1.);
             let x = (b.center().x - info.width / 2.).floor();
-            let y = b.y - 5. * s;
+            let y = b.y - if hud.is_some(){17. * s}else{5. * s};
             for (shift, ink) in [(s, 0.), (0., 1.)] {
                 draw_text_ex(
                     label,

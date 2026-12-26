@@ -419,6 +419,8 @@ pub async fn play_with_profile(
     let mut tick_carry = 0_f64;
     let mut captured = false;
     if world.terrain.is_some(){textures.load_native_tiles();}
+    let hud=world.terrain.is_some().then(crate::hud_hybrid264::Hud::load);
+    let mut notice=crate::hud_hybrid264::Notice::default();
     let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
     let mut geometry = mesh(&world, &textures);
     let mut probe=crate::exploration264::FrameProbe::new(&world);
@@ -593,9 +595,11 @@ pub async fn play_with_profile(
         set_default_camera();
         let (x, y) = (screen_width() / 2., screen_height() / 2.);
         if first_person {
+            if let Some(h)=&hud{h.crosshair(vec2(x,y),hotbar.ui_scale())}else{
             draw_line(x - 6., y, x + 6., y, 2., WHITE);
-            draw_line(x, y - 6., x, y + 6., 2., WHITE);
+            draw_line(x, y - 6., x, y + 6., 2., WHITE);}
         }
+        if hud.is_none() {
         draw_rectangle(
             10.,
             10.,
@@ -616,6 +620,7 @@ pub async fn play_with_profile(
         };
         draw_text(controls, 20., 34., 20., WHITE);
         draw_text(&status, 20., 58., 18., WHITE);
+        } else { notice.draw(&status, ui_font); }
         let alpha = last_selection.map_or(0., |time| {
             ((1.65 - (get_time() - time)) / 0.25).clamp(0., 1.) as f32
         });
@@ -626,6 +631,7 @@ pub async fn play_with_profile(
             tooltip.as_deref(),
             ui_font,
             alpha,
+            hud.as_ref().map(|h|(h,None)),
             |i, p, size| match palette.slots[i] {
                 Some(Selection::Legacy(kind)) => {
                     hotbar::draw_icon(&mut icon, &textures, kind, p, size)

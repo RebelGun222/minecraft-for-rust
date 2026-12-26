@@ -172,7 +172,7 @@ fn draw_hud_line(text:&str, short:&str, y:f32, color:Color, font:Option<&Font>) 
     draw_text_ex(label,20.,y,TextParams{font,font_size:16,font_scale:scale,color,..Default::default()});
 }
 
-fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &mut Mesh) {
+fn draw_stack_picture(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &mut Mesh) {
     if let Some(block) = item_block(stack.item) {
         hotbar::draw_block_icon(icon, textures, block, center, side);
     } else if let Some(tex) = textures.item_sprite(stack.item) {
@@ -294,6 +294,9 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
             }
         }
     }
+}
+fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &mut Mesh) {
+    draw_stack_picture(stack,center,side,textures,icon);
     let duration = catalog().item(stack.item).durability;
     let font = (side * 0.49).clamp(8., 18.);
     if stack.count > 1 {
@@ -1049,6 +1052,8 @@ pub async fn play_with_profile(
     let mut icon = hotbar::icon_mesh();
     let mut drop_sprites = Vec::new();
     if world.terrain.is_some(){textures.load_native_tiles();}
+    let hud=world.terrain.is_some().then(crate::hud_hybrid264::Hud::load);
+    let mut notice=crate::hud_hybrid264::Notice::default();
     let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
     let mut geometry = app::mesh(&world, &textures);
     let mut player = Player::for_opened_world(&world);
@@ -1438,13 +1443,15 @@ pub async fn play_with_profile(
         set_default_camera();
         let center = vec2(screen_width() / 2., screen_height() / 2.);
         if first_person {
+            if let Some(h)=&hud{h.crosshair(center,bar.ui_scale())}else{
             draw_line(center.x - 6., center.y, center.x + 6., center.y, 2., WHITE);
-            draw_line(center.x, center.y - 6., center.x, center.y + 6., 2., WHITE);
+            draw_line(center.x, center.y - 6., center.x, center.y + 6., 2., WHITE);}
         }
         if progress > 0. {
             draw_rectangle(center.x - 45., center.y + 15., 90., 4., BLACK);
             draw_rectangle(center.x - 45., center.y + 15., 90. * progress, 4., WHITE);
         }
+        if hud.is_none() {
         draw_rectangle(
             10.,
             10.,
@@ -1524,6 +1531,7 @@ pub async fn play_with_profile(
                 WHITE,
             );
         }
+        } else { notice.draw(&message, ui_font); }
         let alpha = last_selection.map_or(0., |t| {
             ((1.65 - (get_time() - t)) / 0.25).clamp(0., 1.) as f32
         });
@@ -1534,9 +1542,13 @@ pub async fn play_with_profile(
             label,
             None,
             alpha,
+            hud.as_ref().map(|h|(h,Some(state.experience_total))),
             |i, p, size| {
                 if let Some(stack) = state.slots[i] {
-                    draw_stack(stack, p, size, &textures, &mut icon)
+                    if let Some(h)=&hud{
+                        draw_stack_picture(stack,p,size,&textures,&mut icon);
+                        h.stack(stack.count,stack.wear,catalog().item(stack.item).durability,p,size);
+                    }else{draw_stack(stack,p,size,&textures,&mut icon)}
                 }
             },
         );

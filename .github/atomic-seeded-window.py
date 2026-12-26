@@ -5,6 +5,8 @@ from pathlib import Path
 from collections import Counter
 import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math
 from PIL import Image
+hud_spec=importlib.util.spec_from_file_location('hud_witness',Path(__file__).with_name('atomic-hud-pixels.py'))
+hud_witness=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud_witness)
 WIN=os.name=='nt'
 if not WIN:
     spec=importlib.util.spec_from_file_location('x11',Path(__file__).with_name('atomic-linux-window.py'))
@@ -98,7 +100,9 @@ def run(exe,out,seed,mode):
             event('Atomic native tiles uploaded:'); event('Atomic seeded cross-plants drawn:')
             meshcounts=[int(l.rsplit(':',1)[1]) for l in lines().splitlines() if l.startswith('Atomic seeded cross-plants drawn:')]
             assert any(n>0 for n in meshcounts),meshcounts
+            event('Atomic native HUD: B2/B3')
             gui.frame(out,win,label+'-spawn')
+            hud_at_spawn=hud_witness.inspect(out/(label+'-spawn.png'),mode)
             # Occupancy in a save cannot prove the player sees a landscape. Reject monochrome worlds,
             # using a rectangle that excludes the hand, reticle and HUD; never modify the images.
             with Image.open(out/(label+'-spawn.png')) as pic:
@@ -143,12 +147,14 @@ def run(exe,out,seed,mode):
             gui.click(win,500,328);event('Atomic client menu screen: Solo',2)
             btn(4);event(f'Atomic seeded first frame: {seed} ',2)
             gui.frame(out,win,label+'-reopened')
+            hud_reopened=hud_witness.inspect(out/(label+'-reopened.png'),mode,planks=(mode=='survival' and seed==2))
             first=[l for l in lines().splitlines() if l.startswith(f'Atomic seeded first frame: {seed} ')][-1]
             reopened=list(map(float,first.split()[-3:]))
             assert math.dist(saved_pose,reopened)<.30,(saved_pose,reopened)
             assert json.loads(paths[0].read_bytes())==j,'reopen mutated world data'
 
             metrics={'seed':seed,'mode':mode,'saved_feet':saved_pose,'reopened_feet':reopened,'dominant_colour_bin_fraction':dominant,'edge_density':edge,'physical_oak_to_planks':seed==2 and mode=='survival','versions':[j['version'],w['version']],'removed':len(d['removed']),
+                     'hud_original_pixels':{'spawn':hud_at_spawn,'reopened':hud_reopened},
                      'frame_observations':[l for l in lines().splitlines() if l.startswith(('Atomic seeded','Atomic GUI geology host:'))],
                      'route':'Native Play > Singleplayer > Create + seed > walk > pause Save and Quit > named slot > reopen'}
             (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))
