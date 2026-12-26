@@ -108,6 +108,20 @@ jobs:
           else
             xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/armor --loop armor
           fi
+      - name: Ordinary native food route
+        id: food
+        continue-on-error: true
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/food --loop food
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/food --loop food
+          fi
       - name: Keep real frame and outcome receipts only
         if: always()
         uses: actions/upload-artifact@v4
@@ -121,4 +135,4 @@ jobs:
         shell: bash
         run: |
           set -eu
-          for result in '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}'; do [[ "$result" == success ]] || exit 1; done
+          for result in '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
