@@ -574,3 +574,16 @@ mod state_contracts {
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
     }
 }
+
+/// Optional authored/explicitly supplied local materials; no implicit game installation lookup.
+/// Missing, corrupt and animated-strip PNGs stay visibly temporary rather than using stone.
+pub(crate) const OPTIONAL_SURFACES: &[(u16, &str)] = &[
+    (b::LEAVES, "block/oak_leaves.png"),
+    (b::SAND, "block/sand.png"),
+    (b::WATER, "block/water_still.png"),
+    (b::SNOW, "block/snow.png"),
+    (b::GRAVEL, "block/gravel.png"),
+];
+pub(crate) fn surface_key(id: u16) -> Option<&'static str> {
+    OPTIONAL_SURFACES.iter().find(|e| e.0 == id).map(|e| e.1)
+}

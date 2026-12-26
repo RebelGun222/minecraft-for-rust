@@ -2,6 +2,7 @@
 CI only: all paths belong to a temporary profile; no EXE or player file is a test artifact.
 """
 from pathlib import Path
+from collections import Counter
 import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math
 from PIL import Image
 WIN=os.name=='nt'
@@ -82,9 +83,12 @@ def run(exe,out,seed,mode):
             # using a rectangle that excludes the hand, reticle and HUD; never modify the images.
             with Image.open(out/(label+'-spawn.png')) as pic:
                 crop=pic.convert('RGB').crop((75,160,740,565)).resize((160,98))
-                dominant=max(n for n,_ in crop.getcolors(160*98))/(160*98)
-            print(f'visible scene {label}: dominant plain colour fraction={dominant:.4f}',flush=True)
-            assert dominant<.65, f'world view hidden by one colour: {dominant:.2%}'
+                pixels=list(crop.getdata())
+                buckets=Counter(tuple(c//16 for c in rgb) for rgb in pixels)
+                dominant=max(buckets.values())/len(pixels)
+                edge=sum(max(abs(a-b) for a,b in zip(p,q))>22 for i,(p,q) in enumerate(zip(pixels[1:],pixels)) if (i+1)%160)/len(pixels)
+            print(f'visible scene {label}: dominant colour-bin fraction={dominant:.4f}, visible edge density={edge:.4f}',flush=True)
+            assert dominant<.65 and edge>.008, f'obscured start view: {dominant:.2%} of image in same colour bin; edge density {edge:.4f}'
             if seed==2 and mode=='survival':
                 src=Path(__file__).with_name('atomic-natural-mine.py')
                 spec=importlib.util.spec_from_file_location('mine',src);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -114,7 +118,7 @@ def run(exe,out,seed,mode):
             assert math.dist(saved_pose,reopened)<.30,(saved_pose,reopened)
             assert json.loads(paths[0].read_bytes())==j,'reopen mutated world data'
 
-            metrics={'seed':seed,'mode':mode,'saved_feet':saved_pose,'reopened_feet':reopened,'dominant_colour_fraction':dominant,'physical_oak_to_planks':seed==2 and mode=='survival','versions':[j['version'],w['version']],'removed':len(d['removed']),
+            metrics={'seed':seed,'mode':mode,'saved_feet':saved_pose,'reopened_feet':reopened,'dominant_colour_bin_fraction':dominant,'edge_density':edge,'physical_oak_to_planks':seed==2 and mode=='survival','versions':[j['version'],w['version']],'removed':len(d['removed']),
                      'frame_observations':[l for l in lines().splitlines() if l.startswith(('Atomic seeded','Atomic GUI geology host:'))],
                      'route':'Native Play > Singleplayer > Create + seed > walk > pause Save and Quit > named slot > reopen'}
             (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))

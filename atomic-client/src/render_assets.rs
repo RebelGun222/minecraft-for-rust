@@ -518,7 +518,7 @@ impl GpuArt {
     }
     pub fn new_with_ordinary_shared(art: &ArtInput, legacy: Option<&RgbaImage>) -> Self {
         Self::new_shared_subset(art, legacy, |key| {
-            crate::ore_visual264::has_texture(key) ||
+            crate::ore_visual264::has_texture(key) || crate::exploration264::OPTIONAL_SURFACES.iter().any(|(_,p)|*p==key) ||
             key.strip_prefix("block/").and_then(|k| k.strip_suffix(".png"))
                 .is_some_and(|k| crate::ordinary_shared264::cube(&format!("minecraft:{k}")).is_some())
         })
@@ -566,6 +566,11 @@ impl GpuArt {
     /// Never substitute a named Java material for an unmapped donor cell. Until authored
     /// artwork exists for it, render the donor's supplied colour with a neutral texel.
     pub fn native_face(&self,id:u16,dir:Cell)->(usize,&Texture2D,[f32;3]){
+        if let Some(key)=crate::exploration264::surface_key(id) {
+            if let Some((i,tex,Source::Own|Source::LocalPack))=self.shared_face(key) {
+                return (i,tex,[1.;3])
+            }
+        }
         let i=SURFACES.len();(i,&self.blocks[i].0,atomic_voxelgen::block::face_color(id,dir))
     }
     pub fn surfaces(&self) -> impl Iterator<Item = &Texture2D> {
@@ -1063,4 +1068,18 @@ mod coverage_atelier {
             std::fs::write(dir.join("item-coverage.tsv"),items).unwrap();
         }
     }
+}
+
+#[test]
+fn optional_seeded_surface_uses_supplied_png_without_redrawing_or_stone_substitution() {
+    let dir=tempfile::tempdir().unwrap();let art=ArtInput{root:Some(dir.path().to_owned()),..Default::default()};
+    let folder=dir.path().join("textures/block");std::fs::create_dir_all(&folder).unwrap();
+    for &(id,path) in crate::exploration264::OPTIONAL_SURFACES {
+        assert_eq!(crate::exploration264::surface_key(id),Some(path));
+        assert!(shared_block_pixels(&art,path).is_none());
+        let expected=image::RgbaImage::from_fn(16,16,|x,y|image::Rgba([id as u8,x as u8,y as u8,255]));
+        expected.save(dir.path().join("textures").join(path)).unwrap();
+        let got=shared_block_pixels(&art,path).unwrap();assert_eq!(got.source,Source::Own);assert_eq!(got.rgba,expected);
+    }
+    assert!(crate::resource_packs::read_exact_shared(dir.path(),"block/not_allowlisted.png").is_none());
 }

@@ -16,16 +16,23 @@ def run(gui,win,log,out,win32):
         if not p:return None
         v=p[-1].split()[2:];return tuple(map(float,v[:5]))+tuple(map(int,v[5:]))
     def wrap(a):return (a+math.pi)%(2*math.pi)-math.pi
+    gains=[.012,.012]
     def front(yaw,pitch,cell=None):
-        for i in range(55):
+        for _ in range(32):
             v=pose();dx,dy=wrap(yaw-v[3]),pitch-v[4]
             if (cell is not None and tuple(v[5:])==cell) or (cell is None and abs(dx)<.037 and abs(dy)<.055):return
-            # Native raw mouse sensitivity; feedback also handles differing OS acceleration.
-            px=int(max(-90,min(90,round(dx/.0032))))
-            py=int(max(-65,min(65,round(-dy/.0032))))
+            # Closed-loop calibration in rad per OS pixel. Xvfb and Win32 do not report
+            # identical deltas; never set camera angles, move the player or select a block.
+            px=max(-80,min(80,round(.8*dx/gains[0])))
+            py=max(-55,min(55,round(-.8*dy/gains[1])))
             if px==0 and py==0:break
-            relative(px,py);time.sleep(.42)
-        raise RuntimeError(f'physical mouse did not acquire {cell or (yaw,pitch)}: {pose()}')
+            relative(px,py);time.sleep(.60)
+            after=pose()
+            deltas=(wrap(after[3]-v[3]),v[4]-after[4])
+            for axis,(m,dr) in enumerate(zip((px,py),deltas)):
+                if abs(m)>=2 and .0005<dr/m<.08:
+                    gains[axis]=.25*gains[axis]+.75*dr/m
+        raise RuntimeError(f'physical mouse did not acquire {cell or (yaw,pitch)}: {pose()}, measured {gains}')
     gui.wait_for(pose,'native sight absent',20)
     front(0.,-.22)  # establish ordinary cardinal heading before the short walk
     for i in range(25):

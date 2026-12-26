@@ -155,6 +155,7 @@ pub(crate) fn shared_texture_keys() -> &'static BTreeSet<&'static str> {
             .entries()
             .flat_map(|entry| FACES.map(|face| entry.texture(face)))
             .chain(crate::ore_visual264::texture_keys())
+            .chain(crate::exploration264::OPTIONAL_SURFACES.iter().map(|(_,path)|*path))
             .collect()
     })
 }
