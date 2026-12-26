@@ -3,6 +3,7 @@ Seed and waypoints come from the actual collision/ray/pickup replay
 food264_seed2792_route. No injected inventory, terrain or health.
 """
 import math
+import os
 import re
 import time
 from pathlib import Path
@@ -154,9 +155,24 @@ def run(gui,win,log,out,win32,nav):
     # Press/release before completion, confirm cancellation rather than consumption.
     n=lines().count("Atomic survival food start: mushroom_stew")
     c=lines().count("Atomic survival food cancelled")
+    prove_pose=os.environ.get("ATOMIC_CAPTURE_FOOD_POSE")=="1"
+    visual=None
+    pre=mid=post=None
+    pose_end=lines().count("Atomic first-person food pose ended")
     nav.mouse("right",True);event("Atomic survival food start: mushroom_stew",n,seconds=5)
-    time.sleep(.2);nav.mouse("right",False);event("Atomic survival food cancelled",c,seconds=5)
+    try:
+        if prove_pose:
+            nav.wait(lambda:"Atomic first-person food pose presented: item=mushroom_stew" in lines(),
+                     "actual stew relief never appeared in a completed eating frame",seconds=5)
+        time.sleep(.2)
+    finally:nav.mouse("right",False)
+    event("Atomic survival food cancelled",c,seconds=5)
     assert lines().count("Atomic survival food complete:")==finishes
+    if prove_pose:
+        event("Atomic first-person food pose ended",pose_end,seconds=5)
+        event("Atomic first-person carried sprite presented: item=mushroom_stew",seconds=5)
+        # With actual input released the source use matrix is already off.
+        pre=nav.frame("food-pose-before-use")
     n=lines().count("Atomic survival food start: mushroom_stew")
     # Only accept post-press observations. The transaction receipt comes from
     # actual immediate Vitals before/after the donor's completion, prior to
@@ -165,6 +181,14 @@ def run(gui,win,log,out,win32,nav):
     nav.mouse("right",True)
     try:
         event("Atomic survival food start: mushroom_stew",n,seconds=5)
+        if prove_pose:
+            def during():
+                rows=re.findall(r"Atomic first-person food pose presented: item=mushroom_stew remaining=(\d+) total=32",lines()[offset:])
+                return next((int(r) for r in rows if 18<=int(r)<=26),None)
+            remaining=nav.wait(during,"no actually presented mid-eating sprite frame",seconds=4)
+            assert lines().count("Atomic survival food complete:")==finishes
+            mid=nav.frame("food-pose-mid-use")
+            assert lines().count("Atomic survival food complete:")==finishes,"capture missed the live eating interval"
         event("Atomic survival food complete: mushroom_stew remainder=bowl",finishes,seconds=12)
     finally:nav.mouse("right",False)
     complete_text="Atomic survival food complete: mushroom_stew remainder=bowl"
@@ -175,6 +199,30 @@ def run(gui,win,log,out,win32,nav):
         fresh=lines()[offset:]
         i=fresh.find(complete_text)
         return fresh[i+len(complete_text):] if i>=0 else ""
+    if prove_pose:
+        nav.wait(lambda:"Atomic first-person food pose ended" in post_completion(),
+                 "completion retained a stale eating pose",seconds=5)
+        nav.wait(lambda:"Atomic first-person carried sprite presented: item=bowl" in post_completion(),
+                 "owned bowl sprite not actually presented after consumption",seconds=5)
+        # Preserve the existing equip swap and wait until its ordinary lowering
+        # / raising motion settles, not replacing it with a test-only pose.
+        time.sleep(.38)
+        post=nav.frame("food-pose-after-use")
+        from PIL import Image,ImageChops
+        def changes(a,b):
+            # Scene-only crop: exclude menus, health/hotbar and message overlay.
+            a,b=Image.open(a).convert("RGB"),Image.open(b).convert("RGB")
+            assert a.size==b.size
+            w,h=a.size
+            box=(int(w*.15),int(h*.20),int(w*.96),int(h*.81))
+            diff=ImageChops.difference(a.crop(box),b.crop(box))
+            return sum(1 for r,g,bl in diff.getdata() if max(r,g,bl)>20)
+        motion_pixels=changes(pre,mid)
+        bowl_pixels=changes(mid,post)
+        assert motion_pixels>=120 and bowl_pixels>=120,(motion_pixels,bowl_pixels)
+        visual={"before":Path(pre).name,"mid":Path(mid).name,"after":Path(post).name,
+                "remaining_at_mid_receipt":remaining,"before_to_mid_pixels":motion_pixels,
+                "mid_to_after_pixels":bowl_pixels}
     tx=nav.wait(lambda:re.search(tx_re,post_completion()),"missing actual post-completion food transaction",seconds=5)
     bh,bf,bs,be,ah,af,ass,ae=map(float,tx.groups())
     assert bf<20 and af==min(20,bf+6),(bf,af)
@@ -196,4 +244,4 @@ def run(gui,win,log,out,win32,nav):
     assert saved["vitals"]["food"]>bf
     assert lines()[offset:].count(complete_text)==1, "duplicate food completion"
     nav.frame("food-reopened")
-    return {"seed":SEED,"natural_mushrooms":2,"natural_logs":4,"owned_pillar_blocks":9,"hurt":hurt,"hungry":hungry,"fed":recovered,"transaction":{"before":[bh,bf,bs,be],"after":[ah,af,ass,ae]},"healed":healed,"saved_vitals":saved["vitals"],"bowls":4}
+    return {"seed":SEED,"natural_mushrooms":2,"natural_logs":4,"owned_pillar_blocks":9,"hurt":hurt,"hungry":hungry,"fed":recovered,"transaction":{"before":[bh,bf,bs,be],"after":[ah,af,ass,ae]},"healed":healed,"first_person_visual":visual,"saved_vitals":saved["vitals"],"bowls":4}
