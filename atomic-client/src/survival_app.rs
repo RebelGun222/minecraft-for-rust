@@ -1380,6 +1380,7 @@ pub async fn play_with_profile(
         let active = captured && !switched && menu.is_none();
         // Existing block interactions have priority over beginning food use.
         use crate::survival::FoodUseResult;
+        let food_before=state.vitals();
         let food_result=food_use.advance(&mut state, selected,
             active && !practice && !player.flying && !binds.down(Bind::Attack),
             binds.pressed(Bind::Use) && !target.is_some_and(|(cell,_)|world.gate(cell).is_some()),
@@ -1394,6 +1395,11 @@ pub async fn play_with_profile(
             FoodUseResult::Eaten{item,remainder}=>{
                 if gui_probe {
                     eprintln!("Atomic survival food complete: {} remainder={}",item.label(),remainder.map_or("none",|i|i.label()));
+                    if let (Some(before),Some(after))=(food_before,state.vitals()) {
+                        eprintln!("Atomic survival food transaction: item={} before_health={:.6} before_food={} before_saturation={:.6} before_exhaustion={:.6} after_health={:.6} after_food={} after_saturation={:.6} after_exhaustion={:.6}",
+                            item.label(),before.health,before.food,before.saturation,before.exhaustion,
+                            after.health,after.food,after.saturation,after.exhaustion);
+                    }
                 }
                 message=format!("Ate {}",item.label());
             }

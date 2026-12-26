@@ -142,12 +142,34 @@ def run(gui,win,log,out,win32,nav):
     time.sleep(.2);nav.mouse("right",False);event("Atomic survival food cancelled",c,seconds=5)
     assert lines().count("Atomic survival food complete:")==finishes
     n=lines().count("Atomic survival food start: mushroom_stew")
+    # Only accept post-press observations. The transaction receipt comes from
+    # actual immediate Vitals before/after the donor's completion, prior to
+    # subsequent regeneration ticks. Never select a historical full-food sample.
+    offset=len(lines())
     nav.mouse("right",True)
     try:
         event("Atomic survival food start: mushroom_stew",n,seconds=5)
         event("Atomic survival food complete: mushroom_stew remainder=bowl",finishes,seconds=12)
     finally:nav.mouse("right",False)
-    recovered=nav.wait(lambda:next((v for v in reversed(vitals()) if v[1]>hungry[1]),None),"actual food level never rose",seconds=8)
+    complete_text="Atomic survival food complete: mushroom_stew remainder=bowl"
+    tx_re=(r"Atomic survival food transaction: item=mushroom_stew "
+           r"before_health=([0-9.]+) before_food=(\d+) before_saturation=([0-9.]+) before_exhaustion=([0-9.]+) "
+           r"after_health=([0-9.]+) after_food=(\d+) after_saturation=([0-9.]+) after_exhaustion=([0-9.]+)")
+    def post_completion():
+        fresh=lines()[offset:]
+        i=fresh.find(complete_text)
+        return fresh[i+len(complete_text):] if i>=0 else ""
+    tx=nav.wait(lambda:re.search(tx_re,post_completion()),"missing actual post-completion food transaction",seconds=5)
+    bh,bf,bs,be,ah,af,ass,ae=map(float,tx.groups())
+    assert bf<20 and af==min(20,bf+6),(bf,af)
+    assert math.isclose(ass,min(af,bs+7.2000003),abs_tol=2e-6) and ass>bs,(bs,ass)
+    assert ah==bh and math.isclose(ae,be,abs_tol=1e-6),"eating fabricated health/exhaustion directly"
+    def post_vitals():
+        return [(float(h),int(f),float(sa),float(e)) for h,f,sa,e in re.findall(vitals_re,post_completion())]
+    recovered=nav.wait(lambda:next((v for v in post_vitals() if v[1]==af),None),"post-completion food level never rose in actual GUI",seconds=8)
+    healed=None
+    if ah<20:
+        healed=nav.wait(lambda:next((v for v in post_vitals() if v[0]>ah),None),"food did not allow later natural regeneration",seconds=12)
     nav.frame("food-eaten-bowl-returned")
     saved=nav.save_and_reopen()
     slots=saved["slots"]+saved.get("storage",[])
@@ -155,6 +177,7 @@ def run(gui,win,log,out,win32,nav):
     assert count("minecraft:bowl")==4 and count("minecraft:mushroom_stew")==0
     assert count("minecraft:brown_mushroom")==0
     assert count("atomic:planks")==0 and count("atomic:wood")==0
-    assert saved["vitals"]["food"]>=hungry[1]
+    assert saved["vitals"]["food"]>bf
+    assert lines()[offset:].count(complete_text)==1, "duplicate food completion"
     nav.frame("food-reopened")
-    return {"seed":SEED,"natural_mushrooms":2,"natural_logs":4,"owned_pillar_blocks":9,"hurt":hurt,"hungry":hungry,"fed":recovered,"saved_vitals":saved["vitals"],"bowls":4}
+    return {"seed":SEED,"natural_mushrooms":2,"natural_logs":4,"owned_pillar_blocks":9,"hurt":hurt,"hungry":hungry,"fed":recovered,"transaction":{"before":[bh,bf,bs,be],"after":[ah,af,ass,ae]},"healed":healed,"saved_vitals":saved["vitals"],"bowls":4}
