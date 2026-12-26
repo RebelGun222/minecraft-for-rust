@@ -141,7 +141,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             lang: Lang::Ru,
-            fov: 45,
+            fov: 70,
             scale: 100,
         }
     }

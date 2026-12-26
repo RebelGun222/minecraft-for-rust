@@ -530,7 +530,7 @@ function Test-NewMenu($Game,$Launcher) {
         Select-MenuPreference $rw 136 92 100 $prefs 'ru' $fov 100
     }
     $defaults=Get-Content -Raw $prefs|ConvertFrom-Json
-    if ($defaults.language -ne 'ru' -or $defaults.fov -ne 45 -or $defaults.menuScale -ne 100) {throw 'Options did not restore expected defaults'}
+    if ($defaults.language -ne 'ru' -or $defaults.fov -ne 70 -or $defaults.menuScale -ne 100) {throw 'Options did not restore expected defaults'}
     Send-Key $rw 27 0x01
     Send-Key $rw 27 0x01
     Write-Host 'Native 821 GUI: real title/solo/create/settings clicks, RU/EN persisted, FOV/scale persisted, disabled controls no-op, tab/arrow/enter, nested Done/Esc, named survival creation and reopen, Quit + repeated Play.'

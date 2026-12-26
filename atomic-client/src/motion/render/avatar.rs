@@ -7,6 +7,7 @@ use crate::{
     geometry::Aabb,
 };
 use ::image::RgbaImage;
+use std::cell::{Cell,OnceCell};
 use macroquad::prelude::*;
 mod skin;
 use skin::{Region, Skin};
@@ -139,6 +140,8 @@ fn clearance(world: &World, from: Vec3, offset: Vec3) -> f32 {
 pub(crate) struct Avatar {
     view: View,
     skin: Option<Skin>,
+    default_human: OnceCell<Skin>,
+    reported: Cell<Option<(super::super::Track,View,bool,bool)>>,
 }
 
 impl Avatar {
@@ -146,6 +149,8 @@ impl Avatar {
         Self {
             view: View::Eyes,
             skin: pixels.and_then(Skin::new),
+            default_human: OnceCell::new(),
+            reported: Cell::new(None),
         }
     }
     #[cfg(feature="motion-evidence")]
@@ -168,6 +173,20 @@ impl Avatar {
         look: Vec3,
     ) -> (Camera3D, bool) {
         if self.view != View::Eyes && pose.visible {
+            if pose.track == super::super::Track::Donor {
+                // Rustcraft camera.place/app_camera::shot_from: pull back
+                // a normal 4-block distance from the eyes, not the torso,
+                // independent of FOV; front reverses both yaw and pitch.
+                // Against our native collision shapes use the conservative
+                // swept envelope, not a point ray through a thin wall.
+                let facing = if self.view == View::Front {-look} else {look};
+                let offset = -facing.normalize_or_zero() * 4.;
+                let room = clearance(world, eye, offset);
+                if room > 0.78 && offset != Vec3::ZERO {
+                    return (view.camera(eye + offset.normalize()*room, facing),false);
+                }
+                return (pose.camera(view, eye, look), true);
+            }
             let front = self.view == View::Front;
             let flat = look.with_y(0.).normalize_or_zero();
             let pivot = pose.body.feet + Vec3::Y * 0.98;
@@ -205,20 +224,29 @@ impl Avatar {
         }
     }
 
+    fn donor_skin(&self) -> &Skin {
+        self.skin.as_ref().unwrap_or_else(||self.default_human.get_or_init(||
+            Skin::new(&skin::original_explorer()).expect("valid original 64x64 skin")))
+    }
+
     pub(super) fn donor_bare(&self, m:Mat4) {
-        let size=vec3(0.25,0.75,0.25);
-        if let Some(s)=&self.skin { s.draw(Region::RightArm,m,size); }
-        else {
-            // Same original surveyor jacket + cuff colors on the classic rigid forearm.
-            part(m,Vec3::ZERO,size,rgb(29,123,132));
-            part(m,vec3(0.,-0.205,0.),vec3(0.252,0.085,0.252),rgb(255,165,50));
-            part(m,vec3(0.,-0.30,0.),vec3(0.252,0.15,0.252),rgb(43,55,65));
-        }
+        // bare() contains a model-space Y reflection: the donor cube is
+        // originally defined in a Y-down skin net. Its lower end (the hand)
+        // must sample the uncovered hand of the Y-up Atomic skin.
+        self.donor_skin().draw(Region::RightArm,m,vec3(0.25,0.75,0.25));
     }
 
     pub(crate) fn draw(&self, pose: Pose, art: &GpuArt, first_person: bool) {
         if !pose.visible {
             return;
+        }
+        if std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1") {
+            let now=(pose.track,self.view,first_person,pose.held.is_some());
+            if self.reported.get()!=Some(now) {
+                self.reported.set(Some(now));
+                eprintln!("Atomic avatar: {:?} {:?} first={} held={} skin={}",pose.track,self.view,
+                    first_person,pose.held.is_some(),if self.skin.is_some(){"profile"}else if pose.track==super::super::Track::Donor {"original-human"} else {"old-glove"});
+            }
         }
         if first_person {
             pose.draw_hand(art, self);
@@ -227,21 +255,8 @@ impl Avatar {
         if let Some(b)=pose.donor_body {
             let sizes=super::super::donor_pose::SIZES;
             let regions=[Region::Head,Region::Body,Region::RightArm,Region::LeftArm,Region::RightLeg,Region::LeftLeg];
-            if let Some(s)=&self.skin {
-                for (i,r) in regions.into_iter().enumerate() { s.draw(r,b.pose[i],sizes[i]); }
-            } else {
-                // Existing original suit geometry/materials, reattached at donor part centers.
-                fn fit(m:Mat4, target:Vec3, original:Vec3, center:Vec3)->Mat4 {
-                    m*Mat4::from_scale(target/original)*Mat4::from_translation(-center)
-                }
-                suit(&Joints {
-                    head:fit(b.pose[0],sizes[0],vec3(0.441,0.414,0.424),Vec3::ZERO),
-                    chest:fit(b.pose[1],sizes[1],vec3(0.427,0.635,0.239),vec3(0.,0.325,0.)),
-                    right:fit(b.pose[2],sizes[2],vec3(0.20,0.68,0.20),vec3(0.,-0.24,0.)),
-                    left:fit(b.pose[3],sizes[3],vec3(0.20,0.68,0.20),vec3(0.,-0.24,0.)),
-                    legs:[4,5].map(|i|fit(b.pose[i],sizes[i],vec3(0.21,0.72,0.22),vec3(0.,-0.36,0.))),
-                });
-            }
+            let skin = self.donor_skin();
+            for (i,r) in regions.into_iter().enumerate() { skin.draw(r,b.pose[i],sizes[i]); }
             if let Some(held)=pose.held {
                 let wrist=b.pose[2]*shift(0.,-sizes[2].y*0.5,0.);
                 let model=match held { Held::Stack(item) if stack_model(item).is_none() =>
@@ -375,7 +390,9 @@ mod tests {
     use super::*;
     use crate::motion::{Action, Input, Motion};
     fn pose(feet: Vec3) -> Pose {
-        Motion::new(feet, 0., 0., None).advance(Input {
+        let mut m=Motion::new(feet, 0., 0., None);
+        m.track=super::super::super::Track::Authored;
+        m.advance(Input {
             feet,
             yaw: 0.,
             pitch: 0.,
@@ -415,6 +432,32 @@ mod tests {
     }
 
     #[test]
+    fn donor_camera_starts_from_eyes_and_stays_four_blocks_at_any_fov() {
+        let mut w=World::starter();
+        let feet=vec3(0.5,1.,0.5);
+        let eye=feet+Vec3::Y*1.62;
+        let mut m=Motion::new(feet,0.,0.,None);
+        let p=m.advance(Input{feet,yaw:0.,pitch:0.,grounded:true,flying:false,active:true,held:None,action:Action::Idle,ticks:1,alpha:0.});
+        assert_eq!(p.track,super::super::super::Track::Donor);
+        let mut a=Avatar::new(None);a.view=View::Follow;
+        for fov in [30,70,110] {
+            let (cam,first)=a.camera(&w,p,ClientView{fov_degrees:fov,..Default::default()},eye,Vec3::NEG_Z);
+            assert!(!first);
+            assert!(cam.position.abs_diff_eq(eye+Vec3::Z*4.,1e-6));
+            assert!((cam.target-cam.position).normalize().abs_diff_eq(Vec3::NEG_Z,1e-6));
+        }
+        assert!(w.set([0,2,2],true));
+        let (c,first)=a.camera(&w,p,ClientView::default(),eye,Vec3::NEG_Z);
+        assert!(!first && c.position.z <= 1.84001);
+        assert!(w.set([0,2,1],true));assert!(a.camera(&w,p,ClientView::default(),eye,Vec3::NEG_Z).1);
+        a.view=View::Front;
+        let looking=vec3(0.,-0.2,-(1f32-0.04).sqrt());
+        let (front,first)=a.camera(&World::starter(),p,ClientView::default(),eye,looking);
+        assert!(!first && front.position.abs_diff_eq(eye+looking*4.,1e-5));
+        assert!((front.target-front.position).normalize().abs_diff_eq(-looking,1e-5));
+    }
+
+    #[test]
     fn half_block_only_stops_the_camera_at_the_occupied_height() {
         let mut world = World::starter();
         assert!(world.put_slab([0, 2, 1], crate::geometry::SlabKind::Bottom));
@@ -432,6 +475,7 @@ mod tests {
         assert!(z(j.legs[0]) < 0. && z(j.legs[1]) > 0.);
         assert!(z(j.right) > 0. && z(j.left) < 0.);
         let mut motion = Motion::new(Vec3::ZERO, 0., 0., None);
+        motion.track=super::super::super::Track::Authored; // exact original presenter regression
         let mut i = Input {
             feet: Vec3::ZERO,
             yaw: 0.,

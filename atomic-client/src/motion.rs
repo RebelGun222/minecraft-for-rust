@@ -109,9 +109,23 @@ pub(crate) struct Pose {
 }
 
 impl Motion {
+    fn default_track() -> Track {
+        // The production code always chooses the donor. Only feature-only CI
+        // can request an older presenter, in an isolated disposable profile.
+        #[cfg(feature="motion-evidence")]
+        if std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1") {
+            match std::env::var("ATOMIC_MOTION_TRACK").as_deref() {
+                Ok("Integration") => return Track::Integration,
+                Ok("Authored") => return Track::Authored,
+                Ok("Donor") => return Track::Donor,
+                _ => {}
+            }
+        }
+        Track::Donor
+    }
     pub(crate) fn new(feet: Vec3, yaw: f32, pitch: f32, held: Option<Held>) -> Self {
         Self {
-            track: Track::Authored, // release default stays unchanged until reviewed in native A/B/C
+            track: Self::default_track(), // candidate: direct donor after numerical and native comparison
             visual_tick: 0.,
             walk: Walk::new(yaw),
             hand: Hand::raised(held),
