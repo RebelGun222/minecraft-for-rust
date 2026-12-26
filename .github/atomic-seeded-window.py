@@ -121,10 +121,38 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 doc=json.loads(paths[0].read_bytes())
                 assert doc['version']==1 and doc['language'] in ('ru','en')
                 return doc
-            title_ids=('title.singleplayer','title.multiplayer','title.settings','title.quit')
+            title_flags={'title.singleplayer':True,'title.multiplayer':False,'title.realms':False,
+                         'title.language':True,'title.settings':True,'title.quit':True,
+                         'title.accessibility':False,'title.friends':False}
+            title_ids=tuple(title_flags)
+            def title_contract(m):
+                assert {c.id:c.enabled for c in m.controls}==title_flags,('unexpected ordinary title controls/availability',m.controls)
+                labels=({'title.singleplayer':'Одиночная игра','title.multiplayer':'Сетевая игра','title.realms':'Realms',
+                         'title.language':'Язык','title.settings':'Настройки…','title.quit':'Выйти',
+                         'title.accessibility':'Доступность','title.friends':'Друзья'} if m.language=='ru' else
+                        {'title.singleplayer':'Singleplayer','title.multiplayer':'Multiplayer','title.realms':'Realms',
+                         'title.language':'Language','title.settings':'Options…','title.quit':'Quit Game',
+                         'title.accessibility':'Accessibility','title.friends':'Friends'})
+                assert {c.id:c.label for c in m.controls}==labels,('wrong visible localized title labels',m.language,m.controls)
+                return m
             solo_ids=('solo.play','solo.create','solo.back')
-            create_game=('create.tab.game','create.tab.world','create.name','create.mode','create.commit')
-            create_world=('create.tab.game','create.tab.world','create.seed','create.commit')
+            create_game=('create.tab.game','create.tab.world','create.tab.more','create.name','create.mode','create.difficulty','create.commit','create.back')
+            create_world=('create.tab.game','create.tab.world','create.tab.more','create.seed','create.worldtype','create.structures','create.commit','create.back')
+            create_more=('create.tab.game','create.tab.world','create.tab.more','create.gamerules','create.datapacks','create.commands','create.commit','create.back')
+            def disabled(m,ids):
+                assert all(m.control(id) and not m.control(id).enabled for id in ids),('unimplemented option falsely enabled',m.screen,ids)
+            def game_tab(m):
+                disabled(m,('create.difficulty',))
+                assert m.control('create.tab.game').selected
+                return m
+            def world_tab(m):
+                disabled(m,('create.worldtype','create.structures'))
+                assert m.control('create.tab.world').selected
+                return m
+            def more_tab(m):
+                disabled(m,('create.gamerules','create.datapacks','create.commands'))
+                assert m.control('create.tab.more').selected
+                return m
             settings_ids=('settings.graphics','settings.controls','settings.language','settings.packs','settings.done')
             def binding_file():
                 docs=list(data.rglob('client-bindings.json'))
@@ -162,90 +190,112 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 bind_inventory('e')
                 menu_picture('bindings','bindings-restored',('bindings.key.inventory','bindings.done'))
                 close_bindings()
-            # Preview the genuine localized path first, without creating a
-            # throwaway world or manufacturing DOM/telemetry output.
-            title_ru=menu_picture('title','title-ru',title_ids)
-            assert title_ru.language=='ru',('expected clean-profile Russian menu',title_ru.language)
-            assert set(c.id for c in title_ru.controls)==set(title_ids),('unexpected ordinary title controls',title_ru.controls)
-            assert not title_ru.control('title.multiplayer').enabled
-            panel.open('title','title.singleplayer','solo')
-            solo_ru=menu_picture('solo','solo-ru',solo_ids)
-            assert not any(c.id.startswith('solo.world.') for c in solo_ru.controls),('fresh profile unexpectedly has worlds',solo_ru.controls)
-            panel.open('solo','solo.create','create',language='ru')
-            menu_picture('create','create-game-ru',create_game)
-            at=panel.click('create','create.tab.world')
-            panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
-            menu_picture('create','create-world-ru',create_world)
-            panel.open('create','create.back','solo')
-            # Prove an ordinary Escape transition too; no test shortcuts.
-            at=panel.mark();gui.press('Escape');panel.wait('title',after=at)
-            panel.open('title','title.settings','settings')
-            menu_picture('settings','settings-ru',settings_ids)
-            panel.open('settings','settings.language','language')
-            menu_picture('language','language-ru',('language.ru','language.en','language.done'))
-            at=panel.click('language','language.en')
-            panel.wait('language',after=at,language='en')
-            menu_picture('language','language-en',('language.ru','language.en','language.done'))
-            panel.open('language','language.done','settings',language='en')
-            menu_picture('settings','settings-en',settings_ids)
-            prove_rebound()
-            # Survival additionally demonstrates the remap on actual inventory
-            # input after creation; Creative restores immediately to avoid
-            # conflating its palette and Survival's ordinary inventory.
-            if mode=='creative':restore_inventory()
-            panel.open('settings','settings.graphics','graphics')
-            menu_picture('graphics','graphics-before',('graphics.fov','graphics.scale','graphics.done'))
-            old=options();assert old['language']=='en' and old['menuScale']==100 and old['fov']==70,old
-            at=panel.click('graphics','graphics.scale')
-            panel.wait('graphics',after=at)
-            assert options()['menuScale']==115
-            menu_picture('graphics','graphics-changed',('graphics.fov','graphics.scale','graphics.done'))
-            at=panel.mark();gui.press('Escape');panel.wait('settings',after=at)
-            panel.open('settings','settings.graphics','graphics')
-            assert options()['menuScale']==115 and options()['language']=='en'
-            menu_picture('graphics','graphics-reopened',('graphics.scale','graphics.done'))
-            for expected in (85,100):
-                at=panel.click('graphics','graphics.scale');panel.wait('graphics',after=at)
-                assert options()['menuScale']==expected
-            assert options()==old,('settings roundtrip changed unrelated preference',options(),old)
-            panel.open('graphics','graphics.done','settings')
-            panel.open('settings','settings.done','title',language='en')
-            title_en=menu_picture('title','title-en',title_ids)
-            assert set(c.id for c in title_en.controls)==set(title_ids)
-            assert title_en.control('title.singleplayer').label!=title_ru.control('title.singleplayer').label
-            with Image.open(out/(label+'-menu-title-ru.png')) as ru, Image.open(out/(label+'-menu-title-en.png')) as en:
-                # Compare the actual button regions, not changing background
-                # outside the menu. Labels and physical front-buffer pixels
-                # both have to change when switching language.
-                x,y,w,h=title_en.control('title.singleplayer').rect
-                box=(int(x),int(y),int(x+w),int(y+h))
-                delta=ImageStat.Stat(ImageChops.difference(ru.convert('RGB').crop(box),en.convert('RGB').crop(box))).mean
-                assert max(delta)>1,('rendered language did not change',delta)
-            panel.open('title','title.singleplayer','solo',language='en')
-            menu_picture('solo','solo-en',solo_ids)
-            panel.open('solo','solo.create','create')
-            menu_picture('create','create-game-en',create_game)
+            if menu_only:
+                # Preview the genuine localized path first, without creating a
+                # throwaway world or manufacturing DOM/telemetry output.
+                title_ru=title_contract(menu_picture('title','title-ru',title_ids))
+                assert title_ru.language=='ru',('expected clean-profile Russian menu',title_ru.language)
+                panel.open('title','title.singleplayer','solo')
+                solo_ru=menu_picture('solo','solo-ru',solo_ids)
+                assert not any(c.id.startswith('solo.world.') for c in solo_ru.controls),('fresh profile unexpectedly has worlds',solo_ru.controls)
+                panel.open('solo','solo.create','create',language='ru')
+                game_tab(menu_picture('create','create-game-ru',create_game))
+                at=panel.click('create','create.tab.world')
+                panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
+                world_tab(menu_picture('create','create-world-ru',create_world))
+                at=panel.click('create','create.tab.more');panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.commands')))
+                more_tab(menu_picture('create','create-more-ru',create_more))
+                panel.open('create','create.back','solo')
+                # Prove an ordinary Escape transition too; no test shortcuts.
+                at=panel.mark();gui.press('Escape');panel.wait('title',after=at)
+                panel.open('title','title.settings','settings')
+                menu_picture('settings','settings-ru',settings_ids)
+                panel.open('settings','settings.language','language')
+                menu_picture('language','language-ru',('language.ru','language.en','language.done'))
+                at=panel.click('language','language.en')
+                panel.wait('language',after=at,language='en')
+                menu_picture('language','language-en',('language.ru','language.en','language.done'))
+                panel.open('language','language.done','settings',language='en')
+                menu_picture('settings','settings-en',settings_ids)
+                prove_rebound()
+                # Survival additionally demonstrates the remap on actual inventory
+                # input after creation; Creative restores immediately to avoid
+                # conflating its palette and Survival's ordinary inventory.
+                if mode=='creative':restore_inventory()
+                panel.open('settings','settings.graphics','graphics')
+                menu_picture('graphics','graphics-before',('graphics.fov','graphics.scale','graphics.done'))
+                old=options();assert old['language']=='en' and old['menuScale']==100 and old['fov']==70,old
+                at=panel.click('graphics','graphics.scale')
+                panel.wait('graphics',after=at)
+                assert options()['menuScale']==115
+                menu_picture('graphics','graphics-changed',('graphics.fov','graphics.scale','graphics.done'))
+                at=panel.mark();gui.press('Escape');panel.wait('settings',after=at)
+                panel.open('settings','settings.graphics','graphics')
+                assert options()['menuScale']==115 and options()['language']=='en'
+                menu_picture('graphics','graphics-reopened',('graphics.scale','graphics.done'))
+                for expected in (85,100):
+                    at=panel.click('graphics','graphics.scale');panel.wait('graphics',after=at)
+                    assert options()['menuScale']==expected
+                assert options()==old,('settings roundtrip changed unrelated preference',options(),old)
+                panel.open('graphics','graphics.done','settings')
+                panel.open('settings','settings.done','title',language='en')
+                title_en=title_contract(menu_picture('title','title-en',title_ids))
+                assert title_en.control('title.singleplayer').label!=title_ru.control('title.singleplayer').label
+                with Image.open(out/(label+'-menu-title-ru.png')) as ru, Image.open(out/(label+'-menu-title-en.png')) as en:
+                    # Compare the actual button regions, not changing background
+                    # outside the menu. Labels and physical front-buffer pixels
+                    # both have to change when switching language.
+                    x,y,w,h=title_en.control('title.singleplayer').rect
+                    box=(int(x),int(y),int(x+w),int(y+h))
+                    delta=ImageStat.Stat(ImageChops.difference(ru.convert('RGB').crop(box),en.convert('RGB').crop(box))).mean
+                    assert max(delta)>1,('rendered language did not change',delta)
+            def field(screen,id,value):
+                panel.click(screen,id)
+                for key in value:gui.press('minus' if key=='-' else key)
+                gui.press('Return')
+                return panel.wait(screen,predicate=lambda m:bool(m.control(id) and m.control(id).detail.strip()==value))
+            def create_named(name,mode,seed,*,full=False,capture=True):
+                # Current ordinary menu only; no debug entry, generated save
+                # fixture or arbitrary bypass. The compact routes keep their
+                # untouched default preferences and controls throughout.
+                state=panel.current()
+                if state.screen=='title':
+                    title_contract(state)
+                    panel.open('title','title.singleplayer','solo',language=state.language)
+                current=panel.wait('solo')
+                if full:menu_picture('solo','solo-en',solo_ids)
+                panel.open('solo','solo.create','create',language=current.language)
+                if full:game_tab(menu_picture('create','create-game-en',create_game))
+                else:game_tab(panel.wait('create'))
+                field('create','create.name',name)
+                mode_label={'ru':{'survival':'Выживание','creative':'Творческий'},
+                            'en':{'survival':'Survival','creative':'Creative'}}[current.language][mode]
+                if mode=='creative':
+                    at=panel.click('create','create.mode')
+                    panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.mode') and m.control('create.mode').detail==mode_label))
+                else:assert panel.semantic('create','create.mode').detail==mode_label
+                if full:
+                    at=panel.click('create','create.tab.more')
+                    panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.commands')))
+                    more_tab(menu_picture('create','create-more-en',create_more))
+                at=panel.click('create','create.tab.world')
+                panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
+                world_tab(field('create','create.seed',str(seed)))
+                if full:menu_picture('create','create-world-en',create_world)
+                if capture:gui.frame(out,win,label+'-create') # existing evidence consumers
+                before=lines().count(f'Atomic seeded first frame: {seed} ')
+                at=panel.click('create','create.commit')
+                gui.wait_for(lambda:'Atomic client world: '+mode.title() in lines()[at:],'actual named world did not start',125)
+                event(f'Atomic seeded first frame: {seed} ',before+1)
             name='native-'+mode+'-'+str(seed)
-            panel.click('create','create.name')
-            for key in name:gui.press('minus' if key=='-' else key)
-            gui.press('Return')
-            panel.wait('create',predicate=lambda m:bool(m.control('create.name') and name==m.control('create.name').detail.strip()))
-            if mode=='creative':
-                at=panel.click('create','create.mode')
-                panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.mode') and 'creative' in m.control('create.mode').detail.lower()))
-            else:
-                assert 'survival' in panel.semantic('create','create.mode').detail.lower()
-            at=panel.click('create','create.tab.world')
-            panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
-            panel.click('create','create.seed')
-            for key in str(seed):gui.press('minus' if key=='-' else key)
-            gui.press('Return')
-            panel.wait('create',predicate=lambda m:bool(m.control('create.seed') and str(seed)==m.control('create.seed').detail.strip()))
-            menu_picture('create','create-world-en',create_world)
-            gui.frame(out,win,label+'-create') # compatibility name for existing evidence clients
-            at=panel.click('create','create.commit')
-            gui.wait_for(lambda:'Atomic client world: '+mode.title() in lines()[at:], 'actual named world did not start',125)
-            event(f'Atomic seeded first frame: {seed} ')
+            if not menu_only:
+                # Only the independent --menu job performs the complete
+                # localization, binding and scale regression. Long ordinary
+                # gameplay routes run with untouched initial preferences.
+                initial=title_contract(panel.wait('title'))
+                assert initial.language=='ru'
+                assert not list(data.rglob('client-options.json')) and not list(data.rglob('client-bindings.json'))
+            create_named(name,mode,seed,full=menu_only)
             event('Atomic native tiles uploaded:'); event('Atomic seeded cross-plants drawn:')
             meshcounts=[int(l.rsplit(':',1)[1]) for l in lines().splitlines() if l.startswith('Atomic seeded cross-plants drawn:')]
             assert any(n>0 for n in meshcounts),meshcounts
@@ -256,7 +306,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
             if mode=='survival':
                 hud_meters=hud_witness.read_meters(out/(label+'-spawn.png'))
                 assert hud_meters=={'heart_normal':20,'food':20},hud_meters
-            if mode=='survival':
+            if menu_only and mode=='survival':
                 opened='Atomic survival inventory: Hands';closed='Atomic survival inventory: closed'
                 before=lines().count(opened)
                 gui.press('e');time.sleep(.45)
@@ -266,27 +316,29 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 before=lines().count(closed);gui.press('i');event(closed,before+1)
             ns=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
             nm=importlib.util.module_from_spec(ns);ns.loader.exec_module(nm)
-            nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode)
-            # Capture the ordinary pause/settings/Escape route right after
-            # first presentation, before any route-specific world action.
-            nav.open_pause()
-            menu_picture('pause','pause',('pause.resume','pause.settings','pause.save_quit'))
-            panel.open('pause','pause.settings','settings')
-            menu_picture('settings','pause-settings',settings_ids)
-            if mode=='survival':restore_inventory()
-            panel.open('settings','settings.language','language')
-            at=panel.click('language','language.ru');panel.wait('language',after=at,language='ru')
-            panel.open('language','language.done','settings',language='ru')
-            at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='ru')
-            menu_picture('pause','pause-ru',('pause.resume','pause.settings','pause.save_quit'))
-            panel.open('pause','pause.settings','settings',language='ru')
-            panel.open('settings','settings.language','language')
-            at=panel.click('language','language.en');panel.wait('language',after=at,language='en')
-            panel.open('language','language.done','settings',language='en')
-            at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='en')
-            assert options()==old,('pause settings did not restore saved preference',options(),old)
-            panel.click('pause','pause.resume')
-            time.sleep(.35)
+            nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode,capture_menus=menu_only)
+            if menu_only:
+                # Capture the ordinary pause/settings/Escape route right after
+                # first presentation, before any route-specific world action.
+                gui.frame(out,win,label+'-menu-pre-pause')
+                nav.open_pause()
+                menu_picture('pause','pause',('pause.resume','pause.settings','pause.save_quit'))
+                panel.open('pause','pause.settings','settings')
+                menu_picture('settings','pause-settings',settings_ids)
+                if mode=='survival':restore_inventory()
+                panel.open('settings','settings.language','language')
+                at=panel.click('language','language.ru');panel.wait('language',after=at,language='ru')
+                panel.open('language','language.done','settings',language='ru')
+                at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='ru')
+                menu_picture('pause','pause-ru',('pause.resume','pause.settings','pause.save_quit'))
+                panel.open('pause','pause.settings','settings',language='ru')
+                panel.open('settings','settings.language','language')
+                at=panel.click('language','language.en');panel.wait('language',after=at,language='en')
+                panel.open('language','language.done','settings',language='en')
+                at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='en')
+                assert options()==old,('pause settings did not restore saved preference',options(),old)
+                panel.click('pause','pause.resume')
+                time.sleep(.35)
             if menu_only:
                 saved=nav.save_and_reopen()
                 gui.frame(out,win,label+'-menu-reopened-world')
@@ -294,7 +346,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert nav.reopens==1 and binding_file()=={"version":1,"bindings":{}}
                 assert options()==old
                 nav.save_and_quit()
-                menu_picture('title','final-title',title_ids)
+                title_contract(menu_picture('title','final-title',title_ids))
                 receipt={'source':'ordinary physical native launcher Play, visible rendered controls, no injected game actions',
                          'host':'Windows' if WIN else 'Linux','seed':seed,'name':name,
                          'language_roundtrip':['ru','en','ru','en'],'graphics_scale_roundtrip':[100,115,85,100],

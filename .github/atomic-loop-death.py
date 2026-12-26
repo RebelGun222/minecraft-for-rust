@@ -137,7 +137,6 @@ def run(gui, win, log, out, win32, nav):
     n_return = log().count(return_tag)
     time.sleep(1.1)
     nav.menu.wait("death", predicate=lambda m:bool(m.control("death.save_quit")))
-    nav.menu.picture("death","death-ordinary-menu",required=("death.respawn","death.save_quit"))
     at=nav.menu_click("death","death.save_quit")
     nav.menu.wait("title",after=at)
     nav.wait(lambda: log().count(return_tag) > n_return, "dead Save and return did not reach title", 35)

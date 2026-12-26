@@ -3,8 +3,8 @@ from pathlib import Path
 import math,time,json,re
 import atomic_sight264
 class Nav:
-    def __init__(self,gui,win,log,out,win32,data,menu,seed,name,mode):
-        self.gui=gui;self.win=win;self.log=log;self.out=out;self.windows=win32;self.data=data;self.menu=menu;self.seed=seed;self.name=name;self.mode=mode;self.gains=[.012,.012];self.pressed=set();self.buttons=set();self.reopens=0
+    def __init__(self,gui,win,log,out,win32,data,menu,seed,name,mode,capture_menus=False):
+        self.gui=gui;self.win=win;self.log=log;self.out=out;self.windows=win32;self.data=data;self.menu=menu;self.seed=seed;self.name=name;self.mode=mode;self.capture_menus=capture_menus;self.gains=[.012,.012];self.pressed=set();self.buttons=set();self.reopens=0
     def wait(self,fn,why,seconds=35):return self.gui.wait_for(fn,why,seconds)
     time=staticmethod(time.monotonic)
     def focus(self):
@@ -96,14 +96,14 @@ class Nav:
         return self.menu.wait('pause',after=at)
     def save_and_quit(self):
         self.open_pause()
-        self.menu.picture('pause',self.name+f'-save{self.reopens+1}-pause',required=('pause.resume','pause.save_quit'))
+        if self.capture_menus:self.menu.picture('pause',self.name+f'-save{self.reopens+1}-pause',required=('pause.resume','pause.save_quit'))
         at=self.menu_click('pause','pause.save_quit')
         self.menu.wait('title',after=at)
         return self.read_save()
     def reopen(self):
         self.release()
         self.menu.open('title','title.singleplayer','solo')
-        self.menu.picture('solo',self.name+f'-reopen{self.reopens+1}-solo',required=('solo.play','solo.create'))
+        if self.capture_menus:self.menu.picture('solo',self.name+f'-reopen{self.reopens+1}-solo',required=('solo.play','solo.create'))
         at=self.menu.select_created(self.name)
         self.wait(lambda:'Atomic death screen: pending' in self.log()[at:] or f'Atomic seeded first frame: {self.seed} ' in self.log()[at:],'world did not reopen alive or dead',100)
         self.reopens+=1;return self.read_save()

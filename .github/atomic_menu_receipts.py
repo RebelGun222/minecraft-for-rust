@@ -37,10 +37,10 @@ class Menu:
     def control(self, name):
         return next((c for c in self.controls if c.id == name), None)
 
-def read_menus(text):
+def read_menus(text, *, start_offset=0):
     # The newline commits a complete eprintln! receipt. Parsing a partial
     # trailing decimal or truncated Unicode text can target a stale rectangle.
-    offset = 0
+    offset = start_offset
     for line in text.splitlines(keepends=True):
         offset += len(line)
         if not line.endswith("\n") or not line.startswith(PREFIX):
@@ -84,10 +84,24 @@ class MenuInput:
     def __init__(self, gui, win, log, out):
         self.gui,self.win,self.log,self.out=gui,win,log,out
         self.proofs=[]
+        self._consumed=0
+        self._latest=None
     def mark(self):
         return len(self.log())
     def current(self):
-        return latest(self.log())
+        text=self.log()
+        if len(text)<self._consumed:
+            self._consumed=0
+            self._latest=None
+        # Parse only newly complete lines. Never keep a partially decoded
+        # UTF-8/CRLF suffix across reads: its final text can differ from the
+        # prefix read while a native process is still writing eprintln!.
+        end=text.rfind("\n")+1
+        if end>self._consumed:
+            for menu in read_menus(text[self._consumed:end],start_offset=self._consumed):
+                self._latest=menu
+            self._consumed=end
+        return self._latest
     def wait(self, screen, *, after=0, language=None, predicate=lambda m:True, seconds=55):
         def ready():
             m=self.current()
@@ -139,21 +153,25 @@ class MenuInput:
         self.proofs.append({"screen":m.screen,"language":m.language,"frame":path.name,
                             "controls":[{"id":c.id,"label":c.label,"enabled":c.enabled,"rect":c.rect,"detail":c.detail,"selected":c.selected} for c in m.controls]})
         return m
-    def select_created(self, expected_name):
-        # Every current native case starts with exactly one clean disposable
-        # created world. Require that real visible named row, then explicitly
-        # click Play (a single row selection must not trigger gameplay).
+    def choose_world(self, expected_name, *, require_single=True):
+        # A single click on one actual visible named row only selects it.
+        # Most gameplay routes require exactly one disposable world; the
+        # independent menu-management route checks two legitimate worlds.
         m=self.wait("solo")
         rows=[c for c in m.controls if re.fullmatch(r"solo\.world\.\d+",c.id)]
-        assert len(rows)==1 and rows[0].label==expected_name,("expected one legitimate named world in temporary profile",[(c.id,c.label) for c in rows],expected_name)
-        row=rows[0];play=m.control("solo.play")
+        matches=[c for c in rows if c.label==expected_name]
+        assert len(matches)==1 and (not require_single or len(rows)==1),("expected legitimate named world",[(c.id,c.label) for c in rows],expected_name)
+        row=matches[0];play=m.control("solo.play")
         assert play is not None
         mark=self.click("solo",row.id)
         def selected(m):
             return bool(m.control(row.id) and m.control(row.id).selected
                         and m.control("solo.play") and m.control("solo.play").enabled)
-        self.wait("solo",after=0 if row.selected and play.enabled else mark,predicate=selected)
+        m=self.wait("solo",after=0 if row.selected and play.enabled else mark,predicate=selected)
         assert "Atomic client world:" not in self.log()[mark:], "a single world row click launched without Play"
+        return m
+    def select_created(self, expected_name):
+        self.choose_world(expected_name)
         return self.click("solo","solo.play")
 
 if __name__=="__main__":
@@ -167,6 +185,17 @@ if __name__=="__main__":
         assert latest(ru+en[:cut]).screen=="title"
     assert latest(ru+en+"\n").language=="en"
     assert latest(ru[:-1]) is None
+    content=[ru]
+    cache=MenuInput(None,None,lambda:content[0],None)
+    assert cache.current().screen=="title"
+    for cut in range(len(en)+1):
+        content[0]=ru+en[:cut]
+        assert cache.current().screen=="title"
+    content[0]=ru+en+"\n"+"Atomic sight: partial"
+    assert cache.current().language=="en"
+    assert cache.current().offset==len(ru+en+"\n")
+    content[0]=ru
+    assert cache.current().screen=="title"
     clean(latest(ru))
     try:clean(latest(line("title","en","Debug mode")+"\n"))
     except AssertionError:pass
