@@ -1259,6 +1259,7 @@ pub async fn play_with_profile(
                 let mut loose=editor.take().map(|e|e.surrender(&mut state)).unwrap_or_default();
                 if let Some(stack)=thermal_editor.take().and_then(|e|e.cursor()) {loose.push(stack);}
                 if state.record_death(player.position(),loose) {
+                    food_use.cancel();
                     player.remember(&mut world,yaw,pitch);
                     captured=false; capture(false);menu=None;grid=ReservedGrid::default();
                     message.clear();

@@ -329,6 +329,42 @@ mod tests {
         }
     }
     #[test]
+    fn death_settles_worn_editor_gear_once_and_restores_breath_only_after_durable_respawn() {
+        // Controlled transaction, NOT a claim that an external window mined this armor.
+        let (mut world, mut s) = Survival::for_exploration(42).unwrap();
+        let pos=Player::spawn(&world).position();
+        let boots=catalog().item_from_java("minecraft:copper_boots").unwrap();
+        s.slots[0]=Some(stack(boots,1,13));
+        let mut e=Crafting::new(&s,crate::catalog::Station::Hands);
+        e.quick_move(Slot::Hot(0)).unwrap();
+        assert_eq!(crate::armor264::points(&e.equipped),1);
+        s.air=Some(serde_json::from_value(json!(-17)).unwrap());
+        fatal(&mut s);
+        let loose=e.surrender(&mut s);
+        assert!(s.record_death(pos,loose));
+        assert!(crate::armor264::empty(&s.equipped));
+        assert_eq!(s.count(boots),0);
+        let first=s.life.as_ref().unwrap().sites[0].stacks.clone();
+        assert_eq!(first,[stack(boots,1,13)]);
+        let dir=tempfile::tempdir().unwrap();let p=dir.path().join("world.json");
+        s.save(&world,&p).unwrap();
+        let (_,dead)=Survival::open(&p).unwrap();
+        assert_eq!(dead.air_supply(),Some(-17));
+        let snap=s.respawn_checkpoint(&world);
+        assert!(s.respawn(&mut world).is_some());
+        assert_eq!(s.air_supply(),Some(300));
+        s.undo_respawn(&mut world,snap);
+        assert!(s.awaiting_respawn());assert_eq!(s.air_supply(),Some(-17));
+        assert!(!s.record_death(pos,vec![]));assert_eq!(s.life.as_ref().unwrap().sites[0].stacks,first);
+        assert!(s.respawn(&mut world).is_some());s.save(&world,&p).unwrap();
+        let (_,mut re)=Survival::open(&p).unwrap();
+        assert_eq!(re.air_supply(),Some(300));
+        assert_eq!(re.tick_death_sites(pos,40,true),(1,0));
+        assert!(re.slots.iter().flatten().any(|g|*g==stack(boots,1,13)));
+        assert!(crate::armor264::empty(&re.equipped));
+        assert_eq!(re.tick_death_sites(pos,50,true),(0,0));
+    }
+    #[test]
     fn xp_boundaries_partial_pickup_and_expiry_do_not_mutate_old_drops() {
         for (total, xp) in [
             (0, 0),

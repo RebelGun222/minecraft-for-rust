@@ -131,6 +131,7 @@ def run(gui, win, log, out, win32, nav):
     nav.press("Return")
     nav.wait(lambda: log().count(spawn_tag) == n_spawn + 1, "explicit respawn not durably accepted", 45)
     respawn = nav.read_save()
+    assert dead["air"] == 0 and before["air"] == respawn["air"] == 300, "breath lost or not reset"
     pose = respawn["world"]["terrain"]["pose"]["feet"]
     assert math.dist(pose, feet) < .02 and respawn["world"]["terrain"]["seed"] == SEED, (pose, feet)
     assert respawn["vitals"]["health"] == 20 and respawn["vitals"]["food"] == 20 and respawn["vitals"]["saturation"] == 5
