@@ -543,3 +543,36 @@ fn food264_seed2792_route() {
     state.save(&w,&path).unwrap();let (_,loaded)=Survival::open(&path).unwrap();
     assert_eq!(loaded.vitals(),Some(recovered));assert_eq!((loaded.count(stew),loaded.count(bowl)),(0,4));
 }
+
+
+// A diagnostic fixture of a *reported native failure*, separate from genuine
+// OS traversal. No client changes: reproduce the actual available terrain and
+// ordinary controller, and show why the previous waypoint stop was incorrect.
+#[cfg(test)]
+#[test]
+fn food264_native_step_down_requires_whole_body_to_clear_upper_support() {
+    use crate::{movement::Player,survival_app::dry_grounded};
+    use macroquad::prelude::{Vec3,vec3};
+    let w=World::for_exploration(2792).unwrap();
+    let failed=vec3(3.4968,18.0,12.7106);
+    let center=vec3(3.5,17.0,12.5);
+    let flat=vec3(center.x-failed.x,0.,center.z-failed.z);
+    assert!(flat.length()<0.24 && failed.z+0.3>13.0);
+    let support=w.collision_boxes([3,17,13]).into_iter().flatten().next().unwrap();
+    assert_eq!(support.endpoints()[1][1],18.0);
+    assert_eq!(w.collision_boxes([3,16,12]).into_iter().flatten().next().unwrap().endpoints()[1][1],17.0);
+    let mut p=Player::at_world_spawn(&w,failed).expect("real reported location is supported");
+    assert!(dry_grounded(&p,&w));
+    for _ in 0..120 { p.tick_ordinary(&w,Vec3::ZERO,false,1./120.); }
+    assert_eq!(p.position(),failed,"waiting alone leaves body supported by the higher step");
+    for _ in 0..30 {
+        let delta=center-p.position();
+        let flat=vec3(delta.x,0.,delta.z);
+        if flat.length()<=0.035 {break;}
+        p.tick_ordinary(&w,flat,false,1./120.);
+    }
+    for _ in 0..120 {p.tick_ordinary(&w,Vec3::ZERO,false,1./120.);}
+    assert!((p.position()-center).length()<0.08);
+    assert!(p.position().z+0.3<13.0 && dry_grounded(&p,&w));
+    eprintln!("seed2792 source geometry: real native fixture {failed:?} waits unchanged, actual walk descends/settles at {:?}",p.position());
+}

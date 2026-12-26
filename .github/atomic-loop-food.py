@@ -7,6 +7,7 @@ import os
 import re
 import time
 from pathlib import Path
+from atomic_sight264 import observations
 
 SEED=2792
 
@@ -22,16 +23,42 @@ def run(gui,win,log,out,win32,nav):
         px,py,pz,_,_=xyzo()
         dx,dy,dz=x-px,y-py-1.62,z-pz
         nav.aim(math.atan2(dx,-dz)%(2*math.pi),math.atan2(dy,math.hypot(dx,dz)),cell)
-    def walk(cell):
+    def supported_center(cell,seconds=9):
+        x,y,z=cell;x+=.5;z+=.5
+        start=len(lines())
+        def stable():
+            poses=list(observations(lines()[start:]))[-4:]
+            return (len(poses)==4 and all(abs(p[1]-y)<.04 and abs(p[0]-x)<.17
+                      and abs(p[2]-z)<.17 for p in poses)
+                    and max(math.dist(p[:3],poses[-1][:3]) for p in poses)<.035)
+        # Four distinct native sight messages at the support level, x/z
+        # comfortably inside the cell (player has 0.3 half-width): this
+        # excludes a single apex sample or hanging over an adjacent high step.
+        nav.wait(stable,f"no stable grounded center samples for {cell}",seconds=seconds)
+    def walk(cell,settle=False):
         x,y,z=cell
         x+=.5;z+=.5
-        for retry in range(12):
+        margin=.17 if settle else .24
+        for retry in range(18):
             px,py,pz,_,_=xyzo()
             dx,dz=x-px,z-pz
             d=math.hypot(dx,dz)
-            if d<.24 and abs(py-y)<.14:return
-            if d<.24:
+            if d<margin and abs(py-y)<.14:
+                if settle:supported_center(cell)
+                return
+            # A small horizontal error alone is NOT convergence on a lower
+            # voxel. Windows was z=12.7106, y=18 over the z=13 high step,
+            # despite d=.2106<.24. The 0.3 half-body still overlaps its support.
+            # Walk physically to the center of the lower column, then let
+            # gravity settle there. Do not wait forever on the old ledge.
+            descending=py-y>.14
+            if d<margin and not descending:
                 time.sleep(.22)
+                continue
+            if descending and abs(dx)<.17 and abs(dz)<.17:
+                # Full 0.6-wide body is now inside the lower column.
+                # Let gravity act without oscillating across the center.
+                time.sleep(.42)
                 continue
             nav.aim(math.atan2(dx,-dz)%(2*math.pi),0.)
             jump=y-py>.5
@@ -39,7 +66,7 @@ def run(gui,win,log,out,win32,nav):
             try:nav.press("w",seconds=min(.24,max(.04,d/4.5)))
             finally:
                 if jump:nav.key("space",False)
-            if jump or py-y>.5:time.sleep(.45)
+            if jump or descending:time.sleep(.45)
             else:time.sleep(.10)
         raise AssertionError(("ordinary waypoint not reached",cell,nav.pose()))
     def collect(cell,kind,route,offset=(.5,.5,.5)):
@@ -165,7 +192,8 @@ def run(gui,win,log,out,win32,nav):
     assert lines().count("Atomic survival food start:")==starts, "ate while full"
     assert lines().count("Atomic survival food complete:")==finishes
     # Ordinary pillar built entirely from the nine earned remaining planks.
-    for c in [(3,18,14),(3,18,13),(3,17,12)]:walk(c)
+    for c in [(3,18,14),(3,18,13)]:walk(c)
+    walk((3,17,12),settle=True)
     nav.press("2")
     for y in range(17,26):
         anchor=(3,y-1,12);target=(3,y,12)
@@ -180,8 +208,7 @@ def run(gui,win,log,out,win32,nav):
                 break
             # Wait for an actual rested player at the previous layer before
             # repeating a rejected physical jump, never count apex as support.
-            nav.wait(lambda:abs(xyzo()[1]-y)<.045,
-                     f"not grounded before pillar retry {y}",seconds=6)
+            supported_center((3,y,12),seconds=9)
             guard_aim(f"pillar-{y}",anchor)
             fresh_ray(tag,len(lines()))
             nav.key("space",True)
@@ -201,19 +228,13 @@ def run(gui,win,log,out,win32,nav):
                 nav.mouse("right",False)
             if placement_status(1,"Planks",anchor,target,began):
                 break
-            nav.wait(lambda:abs(xyzo()[1]-y)<.045,
-                     f"did not return to the previous pillar level {y}",seconds=6)
+            supported_center((3,y,12),seconds=9)
         # Require an exact positive placement transaction, PLUS four
         # successive physical sight samples at the new supported level.
         assert placement_status(1,"Planks",anchor,target,began),f"no successful owned plank placement at {y}"
-        settled_at=len(lines())
-        def rested():
-            poses=[r.split()[2:] for r in complete_lines(settled_at)
-                   if r.startswith("Atomic sight: ") and len(r.split())==10]
-            return len(poses)>=4 and all(abs(float(r[1])-(y+1))<.04 for r in poses[-4:])
-        nav.wait(rested,f"did not stand on placed plank {y}",seconds=9)
+        supported_center((3,y+1,12),seconds=9)
     nav.frame("food-owned-plank-pillar")
-    walk((2,17,12))
+    walk((2,17,12),settle=True)
     vitals_re=r"Atomic survival vitals: health=([0-9.]+) food=(\d+) saturation=([0-9.]+) exhaustion=([0-9.]+)"
     def vitals():return [(float(h),int(f),float(s),float(e)) for h,f,s,e in re.findall(vitals_re,lines())]
     hurt=nav.wait(lambda:next((v for v in vitals() if 0<v[0]<20),None),"owned pillar did not cause real fall damage",seconds=8)
