@@ -1,0 +1,62 @@
+name: Atomic Windows x64 playtest EXE (no release)
+on:
+  push:
+    branches: [atomic/playtest-1af996ca]
+    paths: ['.github/workflows/atomic-user-playtest.yml']
+permissions:
+  contents: read
+jobs:
+  playtest:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '2641701'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 1af996ca904472aeaa114e337aba958d78a4b313
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - name: Build the exact source already green on both OSes
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne '1af996ca904472aeaa114e337aba958d78a4b313'){throw 'unexpected source'}
+          rustup toolchain install 1.101.0 --profile minimal
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cargo +1.101.0 build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory -Path playtest,smoke | Out-Null
+          Copy-Item rebel-launcher/target/release/Atomic.exe playtest/Atomic-Preview-26.4-1af996ca.exe
+          Copy-Item playtest/Atomic-Preview-26.4-1af996ca.exe smoke/Atomic-Preview-26.4-1af996ca.exe
+          if ((Get-FileHash playtest/Atomic-Preview-26.4-1af996ca.exe).Hash -ne (Get-FileHash smoke/Atomic-Preview-26.4-1af996ca.exe).Hash){throw 'not the same executable'}
+      - name: Verify a cold temporary-profile game using the exact deliverable bytes
+        shell: pwsh
+        run: |
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-test-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive '-osmoke' 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $env:GALLIUM_DRIVER='llvmpipe'; $env:LIBGL_ALWAYS_SOFTWARE='true'
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          python -B -c "import importlib.util as i; from pathlib import Path as P; s=i.spec_from_file_location('physical','.github/atomic-seeded-window.py'); m=i.module_from_spec(s); s.loader.exec_module(m); out=P('proof'); out.mkdir(); m.run(P('smoke/Atomic-Preview-26.4-1af996ca.exe').resolve(),out.resolve(),2,'survival')"
+          if ($LASTEXITCODE) {throw 'Play / Create / Mine / Craft / Save / Reopen failed on the redistributable binary'}
+          $e=Get-Item playtest/Atomic-Preview-26.4-1af996ca.exe; $sha=(Get-FileHash $e).Hash
+          if (@(Get-ChildItem playtest).Count -ne 1){throw 'non-game file in distribution folder'}
+          Write-Host "SOURCE=1af996ca904472aeaa114e337aba958d78a4b313 SHA256=$sha BYTES=$($e.Length)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-Windows-x64-1af996ca
+          path: playtest/Atomic-Preview-26.4-1af996ca.exe
+          retention-days: 10
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Atomic-Windows-x64-1af996ca-witness
+          path: proof
+          retention-days: 7
+          if-no-files-found: warn
