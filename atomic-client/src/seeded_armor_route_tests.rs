@@ -497,3 +497,39 @@ fn native_observed_ledge_requires_direction_held_through_jump_crest() {
     assert_eq!(p.position().y, 3.);
     assert_eq!(p.position().floor().as_ivec3().to_array(), [3, 3, 2]);
 }
+
+
+#[test]
+fn native_armor_observed_tunnel_offset_is_clear_for_an_ordinary_west_tick() {
+    // Isolated diagnostic geometry fixture at the native driver's actual
+    // stalled coordinates. Only the mined natural blocks from the itinerary
+    // prefix are removed for this fixture; the full earned-route test above
+    // remains a from-empty mining/placement/crafting replay.
+    let (mut w,_)=Survival::for_exploration(2).unwrap();
+    let actions:Vec<Value>=serde_json::from_str(include_str!("../../.github/fixtures/seed2-earned-armor-actions.json")).unwrap();
+    for action in actions.iter().take_while(|a|!(a[0]=="walk" && a[1]==json!([1,-6,-8]))) {
+        if action[0]=="dig" {
+            let cell=std::array::from_fn(|i|action[1][i].as_i64().unwrap() as i32);
+            if w.block_at(cell).is_some(){assert!(w.set(cell,false));}
+        }
+    }
+    for cell in [[1,-5,-8],[1,-6,-8],[2,-5,-8],[2,-6,-8]] {assert!(w.block_at(cell).is_none());}
+    let actual=vec3(1.8454,-6.,-7.4854);
+    let mut p=Player::at_world_spawn(&w,actual).expect("native trace has true dry support");
+    let goal=vec3(1.5,-6.,-7.5);
+    assert!((actual.x-goal.x)>0.3);
+    // A real game frame reading no held key does not move the player.
+    for _ in 0..10 {p.tick_ordinary(&w,Vec3::ZERO,false,0.1);}
+    assert_eq!(p.position(),actual);
+    let yaw=6.27659_f32;
+    // Same flat.cross(Y) cardinal left input as the production client.
+    let west=vec3(-yaw.cos(),0.,-yaw.sin());
+    p.tick_ordinary(&w,west,false,0.1);
+    assert!((p.position().x-1.3954).abs()<0.002 && (p.position().y+6.).abs()<0.0001);
+    assert!((1.2..=1.8).contains(&p.position().x) && (-7.8..=-7.2).contains(&p.position().z));
+    assert!(dry_grounded(&p,&w));
+    let eye=p.eye();
+    let delta=vec3(0.5,-4.5,-7.5)-eye;
+    assert_eq!(ordinary_target(&w,eye.to_array().map(f64::from),delta.to_array().map(f64::from)).unwrap().cell,[0,-5,-8]);
+    eprintln!("seed2 native offset {actual:?} waits unchanged, actual regular west tick reaches {:?}",p.position());
+}

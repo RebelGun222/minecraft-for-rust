@@ -9,6 +9,7 @@ import time
 
 from PIL import Image
 from atomic_armor_hover import armor_hover
+from atomic_sight264 import observations
 
 SEED = 2
 ROOT = Path(__file__).resolve().parent
@@ -223,39 +224,61 @@ def run(gui, win, log, out, win32, nav):
         dest=[cell[0]+.5,cell[2]+.5]
         # Face north and use actual cardinal keys. Re-observe after each pulse.
         nav.aim(0.,0.)
-        for _ in range(32):
-            x,y,z=nav.pose()[:3]
+        no_progress=0
+        previous_axis=None
+        pulse_cap=.27
+        nav_steps=out/'armor-walk-steps.jsonl'
+        margin=.305 if centered else .20
+        def inside(pos):
+            x,y,z=pos[:3]
+            return (margin<=x-cell[0]<=1.-margin and margin<=z-cell[2]<=1.-margin
+                    and abs(y-cell[1])<.12)
+        def fresh_position(why,seconds=6):
+            # A read made immediately at key release can still show the
+            # previous camera row. Require a complete new physical sample.
+            mark=len(log())
+            def sample():
+                rows=list(observations(log()[mark:]))
+                return rows[-1] if rows else None
+            return nav.wait(sample,why,seconds)
+        for _ in range(48):
+            before=nav.pose()
+            x,y,z=before[:3]
             delta=[dest[0]-x,dest[1]-z];axis=int(abs(delta[1])>abs(delta[0]))
-            # The itinerary specifies a supported feet cell, not an exact
-            # sub-pixel pose. A real OS jump can land against the adjacent
-            # face at x=3.30 on seed 2 (Windows native evidence run 51986074739).
-            # Only require the expected interior/feet height and a plausible
-            # displacement. Subsequent mining or placement still demands the
-            # actual target ray and exact world-edit receipt, never a guessed ray.
-            # Above a planned one-cell shaft, the whole standing collision
-            # box (half-width .30) must fit in its opening. The Linux trace of
-            # run 51988131128 reached (.7434,.7266) within the voxel, leaving
-            # its feet resting on neighbouring terrain after the dig below.
-            # Never relax this support geometry to pass a descent.
-            margin=.305 if centered else .20
-            if (margin <= x-cell[0] <= 1.-margin
-                    and margin <= z-cell[2] <= 1.-margin
-                    and abs(y-cell[1]) < .12):
-                return
+            # The expected interior and feet height have unchanged geometry,
+            # with a full 0.6-wide standing body fitting a prospective shaft.
+            # Never replace exact subsequent ray and objective receipts.
+            if inside(before):
+                # Verify genuine position after release, not stale or transient.
+                if inside(fresh_position("actual waypoint position not refreshed")):return
+                continue
+            if axis!=previous_axis:
+                no_progress=0;pulse_cap=.27;previous_axis=axis
             d=delta[axis]
-            if abs(d)<.07:time.sleep(.28);continue
+            if abs(d)<.07:
+                time.sleep(.28);continue
             key=('d' if d>0 else 'a') if axis==0 else ('s' if d>0 else 'w')
             jumping=cell[1]>.2+y
+            # A nominal pulse of 0.0768 sec was repeatedly invisible to the
+            # slow Windows game at a measured .3454 block offset (previous
+            # moves there were exact .4500 chunks). A menu-geometry tweak
+            # cannot fix this; wait for a fresh actual position, and ONLY if
+            # zero motion was measured extend held physical time. This handles
+            # keydown+keyup arriving in one game frame without injecting state.
+            duration=min(pulse_cap,max(.035,abs(d)/4.5))
+            if centered:duration=min(.15,pulse_cap,max(.035,math.hypot(*delta)/4.5))
+            if no_progress:
+                duration=max(duration,min(.27,.120+.035*(no_progress-1)))
             if jumping:
-                # Windows run 51988131128: the player really jumped above
-                # the step repeatedly, but the short direction pulse ended
-                # before the collision face opened. Hold both ordinary keys
-                # until actual position crosses the ledge at its height, or
-                # release and retry if blocked. No camera/position writes.
+                # Cardinal input requires the real heading; a prior centered
+                # diagonal move may have changed it. Hold until observed ledge
+                # crossing, or release and retry if physically blocked.
+                nav.aim(0.,0.)
                 sign=1 if d>0 else -1
                 nav.key('space',True);nav.key(key,True)
+                duration=1.10
                 try:
-                    until=time.monotonic()+1.10
+                    until=time.monotonic()+duration
                     while time.monotonic()<until:
                         now=nav.pose()
                         coordinate=now[0 if axis==0 else 2]
@@ -265,13 +288,30 @@ def run(gui, win, log, out, win32, nav):
                 finally:
                     nav.key(key,False);nav.key('space',False)
             elif centered:
-                # Approach the actual shaft centre along the diagonal as
-                # necessary. This also avoids two-axis tick quantisation.
+                # Diagonal physical movement only, for exact complete body
+                # clearance over a prospective shaft. Read back actual pose.
                 nav.aim(math.atan2(delta[0],-delta[1]),0.)
-                nav.press('w',min(.15,max(.035,math.hypot(*delta)/4.5)))
+                key='w'
+                nav.press(key,duration)
             else:
-                nav.press(key,min(.27,max(.035,abs(d)/4.5)))
-            time.sleep(.30)
+                nav.press(key,duration)
+            after=fresh_position(f"no new native position after {key} hold")
+            motion=math.hypot(after[0]-x,after[2]-z)
+            remainder=[dest[0]-after[0],dest[1]-after[2]]
+            with nav_steps.open('a',encoding='utf8') as f:
+                f.write(json.dumps(dict(cell=cell,centered=centered,before=before[:5],after=after[:5],
+                    key=key,hold=duration,jumping=jumping,motion=motion,no_progress=no_progress))+"\n")
+            if motion<.012:
+                no_progress+=1
+            else:
+                no_progress=0
+                # If a slow renderer moved across centre without entering
+                # the required interior, cut the next pulse. A subsequent
+                # zero-motion result again increases the physical hold.
+                crossed=delta[axis]*remainder[axis]<0
+                if crossed and not inside(after):
+                    pulse_cap=max(.045,min(.27,duration*.65))
+                else:pulse_cap=.27
         raise AssertionError(('blocked ordinary walk',cell,nav.pose()))
     def assert_gear(doc,worn):
         hot=doc['slots'];bag=doc.get('storage',[]);eq=doc.get('equipped',[None]*4)
