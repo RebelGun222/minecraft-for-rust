@@ -7,12 +7,16 @@ Archive contents are test outputs from named GitHub jobs, not personal saves.
 import argparse
 from collections import Counter, defaultdict
 import csv
+import gzip
 import hashlib
+import io
 import json
 import math
 from pathlib import Path
 import re
+import sys
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs/menus"
@@ -59,14 +63,36 @@ def member(pattern, value):
     return re.fullmatch(expr, value) is not None
 
 
-def read_manifest():
+def baseline_rows(name, m, current_docs=DOCS, snapshot_dir=HERE / "baseline"):
+    """Read the original bytes even in a shallow export or a newer worktree.
+
+    The tracked gzip is a byte-for-byte snapshot of a named Git blob, not a
+    replacement for the living contract. Check both independent content hashes.
+    A corrupted snapshot always fails, even when the current document matches.
+    """
+    snapshot = snapshot_dir / (name + ".gz")
+    try:
+        data = gzip.decompress(snapshot.read_bytes())
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError(f"corrupt/missing pinned baseline: {name}") from exc
+    sha = hashlib.sha256(data).hexdigest()
+    blob = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+    if sha != m["source_tables"][name] or blob != m["source_blobs"][name]:
+        raise ValueError(f"pinned baseline hash mismatch: {name}")
+    current = current_docs / name
+    if not current.is_file() or digest(current) != sha:
+        current_hash = digest(current) if current.is_file() else "missing"
+        print(f"Historical audit: {name} current SHA256={current_hash}; "
+              f"using pinned {m['baseline']} Git blob {blob}, SHA256={sha}. "
+              "Current control changes are outside this ledger.", file=sys.stderr)
+    return list(csv.DictReader(io.StringIO(data.decode("utf-8"), newline=""), delimiter="\t"))
+
+
+def read_manifest(current_docs=DOCS, snapshot_dir=HERE / "baseline"):
     m = json.loads((HERE / "manifest.json").read_text())
     rows = []
     for file in INPUTS:
-        path = DOCS / file
-        if digest(path) != m["source_tables"][file]:
-            raise ValueError(f"source drift: {file}")
-        for n, row in enumerate(read_tsv(path), 2):
+        for n, row in enumerate(baseline_rows(file, m, current_docs, snapshot_dir), 2):
             row.update(source_table=file, source_line=str(n))
             rows.append(row)
     keys = [(r["screen"], r["context"], r["id"]) for r in rows]
@@ -410,6 +436,7 @@ def summary(m, rows, frames, archives):
     lines += ["", "### Отдельное более позднее наблюдение (не включено в агрегаты выше)", "",
               "На commit `5fd65151064121393c46190b4a75e183f7252c8f` отдельный focused Linux [run 52005027638, artifact 17934034069](https://github.com/RebelGun222/minecraft-for-rust/actions/runs/52005027638/artifacts/17934034069) подтвердил четыре реальные hover-подсказки и пять ранее недостающих RU label/Cancel. Это свидетельство после среза текущей карты, не расширяет её 571 строки, PNG/RAW счётчики и action coverage. Соответствующее focused Windows неоднозначно (пиксельный дефект/измерение border), не считается подтверждённым.",
               "", "## Воспроизводимость", "",
+              "Обе исторические входные таблицы сохранены без изменения байтов в `tools/menu-verification264/baseline/*.tsv.gz` из точного commit b83bfde. Распакованный Git blob SHA-1 и SHA-256 проверяются по manifest; изменившиеся текущие `docs/menus/controls-*.tsv` сообщаются явно, но не подменяют baseline. Например, обновлённая строка pause.friends отражает поздний 5fd, а не эту карту. Git-история для воспроизведения не требуется.", "",
               "`python tools/menu-verification264/generate.py --artifacts /path/to/exact-zips --check` проверяет исходные SHA, manifest coverage, чёткие context keys и алиасы, архивные SHA, отчёты и детерминированность TSV/сводки. `--check` не запускает GUI. Пруфы содержат ссылки на драйвер и поля отчёта; тип native_sampled ограничивает вывод конкретными примерами. Источник каждого поля/состояния в исходном TSV оставлен неизменным. Для любых обновлений сначала нужен новый фактический артефакт или явный source audit.", ""]
     return "\n".join(lines)
 
@@ -427,7 +454,6 @@ def main():
     p.add_argument("--out", type=Path, default=DOCS)
     p.add_argument("--check", action="store_true")
     args=p.parse_args()
-    import io
     ledger, report=generate(args.artifacts)
     s=io.StringIO(newline="")
     w=csv.DictWriter(s,fieldnames=list(ledger[0]),delimiter="\t",lineterminator="\n")

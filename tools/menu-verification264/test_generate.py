@@ -1,5 +1,8 @@
 """Tests of ledger mechanics only; fabricated dictionaries do not become GUI evidence."""
+import contextlib
 import csv
+import gzip
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -51,6 +54,42 @@ class LedgerMechanics(unittest.TestCase):
             p.write_bytes(b"not an archive")
             with self.assertRaisesRegex(ValueError,"hash mismatch"):
                 gen.archive_data("test",{"file":"a.zip","sha256":"0"*64},Path(temp))
+
+    def test_newer_worktree_stays_on_exact_historical_rows(self):
+        m, original = gen.read_manifest()
+        pause_name = "controls-pause-settings264.tsv"
+        with tempfile.TemporaryDirectory() as temp:
+            current = Path(temp)
+            for name in gen.INPUTS:
+                (current / name).write_bytes(gzip.decompress((gen.HERE / "baseline" / (name + ".gz")).read_bytes()))
+            pause = current / pause_name
+            original_bytes = pause.read_bytes()
+            changed = original_bytes.replace(b"Friends compact preceding Options", b"5fd NEW ICON AND TOOLTIP", 1)
+            self.assertNotEqual(changed, original_bytes)
+            pause.write_bytes(changed)
+            with contextlib.redirect_stderr(io.StringIO()) as warning:
+                m2, actual = gen.read_manifest(current_docs=current)
+            self.assertEqual(m, m2)
+            self.assertEqual(original, actual)
+            self.assertIn("current SHA256=", warning.getvalue())
+            self.assertIn("using pinned " + m["baseline"], warning.getvalue())
+            # Exact source file still controls the historical row's evidence.
+            row = next(r for r in actual if r["id"] == "pause.friends" and r["decision"] == "keep")
+            self.assertEqual(row["source"], "https://www.minecraft.net/en-us/article/minecraft-java-edition-26-2")
+            self.assertNotIn("5fd NEW ICON", row["why"])
+
+    def test_corrupted_snapshot_rejected_even_if_living_docs_match(self):
+        m, _ = gen.read_manifest()
+        name = "controls-pause-settings264.tsv"
+        exact = (gen.HERE / "baseline" / (name + ".gz")).read_bytes()
+        with tempfile.TemporaryDirectory() as temp:
+            snapshots = Path(temp)
+            (snapshots / (name + ".gz")).write_bytes(gzip.compress(gzip.decompress(exact)+b"modified"))
+            with self.assertRaisesRegex(ValueError, "pinned baseline hash mismatch"):
+                gen.baseline_rows(name, m, snapshot_dir=snapshots)
+            (snapshots / (name + ".gz")).write_bytes(b"not gzip")
+            with self.assertRaisesRegex(ValueError, "corrupt/missing pinned baseline"):
+                gen.baseline_rows(name, m, snapshot_dir=snapshots)
 
     def test_preserves_every_source_context_and_explicit_unknown(self):
         m,original=gen.read_manifest()

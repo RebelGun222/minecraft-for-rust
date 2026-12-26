@@ -2618,5 +2618,9 @@
     "armor117": {
       "state": "Linux archive ingested; Windows armor not counted (no matching green ingested)"
     }
+  },
+  "source_blobs": {
+    "controls-title-worlds264.tsv": "222f44d7aa352b42879dc968341dfee6c7679ece",
+    "controls-pause-settings264.tsv": "a2ce7464131a5f5fdf00f28d45d18186ad2665c0"
   }
 }
