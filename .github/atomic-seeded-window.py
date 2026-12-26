@@ -259,6 +259,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
                 # Preserve gameplay exceptions; retain a partial recording if possible.
                 try: finish_clip()
                 except Exception as e:print('Incomplete clip:',e,flush=True)
+            if extension is not None:
+                (out/'events-tail.txt').write_text('\n'.join(lines().splitlines()[-1800:]),encoding='utf-8')
             print(lines()[-2500:],flush=True)
             if WIN:subprocess.run(['taskkill','/F','/T','/PID',str(child.pid)],stdout=subprocess.DEVNULL)
             else:

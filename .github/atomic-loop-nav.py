@@ -30,6 +30,19 @@ class Nav:
         try:time.sleep(seconds)
         finally:self.key(name,False)
         time.sleep(.10)
+    def cursor(self,x,y):
+        self.focus();x,y=int(x),int(y)
+        if self.windows:
+            import win32gui as g,win32api as a
+            _,_,w,h=g.GetClientRect(self.win);assert 0<=x<w and 0<=y<h,(x,y,w,h)
+            a.SetCursorPos(g.ClientToScreen(self.win,(x,y)))
+        else:self.gui.xdo('mousemove','--window',self.win,x,y)
+        time.sleep(.16)
+    def click(self,x,y,button='left'):
+        self.cursor(x,y);self.mouse(button,True)
+        try:time.sleep(.15)
+        finally:self.mouse(button,False)
+        time.sleep(.15)
     def mouse(self,name,down):
         self.focus();k={'left':1,'right':3,'middle':2};n=k[name]
         if self.windows:
