@@ -31,7 +31,7 @@ pub enum Page {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Open(Page),
-    KeyChange(usize), KeyPage(i8), KeyReset,
+    KeyChange(usize), KeyReset,
     Back,
     Exit,
     Stay,
@@ -290,7 +290,7 @@ fn center(y: f32) -> Rect {
 }
 pub(super) fn binding_done()->Row{back().id("bindings.done")}
 pub(super) fn binding_row(i:usize,ru:&'static str,en:&'static str,a:Option<Action>,detail:String)->Row{
-    let id=match a{Some(Action::KeyChange(n))=>format!("bindings.key.{n}"),Some(Action::KeyPage(-1))=>"bindings.prev".into(),Some(Action::KeyPage(_))=>"bindings.next".into(),Some(Action::KeyReset)=>"bindings.reset".into(),_=>format!("bindings.disabled.{i}")};
+    let id=match a{Some(Action::KeyChange(n))=>format!("bindings.key.{n}"),Some(Action::KeyReset)=>"bindings.reset".into(),_=>format!("bindings.disabled.{i}")};
     Row::new(grid(i),ru,en,a).value(detail).id(id)
 }
 fn back() -> Row {
@@ -424,229 +424,143 @@ pub fn delete_confirm(_: &Options,_:&str)->Vec<Row>{
         Row::new(rect(244.,288.,200.,30.),"Отмена","Cancel",Some(Action::Back)).id("delete.cancel"),
     ]
 }
-type Entry = (&'static str, &'static str, Option<Action>);
-fn grid_rows(entries: &[Entry]) -> Vec<Row> {
-    entries
-        .iter()
-        .enumerate()
-        .map(|(i, &(ru, en, a))| Row::new(grid(i), ru, en, a))
-        .chain([back()])
-        .collect()
+// The ordinary options tree is an explicit, semantic control list. A disabled
+// original category does not lead to a synthetic submenu of fake settings.
+type OptionEntry = (&'static str, &'static str, &'static str, Option<Action>);
+fn option_rows(page: Page, entries: &[OptionEntry]) -> Vec<Row> {
+    let mut rows:Vec<_>=entries.iter().enumerate().map(|(i,&(id,ru,en,action))|
+        Row::new(grid(i),ru,en,action).id(format!("{}.{}",screen_id(page),id))
+    ).collect();
+    rows.push(back().id(format!("{}.done",screen_id(page))));
+    rows
 }
 pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
     use Action::*;
     use Page::*;
-    let entries: &[Entry] = match page {
-        Pause => &[
-            ("Продолжить игру", "Back to Game", Some(Stay)),
-            (
-                "Настройки мира…",
-                "World Options…",
-                Some(Open(WorldOptions)),
-            ),
-            (
-                "Сохранить и выйти в меню",
-                "Save and Quit to Title",
-                Some(Save),
-            ),
-            ("Выйти без сохранения", "Quit Without Saving", Some(Leave)),
-            ("Друзья", "Friends", None),
-        ],
+    // 26.3 final documented Online in Options regardless of origin.
+    // Horizon 26.4 pinned source is a secondary composition witness only.
+    let entries: &[OptionEntry] = match page {
         Settings => &[
-            ("Настройки графики…","Video Settings…",Some(Open(Graphics))),
-            ("Управление…","Controls…",Some(Open(Controls))),
-            ("Язык…","Language…",Some(Open(Language))),
-            ("Наборы ресурсов…","Resource Packs…",Some(Open(Packs))),
-            ("Звуки и музыка…","Music & Sounds…",None),
-            ("Доступность…","Accessibility Settings…",Some(Open(Accessibility))),
-            ("Внешний вид…","Skin Customization…",None),
+            ("fov","Поле зрения","FOV",Some(Fov)),
+            ("online","Онлайн...","Online...",Some(Open(Online))),
+            ("appearance","Внешний вид...","Skin Customization...",None),
+            ("sounds","Музыка и звуки...","Music & Sounds...",None),
+            ("graphics","Настройки графики...","Video Settings...",Some(Open(Graphics))),
+            ("controls","Управление...","Controls...",Some(Open(Controls))),
+            ("language","Язык...","Language...",Some(Open(Language))),
+            ("chat","Настройки чата...","Chat Settings...",None),
+            ("packs","Наборы ресурсов...","Resource Packs...",Some(Open(Packs))),
+            ("accessibility","Специальные возможности...","Accessibility Settings...",Some(Open(Accessibility))),
+            ("telemetry","Собираемые данные...","Telemetry Data...",None),
+            ("credits","Титры и атрибуции...","Credits & Attribution...",None),
         ],
         Graphics => &[
-            ("Угол обзора","Field of View",Some(Fov)),
-            ("Масштаб интерфейса","GUI Scale",Some(Scale)),
-            ("Дальность прорисовки","Render Distance",None),
-            ("Частота кадров","Max Framerate",None),
-            ("VSync","VSync",None),
-            ("Полноэкранный режим","Fullscreen Mode",None),
-        ],
-        Sounds => &[
-            ("Общая громкость", "Master Volume", None),
-            ("Музыка", "Music", None),
-            ("Музыкальные блоки", "Jukebox / Note Blocks", None),
-            ("Погода", "Weather", None),
-            ("Блоки", "Blocks", None),
-            ("Враждебные существа", "Hostile Creatures", None),
-            ("Дружелюбные существа", "Friendly Creatures", None),
-            ("Игроки", "Players", None),
-            ("Окружение", "Ambient / Environment", None),
-            ("Интерфейс", "Interface", None),
-            ("Устройство вывода", "Audio Device", None),
-            ("Субтитры", "Subtitles", None),
+            ("max_framerate","Частота кадров","Max Framerate",None),
+            ("vsync","VSync","VSync",None),
+            ("scale","Масштаб интерфейса","GUI Scale",Some(Scale)),
+            ("fullscreen","Полноэкранный режим","Fullscreen",None),
+            ("graphics_api","Графический API","Graphics API",None),
+            ("render_distance","Дальность прорисовки","Render Distance",None),
         ],
         Controls => &[
-            ("Назначение клавиш…","Key Binds…",Some(Open(Bindings))),
-            ("Мышь…","Mouse Settings…",None),
-            ("Автопрыжок","Auto-Jump",None),
+            ("mouse","Настройки мыши...","Mouse Settings...",None),
+            ("bindings","Назначение клавиш...","Key Binds...",Some(Open(Bindings))),
+            ("auto_jump","Автопрыжок","Auto-Jump",None),
         ],
         Language => &[
-            (
-                "Русский (Россия)",
-                "Русский (Россия)",
-                Some(SetLang(Lang::Ru)),
-            ),
-            ("English (US)", "English (US)", Some(SetLang(Lang::En))),
-            ("Другие языки", "Other languages", None),
-            ("Шрифт Unicode", "Force Unicode Font", None),
+            ("en","English (US)","English (US)",Some(SetLang(Lang::En))),
+            ("ru","Русский (Россия)","Русский (Россия)",Some(SetLang(Lang::Ru))),
+            // The original Font Settings opens a separate screen; do not claim
+            // a functional Unicode/font option or invent "Other languages".
+            ("font","Настройки шрифта...","Font Settings...",None),
         ],
         Accessibility => &[
-            ("Диктор", "Narrator", None),
-            ("Субтитры", "Subtitles", None),
-            ("Высокая контрастность", "High Contrast", None),
-            ("Движение панорамы", "Panorama Motion", None),
-            ("Покачивание камеры", "View Bobbing", Some(ToggleViewBobbing)),
-            ("Наклон от урона", "Damage Tilt", None),
-            ("Мерцание неба", "Sky Flashes", None),
-            ("Эффекты искажения", "Distortion Effects", None),
-            ("Эффекты угла обзора", "FOV Effects", None),
-            ("Время уведомлений", "Notification Time", None),
-            ("Длительность подсказок", "Tooltip Delay", None),
+            ("narrator","Диктор","Narrator",None),
+            ("controls","Управление...","Controls...",Some(Open(Controls))),
+            ("subtitles","Субтитры","Subtitles",None),
+            ("high_contrast","Высокая контрастность","High Contrast",None),
+            ("notification_time","Время уведомлений","Notification Time",None),
+            ("view_bobbing","Покачивание камеры","View Bobbing",Some(ToggleViewBobbing)),
+            ("distortion","Эффекты искажения","Distortion Effects",None),
+            ("fov_effects","Эффекты угла обзора","FOV Effects",None),
+            ("damage_tilt","Наклон от урона","Damage Tilt",None),
+            ("hide_lightning","Скрывать вспышки молний","Hide Lightning Flashes",None),
+            ("panorama_speed","Скорость панорамы","Panorama Speed",None),
         ],
         Packs => &[
-            (
-                "Открыть папку наборов",
-                "Open Pack Folder",
-                Some(OpenPackFolder),
-            ),
-            ("Модели, GUI и анимация", "Models, GUI & Animations", None),
-        ],
-        Appearance => &[
-            ("Плащ", "Cape", None),
-            ("Куртка", "Jacket", None),
-            ("Левый рукав", "Left Sleeve", None),
-            ("Правый рукав", "Right Sleeve", None),
-            ("Левая штанина", "Left Pants Leg", None),
-            ("Правая штанина", "Right Pants Leg", None),
-            ("Головной убор", "Hat", None),
-            ("Основная рука", "Main Hand", None),
-        ],
-        Chat => &[
-            ("Показ чата", "Chat Visibility", None),
-            ("Цвета", "Colors", None),
-            ("Ссылки", "Web Links", None),
-            ("Подтверждать ссылки", "Prompt on Links", None),
-            ("Прозрачность", "Chat Opacity", None),
-            ("Масштаб чата", "Chat Scale", None),
-            ("Ширина", "Width", None),
-            ("Высота в фокусе", "Focused Height", None),
-            ("Высота вне фокуса", "Unfocused Height", None),
-            ("Интервал строк", "Line Spacing", None),
-            ("Фон текста", "Text Background", None),
+            ("folder","Открыть папку наборов","Open Pack Folder",Some(OpenPackFolder)),
         ],
         Online => &[
-            ("Друзья", "Friends", None),
-            ("Присутствие", "Presence", None),
-            ("Приглашения", "Invitations", None),
-            ("Уведомления", "Notifications", None),
-            ("Заблокированные игроки", "Blocked Players", None),
-            ("Приватность Xbox", "Xbox Settings", None),
-        ],
-        Multiplayer => &[
-            ("Список серверов", "Server List", None),
-            ("Подключиться", "Join Server", None),
-            ("Прямое подключение", "Direct Connection", None),
-            ("Добавить сервер", "Add Server", None),
-            ("Изменить", "Edit", None),
-            ("Удалить", "Delete", None),
-            ("Обновить список", "Refresh", None),
+            // Original online categories, no account/network functions are
+            // available in this build. Visibility moved to Friends in 26.4.
+            ("friends_list","Список друзей","Friends List",None),
+            ("in_game_notification","Уведомления в игре","In-Game Notification",None),
+            ("allow_requests","Получение запросов","Allow Requests",None),
+            ("xbox_settings","Настройки Xbox...","Xbox Settings...",None),
+            ("server_listing","Показывать в списках","Allow Server Listing",None),
+            ("realms_notifications","Уведомления Realms","Realms Notifications",None),
         ],
         WorldOptions => &[
-            ("Режим мира по умолчанию", "Default Game Mode", None),
-            ("Личный режим игры", "Personal Game Mode", None),
-            ("Разрешить команды", "Allow Commands", None),
-            ("Сложность", "Difficulty", None),
-            ("Правила игры…", "Edit Game Rules…", Some(Open(GameRules))),
-            ("Ограничения", "Restrictions", None),
-            (
-                "Сетевая игра…",
-                "Multiplayer…",
-                Some(Open(WorldMultiplayer)),
-            ),
+            // Official 26.3: one screen, General then Multiplayer. None of
+            // these settings currently edits the live world; no fake toggle.
+            ("default_game_mode","Стандартный режим игры","Default Game Mode",None),
+            ("personal_game_mode","Личный режим игры","Personal Game Mode",None),
+            ("allow_commands","Разрешить команды","Allow Commands",None),
+            ("difficulty","Сложность","Difficulty",None),
+            ("game_rules","Правила игры...","Edit Game Rules...",None),
+            ("restrictions","Ограничения","Restrictions",None),
+            ("lan","Локальная сеть","LAN",None),
+            ("port","Порт","Port",None),
+            ("command_access","Доступ к командам","Command Access",None),
+            ("force_game_mode","Менять режим при входе","Force Game Mode",None),
         ],
-        WorldMultiplayer => &[
-            ("Локальная сеть", "LAN", None),
-            ("Порт", "Port", None),
-            ("Доступ к командам", "Command Access", None),
-            ("Принудительный режим", "Force Game Mode", None),
-        ],
-        GameRules => &[
-            ("Цикл дня и ночи", "Daylight Cycle", None),
-            ("Появление мобов", "Mob Spawning", None),
-            ("Сохранение инвентаря", "Keep Inventory", None),
-            ("Огонь", "Fire Tick", None),
-            ("Погода", "Weather Cycle", None),
-        ],
-        Bindings => &[
-            ("Переназначить клавиши", "Remap Key Binds", None),
-            ("Сбросить назначения", "Reset Bindings", None),
-        ],
-        Mouse => &[
-            ("Чувствительность", "Sensitivity", None),
-            ("Инверсия мыши", "Invert Mouse", None),
-            ("Скорость прокрутки", "Scroll Sensitivity", None),
-            ("Необработанный ввод", "Raw Input", None),
-        ],
-        Telemetry => &[
-            ("Данные использования", "Usage Data", None),
-            ("Просмотреть журнал", "View Data", None),
-        ],
+        // Explicit historical practice-only entry; never linked from the
+        // ordinary game's Options or Pause screens.
         LocalRules => &[
-            (
-                "Загрузить локальный пакет",
-                "Load Local Package",
-                Some(LoadRules),
-            ),
-            (
-                "Вернуть встроенные правила",
-                "Use Built-in Rules",
-                Some(ResetRules),
-            ),
+            ("option.0","Загрузить локальный пакет","Load Local Package",Some(LoadRules)),
+            ("option.1","Вернуть встроенные правила","Use Built-in Rules",Some(ResetRules)),
         ],
+        // Unimplemented categories have a disabled original entry above, not
+        // an unreachable fabricated page (old WorldMultiplayer/Rules etc.).
         _ => &[],
     };
-    let mut result = grid_rows(entries);
-    if page == Pause {
-        result.pop();
-    }
-    if page == Graphics {
-        result[0].detail = format!("{}°", prefs.fov);
-        result[1].detail = format!("{}%", prefs.scale);
-    }
-    if page == Accessibility {
-        if let Some(row)=result.iter_mut().find(|r|r.action==Some(ToggleViewBobbing)){
-            row.detail=if prefs.view_bobbing {prefs.lang.text("Вкл.","On")}else{prefs.lang.text("Выкл.","Off")}.into();
+    let mut result=option_rows(page,entries);
+    match page {
+        Settings => result[0].detail=format!("{}°",prefs.fov),
+        Graphics => {
+            for (i,row) in result.iter_mut().take(entries.len()).enumerate() {
+                row.place=if i<5 {rect(36.+(i%2) as f32*208.,91.+(i/2) as f32*35.,200.,30.)}
+                    else {rect(36.,211.,200.,30.)};
+            }
+            result[2].detail=format!("{}%",prefs.scale);
         }
-    }
-    if page == Language {
-        result[usize::from(prefs.lang == Lang::En)].detail =
-            prefs.lang.text("Выбрано", "Selected").into();
-    }
-    for (i,row) in result.iter_mut().enumerate(){
-        row.id=match (page,row.action){
-            (Settings,Some(Open(Graphics)))=>"settings.graphics".into(),
-            (Settings,Some(Open(Controls)))=>"settings.controls".into(),
-            (Settings,Some(Open(Language)))=>"settings.language".into(),
-            (Settings,Some(Open(Packs)))=>"settings.packs".into(),
-            (Settings,Some(Open(Accessibility)))=>"settings.accessibility".into(),
-            (Accessibility,Some(ToggleViewBobbing))=>"accessibility.view_bobbing".into(),
-            (Graphics,Some(Fov))=>"graphics.fov".into(),
-            (Graphics,Some(Scale))=>"graphics.scale".into(),
-            (Language,Some(SetLang(Lang::Ru)))=>"language.ru".into(),
-            (Language,Some(SetLang(Lang::En)))=>"language.en".into(),
-            (Controls,Some(Open(Bindings)))=>"controls.bindings".into(),
-            (Packs,Some(OpenPackFolder))=>"packs.folder".into(),
-            (_,Some(Back))=>format!("{}.done",screen_id(page)),
-            _=>format!("{}.option.{i}",screen_id(page)),
+        Accessibility => {
+            if let Some(row)=result.iter_mut().find(|r|r.action==Some(ToggleViewBobbing)){
+                row.detail=if prefs.view_bobbing{prefs.lang.text("Вкл.","On")}else{prefs.lang.text("Выкл.","Off")}.into();
+            }
         }
+        Language => {
+            for (i,row) in result.iter_mut().take(2).enumerate(){
+                row.place=rect(100.,77.+35.*i as f32,280.,30.);
+                row.selected=row.action==Some(SetLang(prefs.lang));
+                if row.selected{row.detail=prefs.lang.text("Выбрано","Selected").into();}
+            }
+            result[2].place=rect(36.,299.,200.,30.);
+            result[3].place=rect(244.,299.,200.,30.);
+        }
+        WorldOptions => {
+            for (i,row) in result.iter_mut().take(entries.len()).enumerate(){
+                let (j,y)=if i<6 {(i,91.)}else{(i-6,211.)};
+                row.place=rect(36.+(j%2) as f32*208.,y+(j/2) as f32*35.,200.,30.);
+            }
+        }
+        Online => {
+            for (i,row) in result.iter_mut().take(entries.len()).enumerate(){
+                row.place=if i<4{rect(36.+(i%2) as f32*208.,91.+(i/2) as f32*35.,200.,30.)}
+                    else {rect(36.+(i%2) as f32*208.,211.,200.,30.)};
+            }
+        }
+        _=>{}
     }
     result
 }
@@ -689,6 +603,60 @@ pub fn screen_id(p:Page)->&'static str{
         Page::GameRules=>"gamerules",Page::Bindings=>"bindings",Page::Mouse=>"mouse",Page::Telemetry=>"telemetry",Page::LocalRules=>"localrules",
     }
 }
+// Cross-check the actual ordinary row constructor against the independently
+// consumed machine-readable audit, not a synthetic native proof.
+#[cfg(test)]
+pub(super) fn check_audit_rows(page:Page,context:&str,rows:&[Row]){
+    let text=include_str!("../../../docs/menus/controls-pause-settings264.tsv");
+    let mut lines=text.lines();
+    let names:Vec<_>=lines.next().unwrap().split('\t').collect();
+    let col=|key:&str|names.iter().position(|n|*n==key).unwrap();
+    let mut expected:Vec<_>=lines.map(|line|line.split('\t').collect::<Vec<_>>())
+        .filter(|v|v[col("screen")]==screen_id(page)&&v[col("context")]==context&&v[col("decision")]=="keep")
+        .collect();
+    expected.sort_by_key(|v|v[col("order")].parse::<usize>().unwrap());
+    assert_eq!(rows.len(),expected.len(),"{page:?}/{context}");
+    for (i,(r,v)) in rows.iter().zip(expected).enumerate(){
+        assert_eq!(v[col("order")].parse::<usize>().unwrap(),i);
+        assert_eq!(r.id,v[col("id")],"{page:?}/{context}/{i}");
+        assert_eq!(r.visible_label(Lang::En),v[col("label_en")],"{page:?}/{context}/{}",r.id);
+        assert_eq!(r.visible_label(Lang::Ru),v[col("label_ru")],"{page:?}/{context}/{}",r.id);
+        if v[col("enabled")]!="-"{
+            assert_eq!(r.enabled,v[col("enabled")]=="true","{page:?}/{context}/{}",r.id);
+        }
+    }
+}
+#[cfg(test)]
+mod pause_options_contract_tests{
+    use super::*;
+    #[test]
+    fn actual_settings_controls_match_documented_audit_and_fit(){
+        let prefs=Options::default();
+        for page in [Page::Settings,Page::Graphics,Page::Controls,Page::Language,
+            Page::Accessibility,Page::Packs,Page::Online,Page::WorldOptions]{
+            let rows=options_page(page,&prefs);
+            if page!=Page::WorldOptions{check_audit_rows(page,"origin=title",&rows);}
+            check_audit_rows(page,"origin=pause;mode=singleplayer",&rows);
+            for (w,h) in [(640.,360.),(1000.,680.),(1920.,1080.)]{
+                for scale in MENU_SCALES{
+                    let layout=Layout::new(w,h,scale);
+                    for (i,row) in rows.iter().enumerate(){
+                        let r=layout.rect(row.place);
+                        assert!(r.x>=0.&&r.y>=0.&&r.right()<=w&&r.bottom()<=h);
+                        assert_eq!(row_at(&rows,&layout,r.center()),row.enabled.then_some(i));
+                        assert!(rows.iter().skip(i+1).all(|v|!row.place.overlaps(&v.place)));
+                    }
+                }
+            }
+        }
+        let options=options_page(Page::Settings,&prefs);
+        assert!(options.iter().any(|r|r.id=="settings.fov"&&r.action==Some(Action::Fov)));
+        assert!(options.iter().any(|r|r.id=="settings.online"&&r.action==Some(Action::Open(Page::Online))));
+        assert!(options_page(Page::Accessibility,&prefs).iter().any(|r|r.id=="accessibility.controls"&&r.enabled));
+        assert!(options_page(Page::Language,&prefs).iter().all(|r|!r.visible_label(Lang::En).contains("Other languages")));
+    }
+}
+
 #[cfg(test)]
 mod normal_menu_tests{
     use super::*;

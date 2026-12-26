@@ -7,57 +7,31 @@ use serde_json::json;
 fn row(place:Rect,ru:&'static str,en:&'static str,action:Option<Action>)->Row {
     Row{place,label:model::Label::new(ru,en),action,detail:String::new(),icon:None,enabled:action.is_some(),id:String::new(),selected:false,custom_label:None}
 }
-const PAUSE_IDS:[&str;7]=["pause.resume","pause.advancements","pause.statistics","pause.settings","pause.world_options","pause.save_quit","pause.friends"];
 fn pause_rows()->Vec<Row>{
-    // The primary actions span the central column; real but unavailable
-    // vanilla categories are visually disabled and never accept an action.
+    // Local closed singleplayer. Original Friends control is retained as a
+    // compact unavailable tile; Other Players is a multiplayer-only action.
+    // External Mojang feedback/bug links are not Atomic gameplay controls.
+    // Keep the icon band before Options/World Options, not a second large
+    // Friends navigation button underneath Save and Quit.
     vec![
-        row(Rect::new(60.,80.,360.,34.),"Вернуться в игру","Back to Game",Some(Action::Stay)),
-        row(Rect::new(60.,122.,176.,34.),"Достижения","Advancements",None),
-        row(Rect::new(244.,122.,176.,34.),"Статистика","Statistics",None),
-        row(Rect::new(60.,164.,176.,34.),"Настройки…","Options…",Some(Action::Open(Page::Settings))),
-        row(Rect::new(244.,164.,176.,34.),"Настройки мира…","World Options…",None),
-        row(Rect::new(60.,206.,360.,34.),"Сохранить и выйти в главное меню","Save and Quit to Title",Some(Action::Save)),
-        row(Rect::new(60.,248.,360.,34.),"Друзья","Friends",None),
+        row(Rect::new(60.,80.,360.,34.),"Вернуться к игре","Back to Game",Some(Action::Stay)).id("pause.resume"),
+        row(Rect::new(60.,122.,176.,34.),"Достижения","Advancements",None).id("pause.advancements"),
+        row(Rect::new(244.,122.,176.,34.),"Статистика","Statistics",None).id("pause.statistics"),
+        row(Rect::new(196.,164.,88.,29.),"Друзья","Friends",None).id("pause.friends"),
+        row(Rect::new(60.,206.,176.,34.),"Настройки...","Options...",Some(Action::Open(Page::Settings))).id("pause.settings"),
+        row(Rect::new(244.,206.,176.,34.),"Настройки мира...","World Options...",Some(Action::Open(Page::WorldOptions))).id("pause.world_options"),
+        row(Rect::new(60.,248.,360.,34.),"Сохранить и выйти","Save and Quit to Title",Some(Action::Save)).id("pause.save_quit"),
     ]
 }
 fn settings_rows(page:Page,prefs:&Options)->Vec<Row>{
-    let mut r=model::options_page(page,prefs);
-    // Only the real in-game options are interactive here. Other categories
-    // already exist in the title options and truthfully remain unavailable.
-    r.retain(|r|r.action!=Some(Action::Open(Page::LocalRules)));
-    for row in &mut r {
-        if let Some(Action::Open(p))=row.action {
-            if !matches!(p,Page::Graphics|Page::Language|Page::Controls|Page::Bindings|Page::Accessibility) {
-                row.enabled=false;
-                row.detail.clear();
-            }
-        }
-    }
-    r
-}
-fn screen(page:Page)->&'static str{
-    match page {Page::Pause=>"pause",Page::Settings=>"settings",Page::Graphics=>"graphics",
-        Page::Controls=>"controls",Page::Language=>"language",Page::Bindings=>"bindings",Page::Packs=>"packs",Page::Accessibility=>"accessibility",_=>"pause_subpage"}
-}
-fn id(page:Page,i:usize,r:&Row)->String {
-    if page==Page::Pause{return PAUSE_IDS[i].into();}
-    if r.action==Some(Action::Back) {return format!("{}.done",screen(page));}
-    match r.action {
-        Some(Action::Open(p))=>format!("{}.{}",screen(page),screen(p)),
-        Some(Action::Fov)=>"graphics.fov".into(),Some(Action::Scale)=>"graphics.scale".into(),
-        Some(Action::SetLang(Lang::Ru))=>"language.ru".into(),
-        Some(Action::SetLang(Lang::En))=>"language.en".into(),
-        Some(Action::ToggleViewBobbing)=>"accessibility.view_bobbing".into(),
-        _=>format!("{}.unavailable.{}",screen(page),i),
-    }
+    model::options_page(page,prefs)
 }
 fn snapshot(page:Page,layout:&Layout,prefs:Options,rows:&[Row])->serde_json::Value {
-    json!({"screen":screen(page),"language":prefs.lang.text("ru","en"),
-        "controls":rows.iter().enumerate().map(|(i,row)|{
+    json!({"screen":model::screen_id(page),"language":prefs.lang.text("ru","en"),
+        "controls":rows.iter().map(|row|{
             let rect=layout.rect(row.place);
-            json!({"id":id(page,i,row),"label":row.label.get(prefs.lang),
-                "rect":[rect.x,rect.y,rect.w,rect.h],"enabled":row.enabled,"detail":row.visible_status(prefs.lang)})
+            json!({"id":row.id,"label":row.visible_label(prefs.lang),
+                "rect":[rect.x,rect.y,rect.w,rect.h],"enabled":row.enabled,"detail":row.visible_status(prefs.lang),"selected":row.selected})
         }).collect::<Vec<_>>()})
 }
 
@@ -69,6 +43,7 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
     let prefs_path=paths.as_ref().map(|p|p.root.join("client-options.json"));
     let key_path=paths.as_ref().map(|p|p.root.join("client-bindings.json"));
     if let Some(p)=&prefs_path {if let Ok(value)=store::read_options(p){prefs=value;}}
+    let mut packs:Option<PackPanel>=None;
     let mut nav=Nav::new(Page::Pause);
     let mut input=Input::default();
     let mut note=String::new();
@@ -87,6 +62,16 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
             prefs.lang.text("Язык, обзор и покачивание применятся при возвращении. Масштаб меняет меню.","Language, FOV and view bobbing apply on resume. Scale affects menus.")
         }else{note.as_str()};
         theme::render(&fonts,&layout,page,prefs.lang,&rows,visual,hint);
+        if page==Page::Packs {
+            if let Some(packs)=packs.as_ref(){
+                let mut lines=packs.lines(prefs.lang);
+                // Existing rendered world keeps its current art until next
+                // normal open. Never claim an immediate pack reload.
+                lines[0]=format!("{} {}",prefs.lang.text("При следующем открытии:","Next world open:"),lines[0]);
+                lines[3]=prefs.lang.text("Изменения применятся при следующем открытии мира.","Changes apply the next time the world opens.").into();
+                theme::pack_lines(&fonts,&layout,&lines);
+            }
+        }
         // A receipt describes only the rows actually submitted to the shared
         // renderer; never accepts actions or adds hidden coordinates/buttons.
         let receipt=probe.then(||snapshot(page,&layout,prefs,&rows));
@@ -109,7 +94,20 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
                 if let Some(path)=&key_path {bindings::open(&fonts,prefs,path).await;input=Input::default();previous=None;}
                 else {note=prefs.lang.text("Не удалось открыть настройки управления","Could not open control settings").into();}
             }
-            Some(Action::Open(p)) if matches!(p,Page::Settings|Page::Graphics|Page::Language|Page::Controls|Page::Accessibility)=>{
+            Some(Action::Open(Page::Packs))=>{
+                if let Some(paths)=paths.as_ref(){
+                    if let Some(p)=packs.as_mut(){p.refresh();}
+                    else{packs=Some(PackPanel::load(paths.resource_packs()));}
+                    nav.open(Page::Packs);input=Input::default();note.clear();
+                }else{note=prefs.lang.text("Папка наборов недоступна.","Resource pack folder unavailable.").into();}
+            }
+            Some(Action::OpenPackFolder) if page==Page::Packs=>{
+                note=match packs.as_ref().map(PackPanel::reveal) {
+                    Some(Ok(()))=>prefs.lang.text("Папка наборов открывается.","Opening the resource pack folder.").into(),
+                    _=>prefs.lang.text("Не удалось открыть папку.","Could not open the folder.").into(),
+                };
+            }
+            Some(Action::Open(p)) if matches!(p,Page::Settings|Page::Graphics|Page::Language|Page::Controls|Page::Accessibility|Page::WorldOptions|Page::Online)=>{
                 nav.open(p);input=Input::default();note.clear();
                 if probe{eprintln!("Atomic client pause screen: {:?}",nav.page());}
             }
@@ -137,10 +135,13 @@ mod tests {
     #[test]
     fn pause_only_commits_real_actions_and_disabled_categories_cannot_be_selected(){
         let rows=pause_rows();
+        model::check_audit_rows(Page::Pause,"origin=pause;mode=singleplayer",&rows);
         let layout=Layout::new(1000.,680.,100);
-        assert_eq!(rows.len(),PAUSE_IDS.len());
+        assert_eq!(rows.iter().map(|r|r.id.as_str()).collect::<Vec<_>>(),
+            ["pause.resume","pause.advancements","pause.statistics","pause.friends",
+             "pause.settings","pause.world_options","pause.save_quit"]);
         let enabled=rows.iter().filter_map(|r|r.action).collect::<Vec<_>>();
-        assert_eq!(enabled,vec![Action::Stay,Action::Open(Page::Settings),Action::Save]);
+        assert_eq!(enabled,vec![Action::Stay,Action::Open(Page::Settings),Action::Open(Page::WorldOptions),Action::Save]);
         for (i,row) in rows.iter().enumerate(){
             let rect=layout.rect(row.place);assert!(rect.x>=0.&&rect.y>=0.&&rect.x+rect.w<=1000.&&rect.y+rect.h<=680.);
             for other in &rows[i+1..]{assert!(!row.place.overlaps(&other.place));}
@@ -148,10 +149,26 @@ mod tests {
         }
         let settings=snapshot(Page::Settings,&layout,Options::default(),&settings_rows(Page::Settings,&Options::default()));
         let packs=settings["controls"].as_array().unwrap().iter().find(|r|r["id"]=="settings.packs").unwrap();
-        assert_eq!(packs["enabled"],false);
+        assert_eq!(packs["enabled"],true);
+        assert!(settings["controls"].as_array().unwrap().iter().any(|r|r["id"]=="settings.fov"&&r["enabled"]==true));
+        assert!(settings["controls"].as_array().unwrap().iter().any(|r|r["id"]=="settings.online"&&r["enabled"]==true));
+        let video=settings_rows(Page::Graphics,&Options::default());
+        assert!(!video.iter().any(|r|r.id=="graphics.fov"||r.action==Some(Action::Fov)));
+        assert!(video.iter().any(|r|r.id=="graphics.scale"&&r.enabled));
+        let world=settings_rows(Page::WorldOptions,&Options::default());
+        assert_eq!(world.len(),11);
+        assert!(world[..10].iter().all(|r|!r.enabled&&r.action.is_none()));
+        assert_eq!(world[10].id,"worldoptions.done");
+        assert!(world[10].enabled);
+        let online=settings_rows(Page::Online,&Options::default());
+        assert!(online[..online.len()-1].iter().all(|r|!r.enabled&&r.action.is_none()));
+        assert!(online.iter().all(|r|!r.id.contains("visibility")));
+        let pack_rows=settings_rows(Page::Packs,&Options::default());
+        assert_eq!(pack_rows.iter().map(|r|r.id.as_str()).collect::<Vec<_>>(),["packs.folder","packs.done"]);
         let controls=snapshot(Page::Controls,&layout,Options::default(),&settings_rows(Page::Controls,&Options::default()));
         assert!(controls["controls"].as_array().unwrap().iter().any(|r|r["id"]=="controls.bindings" && r["enabled"]==true));
-        assert_eq!(snapshot(Page::Pause,&layout,Options::default(),&rows)["controls"][5]["id"],"pause.save_quit");
+        assert_eq!(snapshot(Page::Pause,&layout,Options::default(),&rows)["controls"][6]["id"],"pause.save_quit");
+        assert!(rows.iter().all(|r|!matches!(r.id.as_str(),"pause.other_players"|"pause.feedback"|"pause.report_bugs")));
         assert!(settings["controls"].as_array().unwrap().iter().any(|r|r["id"]=="settings.accessibility" && r["enabled"]==true));
         let mut off=Options::default();off.view_bobbing=false;
         let access=snapshot(Page::Accessibility,&layout,off,&settings_rows(Page::Accessibility,&off));

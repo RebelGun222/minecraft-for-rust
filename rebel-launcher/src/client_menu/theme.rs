@@ -334,6 +334,25 @@ pub fn render(
         let (x, y) = (layout.point(36., 66.), layout.point(444., 66.));
         draw_line(x.x, x.y, y.x, y.y, k, Theme::BEVEL_TOP);
     }
+    let section = |label: &str,x: f32,y: f32| {
+        center(&fonts.ui,label,layout.point(x,y),12.*k,400.*k,Theme::MUTED);
+    };
+    match page {
+        Page::WorldOptions=>{
+            section(lang.text("Основные","General"),240.,80.);
+            section(lang.text("Сетевая игра","Multiplayer"),240.,201.);
+        }
+        Page::Graphics=>{
+            section(lang.text("Экран","Display"),240.,80.);
+            section(lang.text("Качество","Quality"),240.,201.);
+        }
+        Page::Online=>{
+            section(lang.text("Друзья","Friends"),240.,80.);
+            section(lang.text("Серверы","Servers"),136.,201.);
+            section("Realms",344.,201.);
+        }
+        _=>{}
+    }
     for (i, r) in rows.iter().enumerate() {
         let hover = state.hover == Some(i);
         button(

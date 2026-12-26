@@ -444,6 +444,11 @@ pub async fn play_with_profile(
             - i32::from(is_key_pressed(KeyCode::Left))
             + 6 * (i32::from(is_key_pressed(KeyCode::Down))
                 - i32::from(is_key_pressed(KeyCode::Up)));
+        let wheel_page=if palette.is_open() && layout.contains(pointer) {
+            let wheel=mouse_wheel().1;
+            i32::from(wheel<0.)-i32::from(wheel>0.)
+        }else{0};
+        let page_delta=i32::from(is_key_pressed(KeyCode::PageDown))-i32::from(is_key_pressed(KeyCode::PageUp))+wheel_page;
         let event = palette.frame(
             &layout,
             PaletteInput {
@@ -452,7 +457,7 @@ pub async fn play_with_profile(
                 clicked: left_pressed.then_some(pointer),
                 move_focus: focus_move,
                 accept: is_key_pressed(KeyCode::Enter),
-                page_delta: i32::from(is_key_pressed(KeyCode::PageDown))-i32::from(is_key_pressed(KeyCode::PageUp)),
+                page_delta,
             },
             selected,
         );

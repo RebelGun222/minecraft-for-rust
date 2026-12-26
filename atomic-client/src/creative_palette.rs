@@ -25,6 +25,30 @@ mod tests {
     }
 
     #[test]
+    fn removed_header_buttons_are_inert_and_real_scroll_preserves_choices() {
+        let ui=Layout::new(vec2(1000.,680.));
+        let mut palette=Palette::new();
+        assert_eq!(palette.frame(&ui,Input{toggle:true,..Default::default()},4),Event::Opened);
+        let before=palette.slots;
+        for x in [67.,37.]{
+            let point=vec2(ui.panel.right()-x*ui.scale,ui.panel.y+47.*ui.scale);
+            assert_eq!(palette.frame(&ui,Input{clicked:Some(point),..Default::default()},4),Event::Consumed);
+            assert_eq!(palette.page,0);
+            assert!(palette.slots.iter().zip(before).all(|(a,b)| match (a,b){
+                (None,None)=>true,
+                (Some(Selection::Legacy(a)),Some(Selection::Legacy(b)))=>*a==b,
+                (Some(Selection::Shared(a)),Some(Selection::Shared(b)))=>a.atomic_key()==b.atomic_key(),
+                _=>false
+            }));
+        }
+        for page in 1..palette.pages.len(){
+            palette.frame(&ui,Input{page_delta:1,..Default::default()},4);
+            assert_eq!(palette.page,page);
+        }
+        assert_eq!(palette.pages.iter().map(Vec::len).sum::<usize>(),99);
+    }
+
+    #[test]
     fn expansion_page_keeps_legacy_order_and_selects_every_new_identity() {
         let ui = Layout::new(vec2(1000., 680.));
         let mut palette = Palette::new();
@@ -46,7 +70,7 @@ mod tests {
             palette.frame(
                 &ui,
                 Input {
-                    clicked: Some(ui.next().center()),
+                    page_delta: 1,
                     ..Default::default()
                 },
                 0
@@ -138,7 +162,7 @@ mod tests {
                     p.frame(
                         &ui,
                         Input {
-                            clicked: Some(ui.next().center()),
+                            page_delta: 1,
                             ..Default::default()
                         },
                         0
@@ -215,7 +239,7 @@ mod tests {
                 p.frame(
                     &ui,
                     Input {
-                        clicked: Some(ui.previous().center()),
+                        page_delta: -1,
                         ..Default::default()
                     },
                     4
@@ -450,23 +474,8 @@ impl Layout {
             46. * s,
         )
     }
-    // Three otherwise unused cells below the 33 legacy rows remain blank.
-    // Header paging buttons do not move existing native input coordinates.
-    fn previous(&self) -> Rect {
-        Rect::new(
-            self.panel.right() - 78. * self.scale,
-            self.panel.y + 36. * self.scale,
-            23. * self.scale,
-            22. * self.scale,
-        )
-    }
-    fn next(&self) -> Rect {
-        Rect::new(
-            self.panel.right() - 48. * self.scale,
-            self.panel.y + 36. * self.scale,
-            23. * self.scale,
-            22. * self.scale,
-        )
+    pub(crate) fn contains(&self, point: Vec2) -> bool {
+        self.panel.contains(point)
     }
     fn at(&self, at: Vec2) -> Option<usize> {
         (0..CELLS).find(|&i| {
@@ -541,17 +550,10 @@ impl Palette {
             self.open = false;
             return Event::Closed;
         }
-        let delta = if let Some(at) = input.clicked {
-            if layout.previous().contains(at) {
-                -1
-            } else if layout.next().contains(at) {
-                1
-            } else {
-                0
-            }
-        } else {
-            input.page_delta
-        };
+        // Creative's real scroll/key navigation keeps every admitted cube
+        // accessible; the old authored header < > page hit regions are gone.
+        // Ignore simultaneous scroll while handling a real item click.
+        let delta=if input.clicked.is_none(){input.page_delta}else{0};
         if delta != 0 {
             self.page = (self.page as i32)
                 .saturating_add(delta)
@@ -559,7 +561,7 @@ impl Palette {
             self.focus = 0;
             return Event::Consumed;
         }
-        // PageUp/PageDown or header arrows; directional arrows still move within a page.
+        // Wheel and PageUp/PageDown; directional arrows still move within a page.
         let rows = &self.pages[self.page];
         self.focus = (self.focus as i32)
             .saturating_add(input.move_focus)
@@ -664,20 +666,8 @@ impl Palette {
             15. * s,
             LIGHTGRAY,
         );
-        for (q, label, enabled) in [
-            (layout.previous(), "<", self.page > 0),
-            (layout.next(), ">", self.page + 1 < self.pages.len()),
-        ] {
-            draw_rectangle(q.x, q.y, q.w, q.h, Color::from_rgba(89, 73, 113, 255));
-            draw_rectangle_lines(q.x, q.y, q.w, q.h, s, if enabled { lavender } else { GRAY });
-            draw_label(
-                label,
-                q.x + 7. * s,
-                q.y + 15. * s,
-                16. * s,
-                if enabled { WHITE } else { GRAY },
-            );
-        }
+        // Informational text, not a button or hit target.
+        draw_label(if russian{"Колесо"}else{"Scroll"},r.right()-78.*s,r.y+49.*s,12.*s,LIGHTGRAY);
         for i in 0..CELLS {
             let q = layout.slot(i);
             let color = if i == focused {

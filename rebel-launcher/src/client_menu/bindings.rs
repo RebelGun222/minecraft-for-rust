@@ -7,7 +7,8 @@ use super::{
 use atomic_client::controls264::{self as ctl, Action, Bindings, Button};
 use macroquad::prelude::*;
 use std::path::Path;
-const PAGE: usize = 8;
+const VISIBLE: usize = 10;
+const WHEEL_STEP: isize = 2;
 // Stable observation ID only: preserve the actual game binding name in settings.
 fn visible_id(a: Action)->String { format!("bindings.{}", a.id().to_ascii_lowercase()) }
 
@@ -15,6 +16,27 @@ fn ordered() -> Vec<&'static ctl::Spec<'static>> {
     let mut v: Vec<_> = ctl::reference().iter().filter(|s|Action::from_id(s.id).is_some()).collect();
     v.sort_by_key(|s| Action::from_id(s.id).map_or(128, |a| a as usize));
     v
+}
+fn scroll_offset(offset: usize, delta:isize, count:usize)->usize {
+    offset.saturating_add_signed(delta).min(count.saturating_sub(VISIBLE))
+}
+fn visible_rows(all:&[&ctl::Spec<'static>],offset:usize,b:Bindings,listen:Option<Action>,l:Lang)->Vec<model::Row>{
+    // Only real editable gameplay actions enter this list. The reference
+    // catalog remains intact; unimplemented actions are not fake buttons.
+    let mut rows=Vec::new();
+    for (i,s) in all.iter().skip(offset).take(VISIBLE).enumerate(){
+        let a=Action::from_id(s.id).expect("ordered editable action");
+        let detail=if listen==Some(a){
+            l.text("Нажми клавишу…","Press a key…").into()
+        }else{format!("{}{}",b.get(a).name(),if b.conflict(a){l.text(" · конфликт"," · conflict")}else{""})};
+        rows.push(model::binding_row(i,a.label(true),a.label(false),Some(Ui::KeyChange(a as usize)),detail).id(visible_id(a)));
+    }
+    // Original Key Binds Reset All is only active when something changed.
+    let mut reset=model::binding_row(VISIBLE,"Сбросить настройки","Reset All",Some(Ui::KeyReset),String::new());
+    reset.enabled=b!=Bindings::default();
+    rows.push(reset);
+    rows.push(model::binding_done());
+    rows
 }
 fn commit(p: &Path, new: Bindings, l: Lang) -> (bool, String) {
     match ctl::write(p, new) {
@@ -47,7 +69,7 @@ pub(super) fn load(p: &Path) -> bool {
 pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
     let l = prefs.lang;
     let all = ordered();
-    let mut page = 0_usize;
+    let mut offset = 0_usize;
     let mut listen: Option<Action> = None;
     let mut note = if load(path) {
         String::new()
@@ -64,79 +86,28 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
     loop {
         let b = ctl::active();
         let layout = Layout::new(screen_width(), screen_height(), prefs.scale);
-        let mut rows = Vec::new();
-        for (i, s) in all.iter().skip(page * PAGE).take(PAGE).enumerate() {
-            if let Some(a) = Action::from_id(s.id) {
-                let detail = if listen == Some(a) {
-                    l.text("Нажми клавишу…", "Press a key…").into()
-                } else {
-                    format!(
-                        "{}{}",
-                        b.get(a).name(),
-                        if b.conflict(a) {
-                            l.text(" · конфликт", " · conflict")
-                        } else {
-                            ""
-                        }
-                    )
-                };
-                rows.push(model::binding_row(
-                    i,
-                    a.label(true),
-                    a.label(false),
-                    Some(Ui::KeyChange(a as usize)),
-                    detail,
-                ).id(visible_id(a)))
-            } else {
-                let description = s.id.strip_prefix("key.").unwrap_or(s.id);
-                let key = s
-                    .default
-                    .map(|k| {
-                        k.strip_prefix("key.keyboard.")
-                            .or_else(|| k.strip_prefix("key."))
-                            .unwrap_or(k)
-                    })
-                    .unwrap_or("—");
-                rows.push(model::binding_row(
-                    i,
-                    description,
-                    description,
-                    None,
-                    format!("{key} · {}", l.unavailable()),
-                ))
+        let capture=listen.is_some();
+        if !capture{
+            // Ordinary list scroll, not an invented page-navigation button.
+            // Wheel applies only over the visible key list. Keyboard PageUp/
+            // PageDown is a conventional way to move through the same list.
+            let wheel=mouse_wheel().1;
+            let over=layout.rect(Rect::new(36.,77.,408.,170.)).contains(mouse_position().into());
+            let step=if is_key_pressed(KeyCode::PageDown){VISIBLE as isize}
+                else if is_key_pressed(KeyCode::PageUp){-(VISIBLE as isize)}
+                else if over&&wheel!=0.{if wheel<0.{WHEEL_STEP}else{-WHEEL_STEP}}
+                else{0};
+            if step!=0{
+                let next=scroll_offset(offset,step,all.len());
+                if next!=offset{
+                    offset=next;
+                    // Do not let a click held over a former row select the
+                    // new row after scrolling.
+                    input=Input::default();
+                }
             }
         }
-        rows.push(model::binding_row(
-            8,
-            "Предыдущая",
-            "Previous",
-            Some(Ui::KeyPage(-1)),
-            format!("{} / {}", page + 1, all.len().div_ceil(PAGE)),
-        ));
-        if page == 0 {
-            let n = rows.len() - 1;
-            rows[n].enabled = false;
-        }
-        rows.push(model::binding_row(
-            9,
-            "Следующая",
-            "Next",
-            Some(Ui::KeyPage(1)),
-            String::new(),
-        ));
-        if (page + 1) * PAGE >= all.len() {
-            let n = rows.len() - 1;
-            rows[n].enabled = false;
-        }
-        rows.push(model::binding_row(
-            10,
-            "Сбросить назначения",
-            "Reset bindings",
-            Some(Ui::KeyReset),
-            String::new(),
-        ));
-        rows.push(model::binding_done());
-        let capture = listen.is_some();
+        let rows=visible_rows(&all,offset,b,listen,l);
         let (visual, event) = input.frame(&rows, &layout, !capture);
         let hint = if capture {
             l.text(
@@ -193,12 +164,6 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
                     listen = Some(ctl::ACTIONS[i].0);
                     input = Input::default();
                 }
-                Some(Ui::KeyPage(delta)) => {
-                    page = page
-                        .saturating_add_signed(delta as isize)
-                        .min((all.len() - 1) / PAGE);
-                    input = Input::default();
-                }
                 Some(Ui::KeyReset) => {
                     note = commit(path, Bindings::default(), l).1;
                     input = Input::default();
@@ -214,6 +179,32 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
 #[cfg(test)]
 mod ordinary_bound_input_ids {
     use super::*;
+    #[test]
+    fn scroll_reaches_every_editable_key_and_no_pagination_widget(){
+        let all=ordered();
+        let mut offset=0;
+        let mut seen=std::collections::HashSet::new();
+        loop{
+            let rows=visible_rows(&all,offset,Bindings::default(),None,Lang::En);
+            model::check_audit_rows(Page::Bindings,&format!("origin=title;offset={offset}"),&rows);
+            model::check_audit_rows(Page::Bindings,&format!("origin=pause;mode=singleplayer;offset={offset}"),&rows);
+            assert!(!rows.iter().any(|r|matches!(r.id.as_str(),"bindings.prev"|"bindings.next")));
+            assert!(!rows.iter().find(|r|r.id=="bindings.reset").unwrap().enabled);
+            for row in &rows{
+                if let Some(Ui::KeyChange(_))=row.action {seen.insert(row.id.clone());}
+            }
+            let next=scroll_offset(offset,WHEEL_STEP,all.len());
+            if next==offset{break}
+            offset=next;
+        }
+        assert_eq!(seen.len(),ctl::ACTIONS.len());
+        assert_eq!(scroll_offset(0,-WHEEL_STEP,all.len()),0);
+        assert_eq!(scroll_offset(offset,WHEEL_STEP,all.len()),offset);
+        let mut changed=Bindings::default();changed.set(Action::Inventory,Button::Key(KeyCode::I));
+        let rows=visible_rows(&all,0,changed,None,Lang::Ru);
+        assert!(rows.iter().find(|r|r.id=="bindings.reset").unwrap().enabled);
+        assert!(rows.iter().find(|r|r.id=="bindings.key.inventory").is_some());
+    }
     #[test]
     fn every_game_binding_has_a_unique_visible_identifier() {
         let mut seen=std::collections::HashSet::new();
