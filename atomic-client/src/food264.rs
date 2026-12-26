@@ -409,6 +409,28 @@ fn food264_seed2792_route() {
         }
         start=*route.last().unwrap();
         eprintln!("arrived {:?} target={target:?}",p.position());
+        if target==[6,19,12] {
+            // Native Linux candidate reached a valid off-center standing
+            // pose; probe the actual target surface from that observed eye.
+            let mut visible=Vec::new();
+            for ox in [0.1,0.25,0.5,0.75,0.9] {for oy in [0.1,0.25,0.5,0.75,0.9] {for oz in [0.1,0.25,0.5,0.75,0.9] {
+                let dst=vec3(6.+ox,19.+oy,12.+oz);
+                // Sample the full allowed waypoint settling width; preserve
+                // the real recorded CI eye and angular jitter too.
+                if [4.26,4.5,4.7,4.74].into_iter().all(|x|[14.26,14.4912,14.5,14.74].into_iter().all(|z|{
+                    let eye=vec3(x,20.62,z);
+                    let d=dst-eye;
+                    let yaw=d.x.atan2(-d.z);let pitch=d.y.atan2(d.x.hypot(d.z));
+                    [-0.01,0.,0.01].into_iter().all(|dy|[-0.01,0.,0.01].into_iter().all(|dp|{
+                        let yaw=yaw+dy;let pitch=pitch+dp;
+                        let look=vec3(yaw.sin()*pitch.cos(),pitch.sin(),-yaw.cos()*pitch.cos());
+                        ordinary_target(&w,eye.to_array().map(f64::from),look.to_array().map(f64::from)).is_some_and(|r|r.cell==target)
+                    }))
+                })){visible.push([ox,oy,oz]);}
+            }}}
+            eprintln!("Actual Linux observed offset viable face points {visible:?}");
+            assert!(visible.contains(&[0.1,0.5,0.25]));
+        }
         let eye=p.eye();
         let dst=Vec3::from_array(target.map(|v|v as f32))+Vec3::splat(0.5);
         let actual=ordinary_target(&w,eye.to_array().map(f64::from),(dst-eye).to_array().map(f64::from)).unwrap();

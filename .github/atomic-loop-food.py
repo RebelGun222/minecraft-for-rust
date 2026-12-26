@@ -41,10 +41,10 @@ def run(gui,win,log,out,win32,nav):
             if jump or py-y>.5:time.sleep(.45)
             else:time.sleep(.10)
         raise AssertionError(("ordinary waypoint not reached",cell,nav.pose()))
-    def collect(cell,kind,route):
+    def collect(cell,kind,route,offset=(.5,.5,.5)):
         for c in route:walk(c)
         x,y,z=cell
-        aim_point(x+.5,y+.5,z+.5,cell)
+        aim_point(x+offset[0],y+offset[1],z+offset[2],cell)
         break_key=f"Atomic GUI ordinary broken: {kind} at [{x}, {y}, {z}]"
         pickup="Atomic GUI ordinary pickup:"
         b=lines().count(break_key);n=lines().count(pickup)
@@ -58,7 +58,7 @@ def run(gui,win,log,out,win32,nav):
     collect((0,17,15),"atomic:wood",[(2,17,13)])
     collect((0,18,15),"atomic:wood",[(2,17,14)])
     collect((0,19,15),"atomic:wood",[(1,17,14)])
-    collect((6,19,12),"atomic:wood",[(2,17,14),(3,18,14),(4,19,14)])
+    collect((6,19,12),"atomic:wood",[(2,17,14),(3,18,14),(4,19,14)],offset=(.1,.5,.25))
     nav.frame("food-earned-ingredients")
     # Native NormalLayout scale and exact center coordinates on 1000×680.
     def hot(i):return (262+58*i,540)
