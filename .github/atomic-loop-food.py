@@ -91,21 +91,52 @@ def run(gui,win,log,out,win32,nav):
     earned=nav.save_and_reopen()
     actual=[i for i,stack in enumerate(earned["slots"]) if stack and stack["item"]=="atomic:crafting_table" and stack["count"]==1]
     assert actual==[2],("earned table not in the expected real slot",earned["slots"],earned.get("storage"))
-    def tap_use(seconds=.23):
+    def tap_use(seconds=.16):
         nav.mouse("right",True)
         try:time.sleep(seconds)
         finally:nav.mouse("right",False)
-    # A block id alone is insufficient at a corner: a side ray places
-    # elsewhere. First require the actual intended face/empty neighbor + held table.
+        time.sleep(.09)
+    def ray_tag(slot,item,anchor,target):
+        fmt=lambda cell: ",".join(map(str,cell))
+        return f"Atomic placement ray: slot={slot} item={item} anchor={fmt(anchor)} neighbor={fmt(target)}"
+    def complete_lines(start):
+        return [r.rstrip("\r") for r in lines()[start:].split("\n")[:-1]]
+    def fresh_ray(tag,start,seconds=5):
+        def matches():
+            rows=[r for r in complete_lines(start)
+                  if r.startswith("Atomic placement ray:")]
+            return rows and rows[-1]==tag
+        nav.wait(matches,"no current selected/anchor/neighbor: "+tag,seconds=seconds)
+    def placement_status(slot,item,anchor,target,start):
+        prefix=f"Atomic ordinary placement: slot={slot} item={item} anchor={list(anchor)} cell={list(target)} changed="
+        seen=[r for r in complete_lines(start) if r.startswith("Atomic ordinary placement:")]
+        assert all(r.startswith(prefix) for r in seen), ("unexpected placement contact",prefix,seen)
+        assert sum(r.startswith(prefix+"true") for r in seen)<=1, ("duplicate placement",seen)
+        return True if any(r.startswith(prefix+"true") for r in seen) else False
+    # No artificial table or inventory injection. The actual placement result
+    # must identify the earned item, anchor, neighbor and exact changed=true.
+    # A single physical RMB may be missed while a fresh window is acquiring
+    # input after reopening (observed on the native Windows runner); a bounded
+    # retry requires a *new* still-held/aimed receipt, never clicks a placed table.
     at=len(lines());nav.press("3",seconds=.25)
+    anchor=(4,18,15);table=(4,19,15)
     px,py,pz,_,_=xyzo()
     dx,dy,dz=4.5-px,18.999-py-1.62,15.5-pz
     nav.aim(math.atan2(dx,-dz)%(2*math.pi),math.atan2(dy,math.hypot(dx,dz)))
-    nav.wait(lambda:"Atomic placement ray: slot=2 item=Crafting table anchor=4,18,15 neighbor=4,19,15" in lines()[at:],
-             "no actual selected table pointing at the top of the intended support",seconds=8)
-    place_at=len(lines());tap_use()
-    nav.wait(lambda:"Atomic ordinary placement: slot=2 item=Crafting table anchor=[4, 18, 15] cell=[4, 19, 15] changed=true" in lines()[place_at:],
-             "earned table was not placed on the verified support",seconds=8)
+    tag=ray_tag(2,"Crafting table",anchor,table)
+    fresh_ray(tag,at,seconds=8)
+    place_at=len(lines())
+    for attempt in range(5):
+        if placement_status(2,"Crafting table",anchor,table,place_at):
+            break
+        # Fresh same-table evidence ensures no second placement after depletion.
+        fresh_ray(tag,len(lines()),seconds=5)
+        tap_use(.23)
+        for _ in range(10):
+            if placement_status(2,"Crafting table",anchor,table,place_at):
+                break
+            time.sleep(.08)
+    assert placement_status(2,"Crafting table",anchor,table,place_at),"earned table was not placed on the verified support"
     aim_point(4.5,19.5,15.5,(4,19,15))
     n=lines().count("Atomic survival inventory: Workbench")
     nav.mouse("right",True);time.sleep(.13);nav.mouse("right",False)
@@ -131,19 +162,49 @@ def run(gui,win,log,out,win32,nav):
     for c in [(3,18,14),(3,18,13),(3,17,12)]:walk(c)
     nav.press("2")
     for y in range(17,26):
-        anchor=(3,y-1,12)
-        nav.aim(0.,-1.54,anchor)
-        nav.key("space",True)
-        try:
-            nav.wait(lambda:xyzo()[1]>y+1.01,f"jump did not clear owned block {y}",seconds=4)
-            nav.mouse("right",True)
-            time.sleep(.10)
-            nav.mouse("right",False)
-        finally:
-            nav.key("space",False)
-            nav.mouse("right",False)
-        nav.wait(lambda:abs(xyzo()[1]-(y+1))<.06,f"did not stand on placed plank {y}",seconds=6)
-        time.sleep(.20)
+        anchor=(3,y-1,12);target=(3,y,12)
+        # Looking almost vertically keeps the exact top face under the eye
+        # throughout the jump. Do not return early on merely hitting its block.
+        nav.aim(0.,-1.50)
+        tag=ray_tag(1,"Planks",anchor,target)
+        fresh_ray(tag,len(lines()))
+        began=len(lines())
+        for attempt in range(5):
+            if placement_status(1,"Planks",anchor,target,began):
+                break
+            # Wait for an actual rested player at the previous layer before
+            # repeating a rejected physical jump, never count apex as support.
+            nav.wait(lambda:abs(xyzo()[1]-y)<.045,
+                     f"not grounded before pillar retry {y}",seconds=6)
+            fresh_ray(tag,len(lines()))
+            nav.key("space",True)
+            try:
+                # Start before the narrow legal window. Previous script
+                # waited for y>y+1.01 from a .24s sight sample, then pressed;
+                # CI observed y+1.142 at the sample but the click was too late.
+                # A normal player can repeatedly press use during one jump.
+                nav.wait(lambda:xyzo()[1]>y+.35,
+                        f"jump did not begin for owned block {y}",seconds=5)
+                for tap in range(6):
+                    if placement_status(1,"Planks",anchor,target,began):
+                        break
+                    tap_use(.08)
+            finally:
+                nav.key("space",False)
+                nav.mouse("right",False)
+            if placement_status(1,"Planks",anchor,target,began):
+                break
+            nav.wait(lambda:abs(xyzo()[1]-y)<.045,
+                     f"did not return to the previous pillar level {y}",seconds=6)
+        # Require an exact positive placement transaction, PLUS four
+        # successive physical sight samples at the new supported level.
+        assert placement_status(1,"Planks",anchor,target,began),f"no successful owned plank placement at {y}"
+        settled_at=len(lines())
+        def rested():
+            poses=[r.split()[2:] for r in complete_lines(settled_at)
+                   if r.startswith("Atomic sight: ") and len(r.split())==10]
+            return len(poses)>=4 and all(abs(float(r[1])-(y+1))<.04 for r in poses[-4:])
+        nav.wait(rested,f"did not stand on placed plank {y}",seconds=9)
     nav.frame("food-owned-plank-pillar")
     walk((2,17,12))
     vitals_re=r"Atomic survival vitals: health=([0-9.]+) food=(\d+) saturation=([0-9.]+) exhaustion=([0-9.]+)"
