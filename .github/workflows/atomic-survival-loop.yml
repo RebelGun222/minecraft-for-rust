@@ -88,6 +88,30 @@ jobs:
           python -B .github/atomic_menu_contract264.py --ordinary-suite --proofs evidence/menu/menu-outcomes.json --report evidence/menu/documented-controls-audit.json
           python -B .github/atomic_menu_contract264.py --proofs evidence/menu/container-receipts.json --require-case 'inventory:origin=world;mode=survival;language=ru' --require-case 'inventory:origin=world;mode=survival;language=en' --report evidence/menu/documented-inventory-audit.json
           python -B .github/atomic_menu_contract264.py --proofs evidence/menu/creative-view-bobbing/container-receipts.json --require-case 'creative:origin=world;mode=creative;language=ru' --report evidence/menu/documented-creative-inventory-audit.json
+      - name: Actually observe the remaining Russian labels and real icon tooltips through temporary native game controls
+        id: ru_labels
+        if: matrix.suite == 'menu' && steps.menu.outcome == 'success'
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-menu-ru-labels.py rebel-launcher/target/release/Atomic.exe evidence/ru-labels --with-tooltips
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-menu-ru-labels.py rebel-launcher/target/release/Atomic evidence/ru-labels --with-tooltips
+          fi
+          python -B .github/atomic_menu_contract264.py --proofs evidence/ru-labels/ru-label-outcomes.json --report evidence/ru-labels/documented-target-controls.json --require-case 'graphics:origin=title;language=ru' --require-case 'editworld:origin=solo;worlds=nonempty;language=ru' --require-case 'deleteconfirm:origin=solo;worlds=nonempty;language=ru'
+          python -B .github/atomic_locale_gate264.py evidence/menu evidence/ru-labels
+      - name: Preserve actual extra native labels, hovered and unhovered PNG pairs, and target comparison
+        if: ${{ !cancelled() && (steps.ru_labels.outcome == 'success' || steps.ru_labels.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-RU-locale-${{ runner.os }}-${{ steps.ru_labels.outcome }}-${{ github.sha }}
+          path: evidence/ru-labels/
+          if-no-files-found: error
+          retention-days: 10
       - name: Retain native screenshots taken at each major menu and the actual control labels
         if: ${{ !cancelled() && (steps.menu.outcome == 'success' || steps.menu.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
