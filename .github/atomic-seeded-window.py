@@ -5,6 +5,8 @@ from pathlib import Path
 from collections import Counter
 import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math, traceback
 from PIL import Image, ImageStat, ImageChops
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from atomic_menu_receipts import MenuInput
 hud_spec=importlib.util.spec_from_file_location('hud_witness',Path(__file__).with_name('atomic-hud-pixels.py'))
 hud_witness=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud_witness)
 WIN=os.name=='nt'
@@ -35,6 +37,10 @@ else:
             except Exception:pass
             time.sleep(.3);return h
         @staticmethod
+        def client_size(hwnd):
+            _,_,w,h=g.GetClientRect(hwnd)
+            return w,h
+        @staticmethod
         def press(key,secs=.12):
             vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75}.get(key)
             if vk is None:vk=ord(key.upper())
@@ -57,7 +63,7 @@ else:
             img=ImageGrab.grab((x,y,x+w,y+h)).convert('RGB')
             if w<500 or h<300 or len(img.resize((160,100)).getcolors(16000) or [])<18:raise RuntimeError('blank/undersized '+label)
             img.save(out/(label+'.png'))
-def run(exe,out,seed,mode,track=None,custom=False,extension=None):
+def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False):
     with tempfile.TemporaryDirectory() as td:
         home=Path(td); data=home/'data';data.mkdir()
         env=dict(os.environ,HOME=td,APPDATA=str(data),LOCALAPPDATA=str(data),USERPROFILE=td,XDG_DATA_HOME=str(data),XDG_CACHE_HOME=str(home/'cache'),XDG_CONFIG_HOME=str(home/'cfg'),ATOMIC_GUI_PROBE='1',LIBGL_ALWAYS_SOFTWARE='1')
@@ -85,7 +91,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
         def lines():return log.read_text(encoding='utf8',errors='replace')
         def event(s,count=1):return gui.wait_for(lambda:lines().count(s)>=count,f'missing #{count} {s}',125)
         with log.open('wb') as fp:child=subprocess.Popen([exe],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not WIN)
-        label=f'{mode}-{seed}';rec=None
+        label=f'{mode}-{seed}';rec=None;panel=None
         capture=out/'natural-oak-to-planks.mp4'
         def finish_clip():
             nonlocal rec
@@ -99,25 +105,147 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
             assert int(streams[0]['nb_frames'])>=70 and 5<float(media['format']['duration'])<240
             print('Real-time native seed 2 evidence (no audio):',streams[0]['nb_frames'],'frames',flush=True)
         try:
-            launch=gui.find('^Atomic Preview');gui.click(launch,314,337);event('Atomic client menu screen: Title')
+            launch=gui.find('^Atomic Preview');gui.click(launch,314,337)
             win=gui.find('^Atomic Client')
-            if not WIN and seed==2 and mode=='survival' and not extension:
+            if not WIN and seed==2 and mode=='survival' and not extension and not menu_only:
                 # Capture ONLY the disposable native game window. No desktop, music or injected frames.
                 rec=subprocess.Popen(['ffmpeg','-y','-hide_banner','-loglevel','error','-f','x11grab','-framerate','16','-window_id',str(win),'-draw_mouse','0','-i',os.environ['DISPLAY'],'-an','-c:v','libx264','-preset','veryfast','-crf','22','-pix_fmt','yuv420p','-movflags','+faststart',str(capture)],stdin=subprocess.PIPE)
                 time.sleep(.35)
                 if rec.poll() is not None:raise RuntimeError('game-window recorder did not open')
-            def btn(i):
-                f=min((1000-12)/480,(680-12)/340)*.865
-                x,y=36+(i%2)*208+100,77+(i//2)*35+15
-                gui.click(win,round((1000-480*f)/2+x*f),round((680-340*f)/2+y*f));time.sleep(.4)
-            gui.click(win,500,328);event('Atomic client menu screen: Solo')
-            btn(3);event('Atomic client menu screen: Create')
-            btn(3)
+            panel=MenuInput(gui,win,lines,out)
+            def menu_picture(screen,suffix,required):
+                return panel.picture(screen,label+'-menu-'+suffix,required=required)
+            def options():
+                paths=list(data.rglob('client-options.json'))
+                assert len(paths)==1,('ordinary settings not written',paths)
+                doc=json.loads(paths[0].read_bytes())
+                assert doc['version']==1 and doc['language'] in ('ru','en')
+                return doc
+            title_ids=('title.singleplayer','title.multiplayer','title.settings','title.quit')
+            solo_ids=('solo.play','solo.create','solo.back')
+            create_game=('create.tab.game','create.tab.world','create.name','create.mode','create.commit')
+            create_world=('create.tab.game','create.tab.world','create.seed','create.commit')
+            settings_ids=('settings.graphics','settings.controls','settings.language','settings.packs','settings.done')
+            def binding_file():
+                docs=list(data.rglob('client-bindings.json'))
+                assert len(docs)==1,('real key binding file not persisted',docs)
+                return json.loads(docs[0].read_bytes())
+            def open_bindings():
+                panel.open('settings','settings.controls','controls')
+                m=panel.open('controls','controls.bindings','bindings')
+                for _ in range(12):
+                    if m.control('bindings.key.inventory'):
+                        return panel.semantic('bindings','bindings.key.inventory')
+                    at=panel.click('bindings','bindings.next')
+                    m=panel.wait('bindings',after=at)
+                raise AssertionError('ordinary inventory binding not found among visible pages')
+            def close_bindings():
+                panel.open('bindings','bindings.done','controls')
+                panel.open('controls','controls.done','settings')
+            def bind_inventory(key):
+                at=panel.click('bindings','bindings.key.inventory')
+                panel.wait('bindings',after=at,predicate=lambda m:bool(m.control('bindings.key.inventory') and 'press a key' in m.control('bindings.key.inventory').detail.lower()))
+                at=panel.mark();gui.press(key)
+                panel.wait('bindings',after=at,predicate=lambda m:bool(m.control('bindings.key.inventory') and m.control('bindings.key.inventory').detail.lower()==key))
+                want={'key.inventory':'key.keyboard.i'} if key=='i' else {}
+                assert binding_file()=={'version':1,'bindings':want},('ordinary key option not saved',binding_file(),want)
+            def prove_rebound():
+                assert open_bindings().detail.lower()=='e'
+                bind_inventory('i')
+                menu_picture('bindings','bindings-i',('bindings.key.inventory','bindings.done'))
+                close_bindings()
+                assert open_bindings().detail.lower()=='i'
+                assert binding_file()['bindings']=={'key.inventory':'key.keyboard.i'}
+                close_bindings()
+            def restore_inventory():
+                assert open_bindings().detail.lower()=='i'
+                bind_inventory('e')
+                menu_picture('bindings','bindings-restored',('bindings.key.inventory','bindings.done'))
+                close_bindings()
+            # Preview the genuine localized path first, without creating a
+            # throwaway world or manufacturing DOM/telemetry output.
+            title_ru=menu_picture('title','title-ru',title_ids)
+            assert title_ru.language=='ru',('expected clean-profile Russian menu',title_ru.language)
+            assert set(c.id for c in title_ru.controls)==set(title_ids),('unexpected ordinary title controls',title_ru.controls)
+            assert not title_ru.control('title.multiplayer').enabled
+            panel.open('title','title.singleplayer','solo')
+            solo_ru=menu_picture('solo','solo-ru',solo_ids)
+            assert not any(c.id.startswith('solo.world.') for c in solo_ru.controls),('fresh profile unexpectedly has worlds',solo_ru.controls)
+            panel.open('solo','solo.create','create',language='ru')
+            menu_picture('create','create-game-ru',create_game)
+            at=panel.click('create','create.tab.world')
+            panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
+            menu_picture('create','create-world-ru',create_world)
+            panel.open('create','create.back','solo')
+            # Prove an ordinary Escape transition too; no test shortcuts.
+            at=panel.mark();gui.press('Escape');panel.wait('title',after=at)
+            panel.open('title','title.settings','settings')
+            menu_picture('settings','settings-ru',settings_ids)
+            panel.open('settings','settings.language','language')
+            menu_picture('language','language-ru',('language.ru','language.en','language.done'))
+            at=panel.click('language','language.en')
+            panel.wait('language',after=at,language='en')
+            menu_picture('language','language-en',('language.ru','language.en','language.done'))
+            panel.open('language','language.done','settings',language='en')
+            menu_picture('settings','settings-en',settings_ids)
+            prove_rebound()
+            # Survival additionally demonstrates the remap on actual inventory
+            # input after creation; Creative restores immediately to avoid
+            # conflating its palette and Survival's ordinary inventory.
+            if mode=='creative':restore_inventory()
+            panel.open('settings','settings.graphics','graphics')
+            menu_picture('graphics','graphics-before',('graphics.fov','graphics.scale','graphics.done'))
+            old=options();assert old['language']=='en' and old['menuScale']==100 and old['fov']==70,old
+            at=panel.click('graphics','graphics.scale')
+            panel.wait('graphics',after=at)
+            assert options()['menuScale']==115
+            menu_picture('graphics','graphics-changed',('graphics.fov','graphics.scale','graphics.done'))
+            at=panel.mark();gui.press('Escape');panel.wait('settings',after=at)
+            panel.open('settings','settings.graphics','graphics')
+            assert options()['menuScale']==115 and options()['language']=='en'
+            menu_picture('graphics','graphics-reopened',('graphics.scale','graphics.done'))
+            for expected in (85,100):
+                at=panel.click('graphics','graphics.scale');panel.wait('graphics',after=at)
+                assert options()['menuScale']==expected
+            assert options()==old,('settings roundtrip changed unrelated preference',options(),old)
+            panel.open('graphics','graphics.done','settings')
+            panel.open('settings','settings.done','title',language='en')
+            title_en=menu_picture('title','title-en',title_ids)
+            assert set(c.id for c in title_en.controls)==set(title_ids)
+            assert title_en.control('title.singleplayer').label!=title_ru.control('title.singleplayer').label
+            with Image.open(out/(label+'-menu-title-ru.png')) as ru, Image.open(out/(label+'-menu-title-en.png')) as en:
+                # Compare the actual button regions, not changing background
+                # outside the menu. Labels and physical front-buffer pixels
+                # both have to change when switching language.
+                x,y,w,h=title_en.control('title.singleplayer').rect
+                box=(int(x),int(y),int(x+w),int(y+h))
+                delta=ImageStat.Stat(ImageChops.difference(ru.convert('RGB').crop(box),en.convert('RGB').crop(box))).mean
+                assert max(delta)>1,('rendered language did not change',delta)
+            panel.open('title','title.singleplayer','solo',language='en')
+            menu_picture('solo','solo-en',solo_ids)
+            panel.open('solo','solo.create','create')
+            menu_picture('create','create-game-en',create_game)
+            name='native-'+mode+'-'+str(seed)
+            panel.click('create','create.name')
+            for key in name:gui.press('minus' if key=='-' else key)
+            gui.press('Return')
+            panel.wait('create',predicate=lambda m:bool(m.control('create.name') and name==m.control('create.name').detail.strip()))
+            if mode=='creative':
+                at=panel.click('create','create.mode')
+                panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.mode') and 'creative' in m.control('create.mode').detail.lower()))
+            else:
+                assert 'survival' in panel.semantic('create','create.mode').detail.lower()
+            at=panel.click('create','create.tab.world')
+            panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed')))
+            panel.click('create','create.seed')
             for key in str(seed):gui.press('minus' if key=='-' else key)
             gui.press('Return')
-            if mode=='survival':btn(1)
-            gui.frame(out,win,label+'-create');btn(8)
-            event('Atomic client world: '+mode.title());event(f'Atomic seeded first frame: {seed} ')
+            panel.wait('create',predicate=lambda m:bool(m.control('create.seed') and str(seed)==m.control('create.seed').detail.strip()))
+            menu_picture('create','create-world-en',create_world)
+            gui.frame(out,win,label+'-create') # compatibility name for existing evidence clients
+            at=panel.click('create','create.commit')
+            gui.wait_for(lambda:'Atomic client world: '+mode.title() in lines()[at:], 'actual named world did not start',125)
+            event(f'Atomic seeded first frame: {seed} ')
             event('Atomic native tiles uploaded:'); event('Atomic seeded cross-plants drawn:')
             meshcounts=[int(l.rsplit(':',1)[1]) for l in lines().splitlines() if l.startswith('Atomic seeded cross-plants drawn:')]
             assert any(n>0 for n in meshcounts),meshcounts
@@ -128,14 +256,59 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
             if mode=='survival':
                 hud_meters=hud_witness.read_meters(out/(label+'-spawn.png'))
                 assert hud_meters=={'heart_normal':20,'food':20},hud_meters
+            if mode=='survival':
+                opened='Atomic survival inventory: Hands';closed='Atomic survival inventory: closed'
+                before=lines().count(opened)
+                gui.press('e');time.sleep(.45)
+                assert lines().count(opened)==before,'old E binding still opens ordinary inventory'
+                gui.press('i');event(opened,before+1)
+                gui.frame(out,win,label+'-inventory-remapped-i')
+                before=lines().count(closed);gui.press('i');event(closed,before+1)
+            ns=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
+            nm=importlib.util.module_from_spec(ns);ns.loader.exec_module(nm)
+            nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode)
+            # Capture the ordinary pause/settings/Escape route right after
+            # first presentation, before any route-specific world action.
+            nav.open_pause()
+            menu_picture('pause','pause',('pause.resume','pause.settings','pause.save_quit'))
+            panel.open('pause','pause.settings','settings')
+            menu_picture('settings','pause-settings',settings_ids)
+            if mode=='survival':restore_inventory()
+            panel.open('settings','settings.language','language')
+            at=panel.click('language','language.ru');panel.wait('language',after=at,language='ru')
+            panel.open('language','language.done','settings',language='ru')
+            at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='ru')
+            menu_picture('pause','pause-ru',('pause.resume','pause.settings','pause.save_quit'))
+            panel.open('pause','pause.settings','settings',language='ru')
+            panel.open('settings','settings.language','language')
+            at=panel.click('language','language.en');panel.wait('language',after=at,language='en')
+            panel.open('language','language.done','settings',language='en')
+            at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='en')
+            assert options()==old,('pause settings did not restore saved preference',options(),old)
+            panel.click('pause','pause.resume')
+            time.sleep(.35)
+            if menu_only:
+                saved=nav.save_and_reopen()
+                gui.frame(out,win,label+'-menu-reopened-world')
+                assert saved['world']['terrain']['seed']==seed
+                assert nav.reopens==1 and binding_file()=={"version":1,"bindings":{}}
+                assert options()==old
+                nav.save_and_quit()
+                menu_picture('title','final-title',title_ids)
+                receipt={'source':'ordinary physical native launcher Play, visible rendered controls, no injected game actions',
+                         'host':'Windows' if WIN else 'Linux','seed':seed,'name':name,
+                         'language_roundtrip':['ru','en','ru','en'],'graphics_scale_roundtrip':[100,115,85,100],
+                         'inventory_bind_roundtrip':['e','i','e'],'native_reopens':nav.reopens,
+                         'saved_world_version':saved['version'],'frames':panel.proofs}
+                (out/'menu-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
+                print('Native ordinary menu route',json.dumps(receipt,ensure_ascii=True),flush=True)
+                return
             if extension is not None:
-                ns=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
-                nm=importlib.util.module_from_spec(ns);ns.loader.exec_module(nm)
-                nav=nm.Nav(gui,win,lines,out,WIN,data,btn,seed);nav.wait(nav.pose,'no fresh in-game pose')
+                nav.wait(nav.pose,'no fresh in-game pose')
                 try:receipt=extension.run(gui,win,lines,out,WIN,nav)
                 finally:nav.release()
                 assert isinstance(receipt,dict) and receipt and nav.reopens>=1,'normal save/reopen required'
-                (out/'outcomes.json').write_text(json.dumps({'source':'normal native OS input in a clean disposable launcher profile','seed':seed,'mode':mode,'host':'Windows' if WIN else 'Linux','report':receipt,'native_reopens':nav.reopens},indent=2))
+                (out/'outcomes.json').write_text(json.dumps({'source':'normal native OS input in a clean disposable launcher profile','seed':seed,'mode':mode,'host':'Windows' if WIN else 'Linux','report':receipt,'native_reopens':nav.reopens,'ordinary_menu_frames':panel.proofs},indent=2))
                 # GitHub's Windows redirected stdout can use cp1252, while
                 # real route reports include Unicode labels (e.g. U+2192).
                 # Emit the identical report as ASCII-escaped JSON, not repr of
@@ -226,15 +399,12 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
                     camera_picture(facing,'witness-2-after-mining-camera-',None,False)
                 gui.press('1');time.sleep(.65)
 
-            if mode=='creative':gui.press('Return') # normal camera capture
             for key in ('w','a','d','s'):
                 gui.press(key,1.6)
                 if f'Atomic seeded walk: {seed} ' in lines():break
             event(f'Atomic seeded walk: {seed} ')
             gui.frame(out,win,label+'-walk')
-            if mode=='creative':gui.press('Escape') # release pointer then ordinary pause
-            gui.press('Escape');event('Atomic client pause screen: Pause')
-            btn(2);event('Atomic client menu: returned')
+            nav.save_and_quit()
             paths=list(data.rglob('created/world-0001/world.json'));assert len(paths)==1,paths
             j=json.loads(paths[0].read_bytes());w=j.get('world',j);d=w['terrain']
             assert d['seed']==seed and d['version']==1 and j['version']==(17 if mode=='survival' else 9)
@@ -243,8 +413,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
             if seed==2 and mode=='survival':
                 assert [5,2,2] in d['removed']
                 assert sum(it['count'] for it in j['slots'] if it and it['item']=='atomic:planks')==4,j['slots']
-            gui.click(win,500,328);event('Atomic client menu screen: Solo',2)
-            btn(4);event(f'Atomic seeded first frame: {seed} ',2)
+            nav.reopen()
+            event(f'Atomic seeded first frame: {seed} ',2)
             gui.frame(out,win,label+'-reopened')
             if mode=='survival':
                 v=j['vitals']
@@ -259,22 +429,24 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
             metrics={'seed':seed,'mode':mode,'saved_feet':saved_pose,'reopened_feet':reopened,'dominant_colour_bin_fraction':dominant,'edge_density':edge,'physical_oak_to_planks':seed==2 and mode=='survival','versions':[j['version'],w['version']],'removed':len(d['removed']),
                      'initial_live_meters':hud_meters,'physical_fall_and_recovery':fall_receipt,'hud_original_pixels':{'spawn':hud_at_spawn,'reopened':hud_reopened},
                      'frame_observations':[l for l in lines().splitlines() if l.startswith(('Atomic seeded','Atomic GUI geology host:'))],
-                     'route':'Native Play > Singleplayer > Create + seed > walk > pause Save and Quit > named slot > reopen'}
+                     'route':'Native Play > Singleplayer > Create Game / World + seed > walk > Pause Save & Quit > select named world > Play','ordinary_menu_frames':panel.proofs}
             metrics['avatar_observations']=[l for l in lines().splitlines() if l.startswith('Atomic avatar:')]
             (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))
             finish_clip()
-            print(metrics,flush=True)
+            print(json.dumps(metrics,ensure_ascii=True),flush=True)
         except Exception:
             (out/'driver-error.txt').write_text(traceback.format_exc(),encoding='utf-8')
             raise
         finally:
+            if panel is not None:
+                (out/(label+'-menu-receipts.json')).write_text(json.dumps(panel.proofs,indent=2),encoding='utf-8')
             if rec is not None:
                 # Preserve gameplay exceptions; retain a partial recording if possible.
                 try: finish_clip()
                 except Exception as e:print('Incomplete clip:',e,flush=True)
             if extension is not None:
                 (out/'events-tail.txt').write_text('\n'.join(lines().splitlines()[-1800:]),encoding='utf-8')
-            print(lines()[-2500:],flush=True)
+            print(lines()[-2500:].encode('ascii','backslashreplace').decode('ascii'),flush=True)
             if WIN:subprocess.run(['taskkill','/F','/T','/PID',str(child.pid)],stdout=subprocess.DEVNULL)
             else:
                 try:os.killpg(child.pid,signal.SIGTERM)
@@ -286,6 +458,8 @@ if __name__=='__main__':
         name=sys.argv[sys.argv.index('--loop')+1];assert name in ['air','death','food','armor','drop-clock']
         ex=importlib.util.spec_from_file_location('atomic_case_'+name,Path(__file__).with_name('atomic-loop-'+name+'.py'))
         mod=importlib.util.module_from_spec(ex);ex.loader.exec_module(mod);run(exe,out,mod.SEED,'survival',extension=mod)
+    elif '--menu' in sys.argv[3:]:
+        run(exe,out,2,'survival',menu_only=True)
     elif '--skin-abc' in sys.argv[3:]:
         for n,track,custom in [('A','Integration',False),('B',None,False),('C','Authored',False),('B-profile',None,True)]:
             d=out/n;d.mkdir(exist_ok=True);run(exe,d,2,'survival',track,custom)

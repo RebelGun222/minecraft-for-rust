@@ -53,6 +53,11 @@ def find(title):
     return win
 
 
+def client_size(win):
+    values = dict(line.split("=",1) for line in xdo("getwindowgeometry","--shell",win).splitlines())
+    return int(values["WIDTH"]), int(values["HEIGHT"])
+
+
 def press(key, secs=0.09):
     xdo("keydown", key)
     try:

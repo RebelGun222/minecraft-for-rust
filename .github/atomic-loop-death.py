@@ -136,7 +136,10 @@ def run(gui, win, log, out, win32, nav):
     assert nav.read_save() == dead and log().count(spawn_tag) == n_spawn
     n_return = log().count(return_tag)
     time.sleep(1.1)
-    nav.press("Escape")
+    nav.menu.wait("death", predicate=lambda m:bool(m.control("death.save_quit")))
+    nav.menu.picture("death","death-ordinary-menu",required=("death.respawn","death.save_quit"))
+    at=nav.menu_click("death","death.save_quit")
+    nav.menu.wait("title",after=at)
     nav.wait(lambda: log().count(return_tag) > n_return, "dead Save and return did not reach title", 35)
     assert nav.read_save() == dead
     nav.reopen()
@@ -144,7 +147,8 @@ def run(gui, win, log, out, win32, nav):
     capture_panel("death-reopened-still-dead")
     assert nav.read_save() == dead and log().count(death_tag) == n_death + 1
     time.sleep(1.1)
-    nav.press("Return")
+    nav.menu.wait("death", predicate=lambda m:bool(m.control("death.respawn")))
+    nav.menu_click("death","death.respawn")
     nav.wait(lambda: log().count(spawn_tag) == n_spawn + 1, "explicit respawn not durably accepted", 45)
     respawn = nav.read_save()
     assert dead["air"] == 0 and before["air"] == respawn["air"] == 300, "breath lost or not reset"

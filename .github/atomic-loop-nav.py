@@ -3,8 +3,8 @@ from pathlib import Path
 import math,time,json,re
 import atomic_sight264
 class Nav:
-    def __init__(self,gui,win,log,out,win32,data,btn,seed):
-        self.gui=gui;self.win=win;self.log=log;self.out=out;self.windows=win32;self.data=data;self.btn=btn;self.seed=seed;self.gains=[.012,.012];self.pressed=set();self.buttons=set();self.reopens=0
+    def __init__(self,gui,win,log,out,win32,data,menu,seed,name,mode):
+        self.gui=gui;self.win=win;self.log=log;self.out=out;self.windows=win32;self.data=data;self.menu=menu;self.seed=seed;self.name=name;self.mode=mode;self.gains=[.012,.012];self.pressed=set();self.buttons=set();self.reopens=0
     def wait(self,fn,why,seconds=35):return self.gui.wait_for(fn,why,seconds)
     time=staticmethod(time.monotonic)
     def focus(self):
@@ -81,16 +81,32 @@ class Nav:
         self.gui.frame(self.out,self.win,label);return self.out/(label+'.png')
     def read_save(self):
         p=list(self.data.rglob('created/world-0001/world.json'));assert len(p)==1,p
-        d=json.loads(p[0].read_bytes());assert d['world']['terrain']['seed']==self.seed and d['version']==17
+        d=json.loads(p[0].read_bytes());world=d.get('world',d)
+        assert world['terrain']['seed']==self.seed and d['version']==(17 if self.mode=='survival' else 9)
         return d
     def after(self,at,needle,secs=45):
         return self.wait(lambda:needle in self.log()[at:],'new event absent: '+needle,secs)
+    def menu_click(self, screen, identifier):
+        self.release()
+        return self.menu.click(screen,identifier)
+    def open_pause(self):
+        self.release();at=self.menu.mark();self.press('Escape')
+        # In a named ordinary world the real Escape exposes the pause menu,
+        # not an old practice-specific cursor toggle or key shortcut.
+        return self.menu.wait('pause',after=at)
+    def save_and_quit(self):
+        self.open_pause()
+        self.menu.picture('pause',self.name+f'-save{self.reopens+1}-pause',required=('pause.resume','pause.save_quit'))
+        at=self.menu_click('pause','pause.save_quit')
+        self.menu.wait('title',after=at)
+        return self.read_save()
     def reopen(self):
-        self.release();at=len(self.log());self.gui.click(self.win,500,328);self.after(at,'Atomic client menu screen: Solo')
-        at=len(self.log());self.btn(4)
+        self.release()
+        self.menu.open('title','title.singleplayer','solo')
+        self.menu.picture('solo',self.name+f'-reopen{self.reopens+1}-solo',required=('solo.play','solo.create'))
+        at=self.menu.select_created(self.name)
         self.wait(lambda:'Atomic death screen: pending' in self.log()[at:] or f'Atomic seeded first frame: {self.seed} ' in self.log()[at:],'world did not reopen alive or dead',100)
         self.reopens+=1;return self.read_save()
     def save_and_reopen(self):
-        self.release();at=len(self.log());self.press('Escape');self.after(at,'Atomic client pause screen: Pause')
-        at=len(self.log());self.btn(2);self.after(at,'Atomic client menu: returned')
-        saved=self.read_save();assert self.reopen()==saved,'reopen changed the persisted world';return saved
+        saved=self.save_and_quit()
+        assert self.reopen()==saved,'reopen changed the persisted world';return saved
