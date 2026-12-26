@@ -273,7 +273,7 @@ async fn run() {
         tracked(&f.title,"ATOMIC",58.,33.,17,FG,5.);
         text(&f.ui,"/  CORE",185.,32.,13,MUTED);
         text(&f.mono,channel::TITLE,14.,710.,12,MUTED);
-        text(&f.mono,"WINDOWS  x64",939.,710.,12,MUTED);
+        text(&f.mono,if cfg!(windows){"WINDOWS"}else{"LINUX"},939.,710.,12,MUTED);
         let available = game.is_none();
         let launch_label = if available { "Играть" } else { "Игра открыта" };
         match page {
@@ -283,17 +283,17 @@ async fn run() {
                 area(Rect::new(X,184.,W,186.),Color::from_hex(0x231e2f));
                 for i in 0..8{let xx=(X+W)-280.+i as f32*32.;stripe(xx,184.,12.,186.,Color::from_hex(0x2a2338));}
                 core_mark(X+W-190.,195.,160./140.,0.);
-                text(&f.mono,"СОБСТВЕННЫЙ RUST-КЛИЕНТ",X+22.,222.,13,A);
+                text(&f.mono,"ИГРОВОЙ КЛИЕНТ",X+22.,222.,13,A);
                 text(&f.title,"ATOMIC CLIENT",X+22.,272.,37,FG);
                 text(&f.ui,&profile.nick,X+22.,301.,17,MUTED);
                 let play=Rect::new(X+22.,315.,145.,42.);
                 if cmd(&f,launch_label,play,true,available) || (available && is_key_pressed(KeyCode::Enter)) {
                     start_game(&mut game, &mut status);
                 }
-                text(&f.ui,"Одиночная игра",X+178.,342.,14,MUTED);
+                text(&f.ui,"Открыть главное меню",X+178.,342.,14,MUTED);
                 let mid=X+W/2.;
-                for (i,(key,value)) in [("Профиль Atomic",if channel::PREVIEW {"Тестовый 26.4"} else {"Основной"}.to_owned()),("Вход","Главное меню игры".to_owned()),
-                    ("Миры и настройки","Внутри игры".into()),("Исполняемый файл",channel::EXE.into())].into_iter().enumerate() {
+                for (i,(key,value)) in [("Профиль Atomic",if channel::PREVIEW {"Preview 26.4"} else {"Основной"}.to_owned()),("Вход","Главное меню игры".to_owned()),
+                    ("Миры и настройки","Внутри игры".into()),("Сборка",if channel::PREVIEW {"Preview".into()} else {"Stable".into()})].into_iter().enumerate() {
                     let x=if i%2==0{X}else{mid+6.};let y=388.+(i/2)as f32*72.;
                     area(Rect::new(x,y,W/2.-6.,60.),PANEL);draw_line(x,y,x+W/2.-6.,y,1.,LINE);
                     text(&f.ui,key,x+12.,y+20.,13,MUTED);text(&f.ui,&value,x+12.,y+45.,17,FG);
@@ -316,7 +316,7 @@ async fn run() {
                 section_title(&f,"Мои сборки");
                 area(Rect::new(X,175.,W,115.),PANEL);
                 core_mark(X+12.,185.,85./140.,0.);
-                text(&f.ui,if channel::PREVIEW {"Тестовый профиль 26.4"} else {"Основной профиль"},X+110.,218.,18,FG);
+                text(&f.ui,if channel::PREVIEW {"Профиль Preview 26.4"} else {"Основной профиль"},X+110.,218.,18,FG);
                 text(&f.ui,&status,X+110.,250.,15,MUTED);
                 if cmd(&f,launch_label,Rect::new(X,310.,200.,42.),true,available){start_game(&mut game,&mut status);}
             }
