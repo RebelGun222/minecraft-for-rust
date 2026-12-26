@@ -13,6 +13,7 @@ import re
 import time
 
 from PIL import Image
+import atomic_sight264
 
 SEED = 42
 LAKE_YAW = 5.105088
@@ -132,12 +133,7 @@ def _settled(nav, log):
     """
     cut = len(log())
     def stable():
-        rows = []
-        for line in log()[cut:].splitlines():
-            if line.startswith("Atomic sight:"):
-                v=line.split()[2:]
-                if len(v)==8:
-                    rows.append(tuple(map(float,v[:3])))
+        rows = [p[:3] for p in atomic_sight264.observations(log()[cut:])]
         if len(rows)<4:
             return None
         four=rows[-4:]

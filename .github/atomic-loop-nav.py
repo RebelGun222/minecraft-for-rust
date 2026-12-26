@@ -1,6 +1,7 @@
 """Shared physical input and read-only observation for throwaway native Survival worlds."""
 from pathlib import Path
 import math,time,json,re
+import atomic_sight264
 class Nav:
     def __init__(self,gui,win,log,out,win32,data,btn,seed):
         self.gui=gui;self.win=win;self.log=log;self.out=out;self.windows=win32;self.data=data;self.btn=btn;self.seed=seed;self.gains=[.012,.012];self.pressed=set();self.buttons=set();self.reopens=0
@@ -55,9 +56,7 @@ class Nav:
         for k in list(self.pressed):self.key(k,False)
         for k in list(self.buttons):self.mouse(k,False)
     def pose(self):
-        obs=[l for l in self.log().splitlines() if l.startswith('Atomic sight:')]
-        if not obs:return None
-        v=obs[-1].split()[2:];return (*map(float,v[:5]),*map(int,v[5:]))
+        return atomic_sight264.latest(self.log())
     def move_relative(self,dx,dy):
         self.focus()
         if self.windows:

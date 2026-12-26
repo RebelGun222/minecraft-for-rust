@@ -3,6 +3,7 @@ It is not a Minecraft parity comparator. The game only reports camera, crosshair
 normal keyboard, mouse, 2x2 inventory and the native pause menu are the sole control surfaces.
 """
 import math,time
+import atomic_sight264
 def run(gui,win,log,out,win32):
     if win32:
         import win32api as api,win32con as k
@@ -12,9 +13,7 @@ def run(gui,win,log,out,win32):
         def relative(dx,dy):gui.xdo('mousemove_relative','--',dx,dy)
         def attack(down):gui.xdo('mousedown' if down else 'mouseup',1)
     def pose():
-        p=[l for l in log().splitlines() if l.startswith('Atomic sight:')]
-        if not p:return None
-        v=p[-1].split()[2:];return tuple(map(float,v[:5]))+tuple(map(int,v[5:]))
+        return atomic_sight264.latest(log())
     def wrap(a):return (a+math.pi)%(2*math.pi)-math.pi
     gains=[.012,.012]
     def front(yaw,pitch,cell=None):
