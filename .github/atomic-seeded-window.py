@@ -65,15 +65,20 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
         if custom:
             # This fixture is a standalone, asymmetric UV net, not player data.
             profile=(data if WIN else home/'.config')/'AtomicIntegration26.4';profile.mkdir(parents=True)
-            skin=Image.new('RGBA',(64,64),(0,0,0,0))
-            from PIL import ImageDraw
-            d=ImageDraw.Draw(skin)
-            for x,y,w,depth,h,color in [(0,0,8,8,8,(231,161,79,255)),(16,16,8,4,12,(47,158,81,255)),
-               (40,16,4,4,12,(235,62,74,255)),(32,48,4,4,12,(61,109,237,255)),
-               (0,16,4,4,12,(87,71,131,255)),(16,48,4,4,12,(42,66,166,255))]:
-                d.rectangle((x,y+depth,x+2*(w+depth)-1,y+depth+h-1),fill=color)
-                d.rectangle((x+depth,y,x+depth+w*2-1,y+depth-1),fill=color)
-            skin.save(profile/'skin.png')
+            if isinstance(custom,Path):
+                with Image.open(custom) as supplied:
+                    assert supplied.size==(64,64) and supplied.format=="PNG"
+                (profile/'skin.png').write_bytes(custom.read_bytes())
+            else:
+                skin=Image.new('RGBA',(64,64),(0,0,0,0))
+                from PIL import ImageDraw
+                d=ImageDraw.Draw(skin)
+                for x,y,w,depth,h,color in [(0,0,8,8,8,(231,161,79,255)),(16,16,8,4,12,(47,158,81,255)),
+                   (40,16,4,4,12,(235,62,74,255)),(32,48,4,4,12,(61,109,237,255)),
+                   (0,16,4,4,12,(87,71,131,255)),(16,48,4,4,12,(42,66,166,255))]:
+                    d.rectangle((x,y+depth,x+2*(w+depth)-1,y+depth+h-1),fill=color)
+                    d.rectangle((x+depth,y,x+depth+w*2-1,y+depth-1),fill=color)
+                skin.save(profile/'skin.png')
             (profile/'settings.json').write_text(json.dumps({'Nickname':'AuditSkin','Skin':str(profile/'skin.png')}))
         log=home/'events.log'
         if mode=='survival' and (seed==2 or extension):env['ATOMIC_TEST_SIGHT']='1'
@@ -158,8 +163,9 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
                 damaged=gui.wait_for(visible_hurt,'damaged B3 hearts not physically visible',4)
                 recovered=gui.wait_for(lambda:next((v for v in observed() if hurt[0]<v[0]<20),None),'no natural recovery',12)
                 fall_receipt={'physical_key':'D','hurt':hurt,'rendered':damaged,'later_recovered':recovered}
-            if '--skin-abc' in sys.argv[3:]:  # include a fresh default B with no override
-                (out/'profile-linked.json').write_text(json.dumps({'source':'synthetic asymmetric profile PNG' if custom else 'fresh profile, no skin override','track':track or 'default'}))
+            if '--skin-abc' in sys.argv[3:] or isinstance(custom,Path):
+                source="original diagnostic skin PNG" if isinstance(custom,Path) else "synthetic asymmetric profile PNG" if custom else "fresh profile, no skin override"
+                (out/'profile-linked.json').write_text(json.dumps({'source':source,'track':track or 'default'}))
             # Occupancy in a save cannot prove the player sees a landscape. Reject monochrome worlds,
             # using a rectangle that excludes the hand, reticle and HUD; never modify the images.
             with Image.open(out/(label+'-spawn.png')) as pic:

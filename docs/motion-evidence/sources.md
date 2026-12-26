@@ -65,3 +65,53 @@ The GUI smoke's opt-in visual witness captures real before/mid/end frames in a
 normally earned and consumed mushroom stew loop; a missing sprite cannot create
 a passing visual receipt. The native frame comparison still needs execution on
 the combined asset branch; no user or Java runtime evidence is claimed here.
+
+## Raised local skin layers (classic geometry)
+
+The existing VoxelCraft donor has a ready independent raised-box path, so this
+does not invent a second biped. Primary source at exact MIT option commit
+`af4618ba05e64ba59d168053767733027af32488`, path
+`src/entity/player_model.rs`, SHA-256
+`cfa6548af485f7de77d090094f8b813e7e53b2f6db3f6b7f6791dced8e72134c`:
+`textured_box_grown` and `build_player` (lines 655–720, 828–850) copy the
+base limb's posed transform and UV dimensions, offset its UV net to
+[32,0], [16,32], [40,32], [48,48], [0,32], [0,48] in six-part order, and grow
+the head by 0.5 pixel/side and the rest by 0.25 pixel/side. VoxelCraft's
+`src/render/shaders/entity.wgsl` Git blob
+`c74ea70ce32dc2e7c65a9cce0790c429759c02e1` (line 366) discards skin alpha
+below 0.5. This is implemented with Atomic's existing independent box renderer,
+unchanged face UV orientations and lighting, a small cutout depth-writing
+pipeline, and precisely those donor offsets/thresholds. Unused UV corners are
+not counted as a visible layer. A fully transparent outer layer is skipped
+entirely; the existing default Sienna skin and old base-only profile use the
+same base-alpha normalization as before, and no extra shader or draw.
+The legacy 64×32 hat is independently raised; its mirrored arms/legs and
+absence of additional layers are preserved. The same raised right sleeve uses
+the same actual first-person arm transform. No movement, save, HUD, equipment,
+held-item model, camera, avatar pose or default art changes.
+
+The original diagnostic 64×64 PNG at
+`tools/motion-probe264/diagnostic-raised-skin.png` is created by
+`raised_skin_fixture.py` (PNG SHA-256 8c379fcc4c5f3a5380ae7f9b1d82b2090e58616c77686b0c708bf4907d3a512d) with six clearly distinct albedos, reserved base
+windows, transparent cuff/hem, and rejected alpha=127 texels. It is not a
+player asset or a sourced skin. The native witness `raised_skin_native.py EXE
+OUT` imports the existing seed2 input driver to run both a base-only version
+and the layered original through local profile loading, ordinary Play,
+F5, oak mining, planks crafting, item/empty-state switch, save, reopen;
+it examines actual captured 1000×680 client pixels for all six source colors,
+a wider hat silhouette, transparent base windows, no subthreshold overlay
+color, and the right sleeve in first-person before/after holding an item.
+Run using the ordinary Windows CI Mesa and Ubuntu Xvfb environment.
+No native GUI pass is implied by the CPU tests: both OSes must produce
+`raised-skin-outcome.json` from this script for acceptance.
+
+The same pinned donor actually implements slim geometry (player_model.rs
+lines 265–279, 832–835, 865–868, tests 1531–1572). It narrows each arm to
+three pixels on the classic asymmetric pivots and moves slim grip by half a
+pixel. This is the suitable ready source for a separate explicitly selected
+classic/slim profile mode; the current profile input has only a PNG and no
+explicit model metadata. This layer patch intentionally keeps ordinary
+classic geometry and does **not** guess slim from transparency or add a
+profile UI selector; no slim compatibility claim yet. A model must be
+explicitly selected and its 3px widths, UVs, first-person grip and profile
+persistence must all be verified together before enabling it.

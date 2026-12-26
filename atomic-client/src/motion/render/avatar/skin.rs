@@ -1,7 +1,8 @@
-//! Decode only the user's already-validated local PNG. Compose the outer
-//! layer once at world entry, then share one texture with both cameras.
+//! Decode only the already-validated local PNG. Preserve each outer layer
+//! as a raised cutout box on the exact same transform as its base limb.
+//! Geometry/UV offsets: BrendanH18/VoxelCraft af4618ba (MIT); see sources.md.
 use super::super::{FACES, illumination};
-use ::image::{Pixel, RgbaImage};
+use ::image::RgbaImage;
 use macroquad::prelude::*;
 use std::cell::RefCell;
 
@@ -16,6 +17,8 @@ pub(super) enum Region {
 }
 
 impl Region {
+    const ALL:[Self;6]=[Self::Head,Self::Body,Self::RightArm,Self::LeftArm,Self::RightLeg,Self::LeftLeg];
+    fn index(self)->usize{match self{Self::Head=>0,Self::Body=>1,Self::RightArm=>2,Self::LeftArm=>3,Self::RightLeg=>4,Self::LeftLeg=>5}}
     // Upper left of the box net, followed by width, depth and height.
     fn net(self) -> [u32; 5] {
         match self {
@@ -26,6 +29,22 @@ impl Region {
             Self::RightLeg => [0, 16, 4, 4, 12],
             Self::LeftLeg => [16, 48, 4, 4, 12],
         }
+    }
+    /// VoxelCraft's six OVERLAYS UV origins, in donor pose order. Legacy
+    /// 64×32 skins only contain the independent head hat.
+    fn outer_net(self,legacy:bool)->Option<[u32;5]>{
+        if legacy && self!=Self::Head{return None}
+        const OVERLAYS:[[u32;2];6]=[[32,0],[16,32],[40,32],[48,48],[0,32],[0,48]];
+        let [x,y]=OVERLAYS[self.index()];
+        let [_,_,w,d,h]=self.net();
+        Some([x,y,w,d,h])
+    }
+    /// VoxelCraft textured_box_grown: add the same local pixel growth on
+    /// both sides, preserving the UV net and the unmodified limb transform.
+    fn outer_size(self,size:Vec3)->Vec3{
+        let [_,_,w,d,h]=self.net();
+        let grow=if self==Self::Head{0.5}else{0.25};
+        size+size/vec3(w as f32,h as f32,d as f32)*(2.*grow)
     }
 }
 
@@ -77,51 +96,64 @@ pub(super) fn original_explorer() -> RgbaImage {
     out
 }
 
-fn flatten(src: &RgbaImage) -> Option<RgbaImage> {
-    if !matches!(src.dimensions(), (64, 64 | 32)) {
-        return None;
-    }
-    let mut out = src.clone();
-    for (region, ox, oy) in [
-        (Region::Head, 32, 0),
-        (Region::Body, 16, 32),
-        (Region::RightArm, 40, 32),
-        (Region::LeftArm, 48, 48),
-        (Region::RightLeg, 0, 32),
-        (Region::LeftLeg, 0, 48),
-    ] {
-        let [x, y, w, d, h] = region.net();
-        if y >= src.height() {
-            continue;
-        }
-        for a in 0..2 * (w + d) {
-            for b in 0..h + d {
-                let p = out.get_pixel_mut(x + a, y + b);
-                p[3] = 255;
-                if oy < src.height() {
-                    p.blend(src.get_pixel(ox + a, oy + b));
-                }
-            }
-        }
+// Match the old base-alpha normalization on the original base rectangles,
+// but do not composite any of the raised layer's pixels onto them.
+fn base_pixels(src:&RgbaImage)->Option<RgbaImage>{
+    if !matches!(src.dimensions(),(64,64|32)){return None}
+    let mut out=src.clone();
+    for region in Region::ALL{
+        let [x,y,w,d,h]=region.net();
+        if y>=src.height(){continue}
+        for a in 0..2*(w+d){for b in 0..h+d{out.get_pixel_mut(x+a,y+b)[3]=255;}}
     }
     Some(out)
+}
+/// Only a real face counts; padding in unused skin-net corners is ignored.
+/// VoxelCraft entity.wgsl material 1 discards alpha below 0.5.
+fn has_outer(src:&RgbaImage,net:[u32;5])->bool{
+    let [x,y,w,d,h]=net;
+    let faces=[[x+d,y,w,d],[x+d+w,y,w,d],
+        [x,y+d,d,h],[x+d,y+d,w,h],[x+d+w,y+d,d,h],[x+2*d+w,y+d,w,h]];
+    faces.into_iter().any(|[x,y,w,h]|(x..x+w).any(|u|(y..y+h).any(|v|src[(u,v)][3]>=128)))
+}
+const OUTER_VERT:&str=r#"#version 100
+attribute vec3 position;attribute vec2 texcoord;attribute vec4 color0;
+uniform mat4 Projection;uniform mat4 Model;
+varying mediump vec2 uv;varying lowp vec4 tint;
+void main(){gl_Position=Projection*Model*vec4(position,1.0);uv=texcoord;tint=color0/255.0;}"#;
+const OUTER_FRAG:&str=r#"#version 100
+precision mediump float;
+varying mediump vec2 uv;varying lowp vec4 tint;
+uniform sampler2D Texture;
+void main(){vec4 tex=texture2D(Texture,uv);if(tex.a<0.5)discard;gl_FragColor=vec4(tex.rgb*tint.rgb,1.0);}"#;
+fn outer_material()->macroquad::material::Material{
+    load_material(ShaderSource::Glsl{vertex:OUTER_VERT,fragment:OUTER_FRAG},
+        MaterialParams{pipeline_params:PipelineParams{
+            depth_write:true,depth_test:Comparison::LessOrEqual,..Default::default()
+        },..Default::default()}).expect("profile skin alpha cutout")
 }
 
 pub(super) struct Skin {
     mesh: RefCell<Mesh>,
     legacy: bool,
+    outer:[bool;6],
+    cutout:Option<macroquad::material::Material>,
 }
 
 impl Skin {
     pub(super) fn new(src: &RgbaImage) -> Option<Self> {
-        let texture = crate::app::upload(&flatten(src)?);
+        let pixels=base_pixels(src)?;
+        let legacy=src.height()==32;
+        let outer=Region::ALL.map(|r|r.outer_net(legacy).is_some_and(|net|has_outer(src,net)));
+        let cutout=outer.iter().any(|&shown|shown).then(outer_material);
+        let texture = crate::app::upload(&pixels);
         Some(Self {
             mesh: RefCell::new(Mesh {
                 texture: Some(texture),
                 vertices: Vec::with_capacity(24),
                 indices: Vec::with_capacity(36),
             }),
-            legacy: src.height() == 32,
+            legacy,outer,cutout,
         })
     }
     pub(super) fn draw(&self, region: Region, pose: Mat4, size: Vec3) {
@@ -130,7 +162,19 @@ impl Skin {
             (true, Region::LeftLeg) => (Region::RightLeg, true),
             _ => (region, false),
         };
-        let [x, y, w, d, h] = region.net().map(|n| n as f32);
+        let pose = if mirror {
+            pose * Mat4::from_scale(vec3(-1., 1., 1.))
+        } else { pose };
+        self.draw_layer(region.net(),pose,size);
+        if self.outer[region.index()]{
+            let material=self.cutout.as_ref().expect("covered outer layer");
+            gl_use_material(material);
+            self.draw_layer(region.outer_net(self.legacy).expect("admitted outer layer"),pose,region.outer_size(size));
+            gl_use_default_material();
+        }
+    }
+    fn draw_layer(&self,net:[u32;5],pose:Mat4,size:Vec3){
+        let [x,y,w,d,h]=net.map(|n|n as f32);
         // Face order in the renderer is back, front, right, left, top, bottom.
         let faces = [
             [x + d + w + d, y + d, w, h],
@@ -140,11 +184,6 @@ impl Skin {
             [x + d + w, y + d, -w, -d],
             [x + d + 2. * w, y, -w, d],
         ];
-        let pose = if mirror {
-            pose * Mat4::from_scale(vec3(-1., 1., 1.))
-        } else {
-            pose
-        };
         let mut m = self.mesh.borrow_mut();
         m.vertices.clear();
         m.indices.clear();
@@ -177,24 +216,50 @@ mod tests {
         assert!(s[(10,11)][0]<100 && s[(8,12)][0]>160);
         assert_eq!(s[(63,63)][3],0); // independent transparent optional overlays
         assert_eq!(s[(32,0)][3],0);
-        assert!(flatten(&s).is_some());
+        assert!(base_pixels(&s).is_some());
+        assert!(Region::ALL.into_iter().all(|r|!has_outer(&s,r.outer_net(false).unwrap())));
     }
     #[test]
-    fn custom_sleeves_hat_and_left_arm_stay_independent() {
-        let mut img = RgbaImage::new(64, 64);
-        let gold = Rgba([255, 170, 15, 255]);
-        let teal = Rgba([21, 164, 123, 255]);
-        img.put_pixel(44, 36, gold);
-        img.put_pixel(52, 52, teal);
-        img.put_pixel(40, 8, gold);
-        let baked = flatten(&img).unwrap();
-        assert_eq!(baked[(44, 20)], gold);
-        assert_eq!(baked[(36, 52)], teal);
-        assert_eq!(baked[(8, 8)], gold);
-        assert_eq!(img[(44, 20)][3], 0);
-        let mut legacy = RgbaImage::new(64, 32);
-        legacy.put_pixel(44, 20, teal);
-        assert_eq!(flatten(&legacy).unwrap()[(44, 20)], teal);
-        assert!(flatten(&RgbaImage::new(32, 32)).is_none());
+    fn original_overlay_uv_layers_and_binary_cutouts_are_independent(){
+        let mut img=RgbaImage::new(64,64);
+        let colors=[Rgba([254,19,211,255]),Rgba([245,150,20,255]),Rgba([245,20,40,255]),
+            Rgba([20,230,240,255]),Rgba([245,240,20,255]),Rgba([30,40,250,255])];
+        for (r,color) in Region::ALL.into_iter().zip(colors){
+            let [x,y,_,d,_]=r.outer_net(false).unwrap();
+            img.put_pixel(x+d,y+d,color);
+        }
+        let base=base_pixels(&img).unwrap();
+        for (r,color) in Region::ALL.into_iter().zip(colors){
+            let [x,y,_,d,_]=r.outer_net(false).unwrap();
+            let [bx,by,_,bd,_]=r.net();
+            assert_eq!(base[(x+d,y+d)],color);
+            assert_eq!(base[(bx+bd,by+bd)],Rgba([0,0,0,255]));
+            assert!(has_outer(&img,r.outer_net(false).unwrap()));
+        }
+        let mut threshold=RgbaImage::new(64,64);
+        let net=Region::Head.outer_net(false).unwrap();
+        threshold.put_pixel(32,0,Rgba([1,2,3,255])); // unused corner
+        threshold.put_pixel(40,8,Rgba([1,2,3,127]));
+        assert!(!has_outer(&threshold,net));
+        threshold.put_pixel(40,8,Rgba([1,2,3,128]));
+        assert!(has_outer(&threshold,net));
+        let legacy=RgbaImage::new(64,32);
+        assert!(base_pixels(&legacy).is_some());
+        assert_eq!(Region::Head.outer_net(true),Some([32,0,8,8,8]));
+        assert!(Region::ALL.into_iter().skip(1).all(|r|r.outer_net(true).is_none()));
+        assert!(base_pixels(&RgbaImage::new(32,32)).is_none());
+    }
+    #[test]
+    fn pinned_voxelcraft_shell_inflates_pixels_without_moving_pivots_or_uv(){
+        let px=0.9375/16.;
+        for (r,expected) in Region::ALL.into_iter().zip([[32,0],[16,32],[40,32],[48,48],[0,32],[0,48]]){
+            let [x,y,w,d,h]=r.outer_net(false).unwrap();
+            let [_,_,bw,bd,bh]=r.net();
+            assert_eq!([x,y],expected);assert_eq!([w,d,h],[bw,bd,bh]);
+            let size=vec3(w as f32,h as f32,d as f32)*px;
+            let grow=if r==Region::Head{px}else{0.5*px};
+            assert!(r.outer_size(size).abs_diff_eq(size+Vec3::splat(grow),1e-7));
+        }
+        assert!(Region::RightArm.outer_size(vec3(0.25,0.75,0.25)).abs_diff_eq(vec3(0.28125,0.78125,0.28125),1e-7));
     }
 }
