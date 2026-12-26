@@ -19,6 +19,10 @@ LAKE_YAW = 5.105088
 SPAWN = (-2.5, 14.0, 5.5)
 LAKE = (-30.339, -2.0, -3.221)
 SHORE = (-26.815, 0.1, -1.499)
+# Production seed42 survey: x -28..-25, z 0..3 form dry supported
+# cells above sea level. The first shore point can be a jump over a
+# shallow (-1 y) water bed, so target the interior of this natural patch.
+DRY_SHORE = (-26.5, 1.5)
 AIR = re.compile(r"Atomic survival air: supply=(-?\d+) submerged=(true|false) health=([0-9.]+)")
 VITALS = re.compile(r"Atomic survival vitals: health=([0-9.]+)")
 ASSETS = Path(__file__).resolve().parent.parent / "atomic-client/assets/hud/hybrid"
@@ -119,6 +123,70 @@ def enter_water(nav, log):
             "movement_witnesses": history}
 
 
+def _settled(nav, log):
+    """Require four fresh native sight observations after all keys release.
+
+    The production sight emits around 0.24 simulated seconds apart. Four
+    unchanged positions across ~0.72 s cannot be the apex of an ordinary
+    jump; the player has actual support rather than an airborne snapshot.
+    """
+    cut = len(log())
+    def stable():
+        rows = []
+        for line in log()[cut:].splitlines():
+            if line.startswith("Atomic sight:"):
+                v=line.split()[2:]
+                if len(v)==8:
+                    rows.append(tuple(map(float,v[:3])))
+        if len(rows)<4:
+            return None
+        four=rows[-4:]
+        if max(math.dist(p,four[-1]) for p in four)>.035:
+            return None
+        return four
+    return nav.wait(stable,"player never settled on stable actual support",seconds=7)
+
+
+def _dry_patch(feet):
+    x,y,z=feet[:3]
+    # Whole-body-safe interior of real dry seed42 cells. Production CPU
+    # regression verifies this region and the observed Windows shallow bed.
+    return -28.65<=x<=-24.35 and .35<=z<=3.60 and y>=-.045 and abs(y-round(y))<.045
+
+
+def _walk_dry_patch(nav,log):
+    for attempt in range(4):
+        settled=_settled(nav,log)
+        pos=settled[-1]
+        if _dry_patch(settled[-1]):
+            return settled
+        # Aim directly toward the verified natural dry patch. If the old
+        # reverse route stopped in a shallow bed, this is a second normal
+        # walk/jump leg, not a relaxation of the dry-land requirement.
+        x,_,z=pos[:3]
+        yaw=math.atan2(DRY_SHORE[0]-x,-(DRY_SHORE[1]-z))%math.tau
+        nav.aim(yaw,0.)
+        deadline=time.monotonic()+5
+        next_jump=0.
+        try:
+            nav.key("w",True)
+            while time.monotonic()<deadline:
+                q=tuple(nav.pose())[:3]
+                if -28.50<=q[0]<=-24.50 and .45<=q[2]<=3.30 and q[1]>=-.05:
+                    break
+                now=time.monotonic()
+                if now>=next_jump:
+                    _jump(nav);next_jump=now+.44
+                time.sleep(.045)
+        finally:
+            _release(nav)
+        # Observe the landing afresh, not the transient y of the jump.
+        settled=_settled(nav,log)
+        if _dry_patch(settled[-1]):
+            return settled
+    raise AssertionError(("ordinary movement could not land on real dry supported patch",nav.pose(),_latest(log)))
+
+
 def leave_water(nav, log):
     """Reusable actual lake floor → natural dry shore, with bounded keyboard retries."""
     start = tuple(nav.pose())
@@ -141,9 +209,10 @@ def leave_water(nav, log):
             if e and e["hp"] <= 0:
                 raise AssertionError(("death on attempted retreat", e, nav.pose()))
             p = tuple(nav.pose())
-            # Reaching air alone is insufficient: ordinary replay reaches
-            # feet y>=0 at the shore. Stop only near that dry contour.
-            if len(air_events(log)) > before and e and not e["wet"] and p[1] >= -.06 and p[0] >= -27.4:
+            # This first leg only reaches the breathing shallows. Do not
+            # mistake the crest of a jump for dry ground: verify a second
+            # ordinary leg to the supported patch after releasing keys.
+            if len(air_events(log)) > before and e and not e["wet"] and p[0] >= -27.4:
                 break
             now = time.monotonic()
             if now >= next_jump:
@@ -169,17 +238,20 @@ def leave_water(nav, log):
                 next_check = now + 1.8
             time.sleep(.05)
         else:
-            raise AssertionError(("never reached dry shore", nav.pose(), _latest(log), history))
+            raise AssertionError(("never reached breathing shallows", nav.pose(), _latest(log), history))
     finally:
         _release(nav)
+    shallows=_settled(nav,log)[-1]
+    supported=_walk_dry_patch(nav,log)
     replenished = nav.wait(
         lambda: (e if (e := _latest(log)) and not e["wet"] and e["air"] == 300 and e["hp"] > 0 else None),
         "breath did not fully recover in actual air", seconds=12,
     )
-    feet = tuple(nav.pose())[:3]
-    assert feet[1] >= -.06 and feet[0] >= -27.4, ("ended away from natural dry shore", feet)
-    return {"from": start[:3], "feet": feet, "air_event": replenished,
-            "movement_witnesses": history}
+    final_support=_settled(nav,log)
+    feet=final_support[-1]
+    assert _dry_patch(feet) and math.dist(feet,supported[-1])<.06, ("left dry supported patch",feet,supported)
+    return {"from": start[:3], "shallows": shallows,"feet": feet, "air_event": replenished,
+            "dry_support_samples": final_support,"movement_witnesses": history}
 
 
 def _air_template():

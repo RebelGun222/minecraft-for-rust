@@ -38,6 +38,43 @@ pub(super) fn submerged(world:&World,player:&Player)->bool{
 #[cfg(test)]
 mod tests{
     use super::*;
+    /// Reproduce the actual failed Windows retreat pose, not a synthetic pool.
+    /// That pose is breathing but still standing in shallow WATER. The revised
+    /// native script walks to the confirmed dry terrain patch and settles.
+    #[test]
+    fn seed42_windows_observed_shallows_have_reachable_stable_dry_ground(){
+        let mut w=World::for_exploration(42).unwrap();
+        let observed=Vec3::new(-26.5544,-1.0,-1.3855);
+        assert!(water(&w,observed.floor().as_ivec3().to_array()));
+        // Every column of the bounded support patch has a top solid surface
+        // at or above y=0 and no water directly above it.
+        for x in -29..=-25{
+            for z in 0..=3{
+                let y=(-1..=12).rev().find(|&y|w.collision_boxes([x,y,z]).into_iter().any(|s|s.is_some())).unwrap();
+                assert!(y>=-1 && !water(&w,[x,y+1,z]),"dry patch {x},{z}");
+            }
+        }
+        w.terrain.as_mut().unwrap().pose=Some(crate::exploration264::SavedPose{
+            feet:observed.to_array(),yaw:5.09639,pitch:-0.00360,flying:false
+        });
+        let mut p=Player::for_opened_world(&w);
+        assert!(!submerged(&w,&p));
+        let dst=Vec3::new(-26.5,0.,1.5);
+        let direction=(dst-Vec3::new(observed.x,0.,observed.z)).normalize();
+        for t in 0..60{
+            p.tick_ordinary(&w,direction,t%9==0,0.05);
+            let q=p.position();
+            if (-28.5..=-24.5).contains(&q.x)&&(0.45..=3.30).contains(&q.z)&&q.y>=-0.05{break}
+        }
+        for _ in 0..40{p.tick_ordinary(&w,Vec3::ZERO,false,0.05);}
+        let q=p.position();
+        eprintln!("Windows shallow retry, actual seed42 support: {q:?}");
+        assert!((-28.65..=-24.35).contains(&q.x)&&(0.35..=3.6).contains(&q.z)&&q.y>=-0.045);
+        assert!(!water(&w,q.floor().as_ivec3().to_array()) && !submerged(&w,&p));
+        assert!(crate::survival_app::dry_grounded(&p,&w));
+        for _ in 0..20{p.tick_ordinary(&w,Vec3::ZERO,false,0.05);}
+        assert_eq!(q,p.position());
+    }
     #[test]
     fn donor_exact_air_cadence_and_recovery(){
         let mut a=Air::default();
