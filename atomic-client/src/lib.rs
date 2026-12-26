@@ -1035,3 +1035,35 @@ pub mod window_workarea;
 
 #[cfg(test)]
 mod creative_cubes_tests;
+
+/// Developer-only capture of this engine's landscape: no UI, user profile,
+/// networking, downloaded art, world editing, or inclusion in ordinary binaries.
+#[cfg(feature="motion-evidence")]
+pub async fn capture_title_landscape(out:&std::path::Path) -> Result<(), Failure> {
+    use macroquad::prelude::*;
+    std::fs::create_dir_all(out)?;
+    assert_eq!(screen_width(),screen_height(),"square cube faces required");
+    let pixels=render_assets::GpuArt::new_with_ordinary_shared(&render_assets::ArtInput::default(),None);
+    let material=seeded_visual264::terrain_material();
+    for (seed,rise) in [(42_i64,4.0_f32),(2792,6.0),(-2026,7.0)] {
+        let world=World::for_exploration(seed)?;
+        let pos=movement::Player::spawn(&world).eye()+Vec3::Y*rise;
+        let chunks=app::mesh(&world,&pixels);
+        std::fs::write(out.join(format!("seed-{seed}.txt")),format!("seed={seed} camera={} {} {} FOV=90 aspect=1 source=Atomic ordinary renderer\n",pos.x,pos.y,pos.z))?;
+        for (key,direction) in [("north",-Vec3::Z),("east",Vec3::X),("south",Vec3::Z),("west",-Vec3::X)] {
+            let cam=Camera3D{position:pos,target:pos+direction,up:Vec3::Y,aspect:Some(1.0),fovy:std::f32::consts::FRAC_PI_2,..Default::default()};
+            for n in 0..2 {
+                clear_background(Color::from_rgba(110,150,178,255));
+                seeded_visual264::between(&cam,&chunks,Some(&material));
+                app::draw_gates(&world,&pixels);
+                seeded_visual264::water_after_entities(&cam,&chunks,Some(&material));
+                set_default_camera();
+                if n==1 {
+                    get_screen_data().export_png(out.join(format!("{seed}-{key}.png")).to_str().ok_or("invalid output path")?);
+                }
+                next_frame().await;
+            }
+        }
+    }
+    Ok(())
+}

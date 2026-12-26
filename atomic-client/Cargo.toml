@@ -26,3 +26,7 @@ zip = { version = "=9.10.0", default-features = false, features = ["deflate-flat
 [[example]]
 name = "motion_capture"
 required-features = ["motion-evidence"]
+
+[[example]]
+name = "title_landscape"
+required-features = ["motion-evidence"]
