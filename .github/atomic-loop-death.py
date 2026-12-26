@@ -81,10 +81,26 @@ def run(gui, win, log, out, win32, nav):
 
     # Source is adjacent to but not under the spawn, on the side opposite the water route.
     # Actual ray selection is required; the script never edits the hole or inserts the drop.
-    target = (-2, 15, 6)   # actual world ray: yaw 2.35619, pitch -0.08465, 18 hand ticks
-    delta = tuple(c + .5 - e for c, e in zip(target, (feet[0], feet[1] + 1.62, feet[2])))
-    yaw, pitch = math.atan2(delta[0], -delta[2]), math.atan2(delta[1], math.hypot(delta[0], delta[2]))
-    nav.aim(yaw, pitch, target)
+    # The previous diagonal target (-2,15,6) depended on the exact corner
+    # tie-break, causing Win32's physical mouse step to hit (-3,15,6).
+    # This exposed adjacent block has a genuine visible face: the headless
+    # exact seeded ray sweep verified the first offset within ±.09 rad.
+    target = (-3, 15, 6)
+    eye = (feet[0], feet[1] + 1.62, feet[2])
+    tried = []
+    for offset in ((.16,.16,.16), (.25,.24,.16), (.30,.30,.22), (.50,.50,.50)):
+        delta = tuple(c + q - e for c, q, e in zip(target, offset, eye))
+        yaw, pitch = math.atan2(delta[0], -delta[2]), math.atan2(delta[1], math.hypot(delta[0], delta[2]))
+        try:
+            nav.aim(yaw % math.tau, pitch, target)
+        except RuntimeError as exc:
+            tried.append((offset, str(exc)))
+            continue
+        if tuple(nav.pose()[5:]) == target:
+            break
+        tried.append((offset, nav.pose()))
+    else:
+        raise AssertionError(("no physical ray acquired the verified exposed dirt face", target, tried))
     n = len(log())
     attack(True)
     try:
