@@ -283,7 +283,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None):
 if __name__=='__main__':
     exe=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
     if '--loop' in sys.argv[3:]:
-        name=sys.argv[sys.argv.index('--loop')+1];assert name in ['air','death','food','armor']
+        name=sys.argv[sys.argv.index('--loop')+1];assert name in ['air','death','food','armor','drop-clock']
         ex=importlib.util.spec_from_file_location('atomic_case_'+name,Path(__file__).with_name('atomic-loop-'+name+'.py'))
         mod=importlib.util.module_from_spec(ex);ex.loader.exec_module(mod);run(exe,out,mod.SEED,'survival',extension=mod)
     elif '--skin-abc' in sys.argv[3:]:

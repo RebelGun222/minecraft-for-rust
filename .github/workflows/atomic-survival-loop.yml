@@ -7,10 +7,12 @@ permissions:
   contents: read
 jobs:
   native:
+    name: ${{ matrix.os }} · ${{ matrix.suite }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025]
+        suite: [survival, drop-clock]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 95
     env:
@@ -25,10 +27,13 @@ jobs:
       - run: rustup override set 1.101.0
       - run: python -B .github/atomic_sight264.py
       - name: Source and pinned raw-chunk regressions (no skip on seeded candidate)
+        if: matrix.suite == 'survival'
         run: cargo test --locked --release --manifest-path third_party/atomic-voxelgen/Cargo.toml
       - name: Test ordinary gameplay and legacy saves
+        if: matrix.suite == 'survival'
         run: cargo test --locked --release --manifest-path atomic-client/Cargo.toml
       - name: Test launcher, named world and menu contracts
+        if: matrix.suite == 'survival'
         run: cargo test --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
       - name: Build candidate for this runner, not for distribution
         run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
@@ -57,9 +62,32 @@ jobs:
         id: ready
         shell: bash
         run: echo "Native game, input and capture tooling are ready."
+      - name: Actual 6000-tick natural ground item expiry, including two ordinary reopens
+        id: drop
+        if: matrix.suite == 'drop-clock'
+        timeout-minutes: 25
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/ground-drop --loop drop-clock
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/ground-drop --loop drop-clock
+          fi
+      - name: Retain ground-item evidence from the real clock (no accelerated save)
+        if: ${{ !cancelled() && (steps.drop.outcome == 'success' || steps.drop.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-drop-clock-${{ runner.os }}-${{ steps.drop.outcome }}-${{ github.sha }}
+          path: evidence/ground-drop/
+          if-no-files-found: error
+          retention-days: 10
       - name: Ordinary native classic profile (base and raised, including real F5 and held item)
         id: skin
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -81,7 +109,7 @@ jobs:
           retention-days: 10
       - name: Ordinary native food route
         id: food
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           ATOMIC_CAPTURE_FOOD_POSE: '1'
@@ -104,7 +132,7 @@ jobs:
           retention-days: 10
       - name: Ordinary native air route
         id: air
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -126,7 +154,7 @@ jobs:
           retention-days: 10
       - name: Ordinary native death route
         id: death
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -148,7 +176,7 @@ jobs:
           retention-days: 10
       - name: Ordinary native armor route
         id: armor
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -170,7 +198,7 @@ jobs:
           retention-days: 10
       - name: Ordinary native baseline route
         id: baseline
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -191,14 +219,14 @@ jobs:
           if-no-files-found: error
           retention-days: 10
       - name: Require an actual pass for every declared route
-        if: always()
+        if: always() && matrix.suite == 'survival'
         shell: bash
         run: |
           set -eu
           for result in '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
 
       - name: Copy only the tested Windows executable (no release or stable update)
-        if: success() && runner.os == 'Windows'
+        if: success() && matrix.suite == 'survival' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $sha=git rev-parse HEAD
@@ -211,7 +239,7 @@ jobs:
           if ($hash -ne (Get-FileHash rebel-launcher/target/release/Atomic.exe).Hash){throw 'different game bytes'}
           Write-Host "SOURCE=$sha BUILD=2641702 SHA256=$hash BYTES=$($e.Length)"
       - name: Keep private Windows playtest for review after Linux gate too
-        if: success() && runner.os == 'Windows'
+        if: success() && matrix.suite == 'survival' && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: Atomic-private-Windows-x64-${{ github.sha }}
