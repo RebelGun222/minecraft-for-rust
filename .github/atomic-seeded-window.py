@@ -1,0 +1,109 @@
+"""Native launcher -> title -> create -> explore -> save via pause -> reopen. No world/inputs injected.
+CI only: all paths belong to a temporary profile; no EXE or player file is a test artifact.
+"""
+from pathlib import Path
+import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time
+WIN=os.name=='nt'
+if not WIN:
+    spec=importlib.util.spec_from_file_location('x11',Path(__file__).with_name('atomic-linux-window.py'))
+    gui=importlib.util.module_from_spec(spec);spec.loader.exec_module(gui)
+else:
+    import win32api as api,win32gui as g,win32con as k
+    from PIL import ImageGrab
+    import ctypes
+    ctypes.windll.user32.SetProcessDPIAware()
+    class gui:
+        @staticmethod
+        def wait_for(fn,why,seconds=40):
+            stop=time.monotonic()+seconds
+            while time.monotonic()<stop:
+                if got:=fn():return got
+                time.sleep(.08)
+            raise RuntimeError(why)
+        @staticmethod
+        def find(pattern):
+            def poll():
+                found=[]
+                g.EnumWindows(lambda hwnd,_: found.append(hwnd) if g.IsWindowVisible(hwnd) and re.search(pattern,g.GetWindowText(hwnd)) else None,None)
+                return found[-1] if found else None
+            h=gui.wait_for(poll,'window absent '+pattern);g.ShowWindow(h,k.SW_RESTORE)
+            try:g.SetForegroundWindow(h)
+            except Exception:pass
+            time.sleep(.3);return h
+        @staticmethod
+        def press(key,secs=.12):
+            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32}.get(key)
+            if vk is None:vk=ord(key.upper())
+            sc=api.MapVirtualKey(vk,0);api.keybd_event(vk,sc,0,0)
+            try:time.sleep(secs)
+            finally:api.keybd_event(vk,sc,k.KEYEVENTF_KEYUP,0)
+            time.sleep(.24)
+        @staticmethod
+        def click(hwnd,x,y):
+            if g.GetForegroundWindow()!=hwnd:raise RuntimeError('unexpected foreground window')
+            api.SetCursorPos(g.ClientToScreen(hwnd,(x,y)));time.sleep(.2)
+            api.mouse_event(k.MOUSEEVENTF_LEFTDOWN,0,0,0,0);time.sleep(.16)
+            api.mouse_event(k.MOUSEEVENTF_LEFTUP,0,0,0,0)
+        @staticmethod
+        def frame(out,hwnd,label):
+            if g.GetForegroundWindow()!=hwnd:raise RuntimeError('unexpected foreground window before capture')
+            x,y=g.ClientToScreen(hwnd,(0,0));_,_,w,h=g.GetClientRect(hwnd)
+            img=ImageGrab.grab((x,y,x+w,y+h)).convert('RGB')
+            if w<500 or h<300 or len(img.resize((160,100)).getcolors(16000) or [])<18:raise RuntimeError('blank/undersized '+label)
+            img.save(out/(label+'.png'))
+def run(exe,out,seed,mode):
+    with tempfile.TemporaryDirectory() as td:
+        home=Path(td); data=home/'data';data.mkdir()
+        env=dict(os.environ,HOME=td,APPDATA=str(data),LOCALAPPDATA=str(data),USERPROFILE=td,XDG_DATA_HOME=str(data),XDG_CACHE_HOME=str(home/'cache'),XDG_CONFIG_HOME=str(home/'cfg'),ATOMIC_GUI_PROBE='1',LIBGL_ALWAYS_SOFTWARE='1')
+        log=home/'events.log'
+        def lines():return log.read_text(encoding='utf8',errors='replace')
+        def event(s,count=1):return gui.wait_for(lambda:lines().count(s)>=count,f'missing #{count} {s}',125)
+        with log.open('wb') as fp:child=subprocess.Popen([exe],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not WIN)
+        label=f'{mode}-{seed}'
+        try:
+            launch=gui.find('^Atomic Preview');gui.click(launch,314,337);event('Atomic client menu screen: Title')
+            win=gui.find('^Atomic Client')
+            def btn(i):
+                f=min((1000-12)/480,(680-12)/340)*.865
+                x,y=36+(i%2)*208+100,77+(i//2)*35+15
+                gui.click(win,round((1000-480*f)/2+x*f),round((680-340*f)/2+y*f));time.sleep(.4)
+            gui.click(win,500,328);event('Atomic client menu screen: Solo')
+            btn(3);event('Atomic client menu screen: Create')
+            btn(3)
+            for key in str(seed):gui.press('minus' if key=='-' else key)
+            gui.press('Return')
+            if mode=='survival':btn(1)
+            gui.frame(out,win,label+'-create');btn(8)
+            event('Atomic client world: '+mode.title());event(f'Atomic seeded first frame: {seed} ')
+            gui.frame(out,win,label+'-spawn')
+            if mode=='creative':gui.press('Return') # normal camera capture
+            for key in ('w','a','d','s'):
+                gui.press(key,1.6)
+                if f'Atomic seeded walk: {seed} ' in lines():break
+            event(f'Atomic seeded walk: {seed} ')
+            gui.frame(out,win,label+'-walk')
+            if mode=='creative':gui.press('Escape') # release pointer then ordinary pause
+            gui.press('Escape');event('Atomic client pause screen: Pause')
+            btn(2);event('Atomic client menu: returned')
+            paths=list(data.rglob('created/world-0001/world.json'));assert len(paths)==1,paths
+            j=json.loads(paths[0].read_bytes());w=j.get('world',j);d=w['terrain']
+            assert d['seed']==seed and d['version']==1 and j['version']==(17 if mode=='survival' else 9)
+            assert w['version']==(14 if mode=='survival' else 9) and len(w['blocks'])<1024
+            gui.click(win,500,328);event('Atomic client menu screen: Solo',2)
+            btn(4);event(f'Atomic seeded first frame: {seed} ',2)
+            gui.frame(out,win,label+'-reopened')
+            metrics={'seed':seed,'mode':mode,'versions':[j['version'],w['version']],'removed':len(d['removed']),
+                     'frame_observations':[l for l in lines().splitlines() if l.startswith(('Atomic seeded','Atomic GUI geology host:'))],
+                     'route':'Native Play > Singleplayer > Create + seed > walk > pause Save and Quit > named slot > reopen'}
+            (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))
+            print(metrics,flush=True)
+        finally:
+            print(lines()[-2500:],flush=True)
+            if WIN:subprocess.run(['taskkill','/F','/T','/PID',str(child.pid)],stdout=subprocess.DEVNULL)
+            else:
+                try:os.killpg(child.pid,signal.SIGTERM)
+                except ProcessLookupError:pass
+            child.wait(timeout=15)
+if __name__=='__main__':
+    exe=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
+    for seed,mode in [(42,'survival'),(43,'creative'),(-2026,'survival')]:run(exe,out,seed,mode)

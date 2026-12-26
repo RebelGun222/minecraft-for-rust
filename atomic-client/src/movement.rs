@@ -15,10 +15,10 @@ pub(crate) struct Player {
 impl Player {
     pub fn spawn(world: &World) -> Self {
         // Prefer the original column, then the closest surviving platform.
-        let floor = world
+        let floor = if world.terrain.is_some() { Self::dry_surface(world) } else { None }.or_else(||world
             .cells()
             .filter(|&cell| world.gate(cell).is_none_or(|gate| !gate.open) && (world.terrain.is_none() || world.collision_boxes(cell).into_iter().any(|s|s.is_some())))
-            .min_by_key(|&[x, y, z]| (world.deep_geology && y<0, x * x + (z - 5).pow(2), -y));
+            .min_by_key(|&[x, y, z]| (world.deep_geology && y<0, x * x + (z - 5).pow(2), -y)));
         let feet = match floor {
             Some(cell @ [x, y, z]) => {
                 let top = if world.gate(cell).is_some() {
@@ -47,6 +47,31 @@ impl Player {
         }
     }
 
+    // Search real sky-exposed columns by distance, not underwater floors, caves, or tree crowns.
+    fn dry_surface(world:&World)->Option<Cell>{
+        use crate::{BlockAt,Material};
+        use atomic_voxelgen::{block as b,WORLD_HEIGHT,SEA_LEVEL};
+        let r=crate::exploration264::R;
+        let mut columns:Vec<_>=(-r+1..r-1).flat_map(|x|(-r+1..r-1).map(move|z|(x*x+(z-5).pow(2),x,z))).collect();
+        columns.sort_unstable();
+        for (_,x,z) in columns {
+            for y in (0..WORLD_HEIGHT-SEA_LEVEL-2).rev() {
+                match world.block_at([x,y,z]){
+                    None=>continue,
+                    Some(BlockAt::Native(id,_)) if b::is_plant(id)=>continue,
+                    Some(BlockAt::Legacy(Material::Grass|Material::Dirt|Material::Stone))|
+                    Some(BlockAt::Native(b::SAND|b::GRAVEL|b::SNOW,_)) => {
+                        if [1,2].into_iter().all(|dy| world.collision_boxes([x,y+dy,z]).into_iter().all(|b|b.is_none())){
+                            return Some([x,y,z])
+                        }
+                    },
+                    _=>{}
+                }
+                break;
+            }
+        }
+        None
+    }
     pub fn position(&self) -> Vec3 {
         self.feet
     }
@@ -199,6 +224,10 @@ impl Player {
             let delta = vec3(velocity.x, self.speed_y, velocity.z) * h;
             if self.resolve(world, delta, step_height).y != delta.y {
                 self.speed_y = 0.;
+            }
+            if world.terrain.is_some() {
+                let edge=crate::exploration264::R as f32-0.301;
+                self.feet.x=self.feet.x.clamp(-edge,edge);self.feet.z=self.feet.z.clamp(-edge,edge);
             }
             if self.feet.y < world.void_y() {
                 *self = Self::spawn(world);

@@ -1,0 +1,54 @@
+name: Atomic seeded world candidate
+on:
+  push:
+    branches: [atomic/resume264-verified]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '2641701'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: rustup override set 1.101.0
+      - name: Source and pinned raw-chunk regressions (no skip on seeded candidate)
+        run: cargo test --locked --release --manifest-path third_party/atomic-voxelgen/Cargo.toml
+      - name: Test ordinary gameplay and legacy saves
+        run: cargo test --locked --release --manifest-path atomic-client/Cargo.toml
+      - name: Test launcher, named world and menu contracts
+        run: cargo test --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Build candidate for this runner, not for distribution
+        run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Physical input and game-window capture on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xdotool xauth imagemagick libgl1-mesa-dri
+          xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic seeded-frames
+      - name: Physical input and game-window capture on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe seeded-frames
+      - name: Frames and measured JSON only, never a playable release
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seeded-window-${{ runner.os }}-${{ github.sha }}
+          path: seeded-frames/
+          if-no-files-found: warn
+          retention-days: 10

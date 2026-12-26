@@ -61,6 +61,7 @@ impl Terrain{
   Ok(Self{seed:d.seed,base,removed})
  }
  pub(crate) fn new(seed:i64)->Result<Self,Failure>{Self::load(Descriptor{version:V,seed,removed:vec![]})}
+ pub(crate) fn seed(&self)->i64{self.seed}
  pub(crate) fn doc(&self)->Descriptor{Descriptor{version:V,seed:self.seed,removed:self.removed.iter().copied().collect()}}
  pub(crate) fn voxel(&self,c:Cell)->Option<(u16,u8)>{let v=self.base.voxel(c);(v.0!=b::AIR&&!self.removed.contains(&c)).then_some(v)}
  pub(crate) fn remove(&mut self,c:Cell)->bool{self.removed.len()<MAX_EDITS && self.voxel(c).is_some() && self.removed.insert(c)}
@@ -69,7 +70,13 @@ impl Terrain{
    for c in &self.removed {for d in DIR{let n=std::array::from_fn(|i|c[i]+d[i]);if self.voxel(n).is_some(){out.push(n)}}}
  }
 }
-pub(crate) fn mapped((id,s):(u16,u8))->BlockAt{
+pub(crate) fn mapped((id,s):(u16,u8))->BlockAt {
+ // Resolve named data-table entries once, not once per AO sample or colliding cell.
+ static CACHE:OnceLock<Vec<BlockAt>>=OnceLock::new();
+ if s==0 && id<256 {CACHE.get_or_init(||(0..256).map(|v|mapped_uncached(v,0)).collect())[id as usize]}
+ else {BlockAt::Native(id,s)}
+}
+fn mapped_uncached(id:u16,s:u8)->BlockAt{
  if s==0 {
  let mat=match id{b::STONE=>Some(Material::Stone),b::GRASS=>Some(Material::Grass),b::DIRT=>Some(Material::Dirt),
  b::WOOD=>Some(Material::Wood),b::COAL_ORE=>Some(Material::CoalOre),b::IRON_ORE=>Some(Material::IronOre),_=>None};
@@ -128,5 +135,20 @@ mod gameplay{
   s.save(&w,&path).unwrap();let bytes=std::fs::read(&path).unwrap();let j:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
   assert_eq!(j["version"],17);assert_eq!(j["world"]["version"],14);assert_eq!(j["world"]["terrain"]["seed"],-2026);
   let (w2,s2)=Survival::open(&path).unwrap();assert!(!w2.solid(pos));assert_eq!(s2.count(Item::Planks),4);
+ }
+}
+
+/// Observational frames only. No inputs, injected inventory or edits. Hard cap per world session.
+pub(crate) struct FrameProbe{seed:Option<i64>,start:Option<[f32;3]>,walked:bool}
+impl FrameProbe{
+ pub(crate) fn new(w:&crate::World)->Self{
+  Self{seed:if std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1"){w.terrain.as_ref().map(Terrain::seed)}else{None},start:None,walked:false}
+ }
+ pub(crate) fn observe(&mut self,pos:[f32;3]){
+  let Some(seed)=self.seed else{return};if let Some(s)=self.start{
+   if !self.walked && (pos[0]-s[0]).hypot(pos[2]-s[2])>=0.25 {
+    self.walked=true;eprintln!("Atomic seeded walk: {seed} {:.4} {:.4} {:.4}",pos[0],pos[1],pos[2])
+   }
+  }else{self.start=Some(pos);eprintln!("Atomic seeded first frame: {seed} {:.4} {:.4} {:.4}",pos[0],pos[1],pos[2]);}
  }
 }

@@ -1071,6 +1071,7 @@ pub async fn play_with_profile(
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let geo_world = !practice && world.deep_geology;
     let mut report_geo_frame = gui_probe && geo_world;
+    let mut probe=crate::exploration264::FrameProbe::new(&world);
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
         if return_to_client
@@ -1618,6 +1619,7 @@ pub async fn play_with_profile(
             None => {}
         }
         next_frame().await;
+        probe.observe(player.position().to_array());
         if report_geo_frame {
             // This measures the game load and first submitted frame on the
             // actual runner, not display scanout, player GPU speed or FPS.

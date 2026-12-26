@@ -405,6 +405,7 @@ pub async fn play_with_profile(
     let mut tick_carry = 0_f64;
     let mut captured = false;
     let mut geometry = mesh(&world, &textures);
+    let mut probe=crate::exploration264::FrameProbe::new(&world);
     loop {
         let window = vec2(screen_width(), screen_height());
         let layout = PaletteLayout::new(window);
@@ -630,6 +631,7 @@ pub async fn play_with_profile(
         );
         palette.draw(&layout, pointer, &textures, russian, ui_font);
         next_frame().await;
+        probe.observe(player.position().to_array());
     }
 }
 
