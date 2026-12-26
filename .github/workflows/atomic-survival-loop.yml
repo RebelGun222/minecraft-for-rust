@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 95
     env:
       CARGO_INCREMENTAL: '0'
-      ATOMIC_RELEASE_BUILD: '2641701'
+      ATOMIC_RELEASE_BUILD: '2641702'
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
@@ -57,11 +57,34 @@ jobs:
         id: ready
         shell: bash
         run: echo "Native game, input and capture tooling are ready."
+      - name: Ordinary native classic profile (base and raised, including real F5 and held item)
+        id: skin
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B tools/motion-probe264/raised_skin_native.py rebel-launcher/target/release/Atomic.exe evidence/skin
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B tools/motion-probe264/raised_skin_native.py rebel-launcher/target/release/Atomic evidence/skin
+          fi
+      - name: Retain raised-profile regression evidence
+        if: ${{ !cancelled() && (steps.skin.outcome == 'success' || steps.skin.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Survival-skin-${{ runner.os }}-${{ steps.skin.outcome }}-${{ github.sha }}
+          path: evidence/skin/
+          if-no-files-found: error
+          retention-days: 10
       - name: Ordinary native food route
         id: food
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         shell: bash
         env:
+          ATOMIC_CAPTURE_FOOD_POSE: '1'
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: 'true'
         run: |
@@ -172,4 +195,26 @@ jobs:
         shell: bash
         run: |
           set -eu
-          for result in '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
+          for result in '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
+
+      - name: Copy only the tested Windows executable (no release or stable update)
+        if: success() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sha=git rev-parse HEAD
+          if ($sha -ne $env:GITHUB_SHA) {throw 'source mismatch'}
+          $short=$sha.Substring(0,8)
+          New-Item -ItemType Directory -Path playtest | Out-Null
+          Copy-Item rebel-launcher/target/release/Atomic.exe "playtest/Atomic-Preview-26.4-$short.exe"
+          $e=Get-Item "playtest/Atomic-Preview-26.4-$short.exe"
+          $hash=(Get-FileHash $e).Hash
+          if ($hash -ne (Get-FileHash rebel-launcher/target/release/Atomic.exe).Hash){throw 'different game bytes'}
+          Write-Host "SOURCE=$sha BUILD=2641702 SHA256=$hash BYTES=$($e.Length)"
+      - name: Keep private Windows playtest for review after Linux gate too
+        if: success() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-private-Windows-x64-${{ github.sha }}
+          path: playtest/*.exe
+          if-no-files-found: error
+          retention-days: 10
