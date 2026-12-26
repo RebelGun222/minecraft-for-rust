@@ -15,6 +15,10 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 #[path = "ordinary_iron264.rs"]
 mod ordinary_iron264;
+#[path = "vitals264.rs"]
+mod vitals264;
+pub(crate) use vitals264::VitalsView;
+use vitals264::Vitals;
 
 pub(crate) use crate::catalog::Station;
 pub(crate) const SLOT_COUNT: usize = 9;
@@ -97,6 +101,8 @@ struct Save {
     slabs: Vec<(Cell, SlabKind)>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     stochastic_ore_rng:Option<crate::ore_rng264::OreRng>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vitals: Option<Vitals>,
 }
 
 // Transient, never serialized. Both ordinary block paths use this clock.
@@ -122,6 +128,7 @@ pub(crate) struct Survival {
     shared_format: bool,
     shared_extended_format: bool,
     stochastic_ore_rng: Option<crate::ore_rng264::OreRng>,
+    vitals: Option<Vitals>,
     pub(crate) experience_total: u64,
     processing_format: bool,
     gate_format: bool,
@@ -148,6 +155,7 @@ impl Survival {
             shared_format: false,
             shared_extended_format: false,
             stochastic_ore_rng: None,
+            vitals: None,
             experience_total: 0,
             processing_format: false,
             gate_format: false,
@@ -219,7 +227,20 @@ impl Survival {
     pub(crate) fn for_exploration(seed:i64)->Result<(World,Self),Failure>{
         let mut w=World::for_exploration(seed)?;w.deep_geology=true;w.ore_geology=true;w.stochastic_ore_geology=true;
         let mut s=Self::new();s.iron_format=true;s.stations_format=true;s.shared_format=true;s.shared_extended_format=true;
-        s.stochastic_ore_rng=Some(crate::ore_rng264::OreRng::fresh(seed as u64));Ok((w,s))
+        s.stochastic_ore_rng=Some(crate::ore_rng264::OreRng::fresh(seed as u64));
+        s.vitals=Some(Vitals::default());Ok((w,s))
+    }
+    pub(crate) fn vitals(&self) -> Option<VitalsView> { self.vitals.map(Vitals::view) }
+    pub(crate) fn tick_vitals(&mut self,ticks:u16) {
+        if !self.vitals_dead() && let Some(v)=&mut self.vitals { v.tick(ticks); }
+    }
+    pub(crate) fn advance_vitals_player(&mut self,player:&mut crate::movement::Player,world:&World,dir:macroquad::prelude::Vec3,jump:bool,dt:f32) {
+        if self.vitals_dead() { return; }
+        if let Some(v)=&mut self.vitals { v.advance_player(player,world,dir,jump,dt); }
+        else { player.tick_ordinary(world,dir,jump,dt); }
+    }
+    pub(crate) fn vitals_dead(&self)->bool {
+        self.vitals().is_some_and(|v|v.health<=0.)
     }
     pub(crate) fn new_ordinary_v15()->Result<(World,Self),Failure>{
         let (mut world,state)=Self::new_ordinary_v14()?;
@@ -816,6 +837,16 @@ impl Survival {
         ticks: u16,
         grounded: bool,
     ) -> Mining {
+        if self.vitals_dead() { return Mining::Idle; }
+        let result=self.mine_inner(world,target,held,slot,ticks,grounded);
+        if result==Mining::Broken && let Some(v)=&mut self.vitals { v.exhaust(0.005); }
+        result
+    }
+
+    fn mine_inner(
+        &mut self,world:&mut World,target:Option<Cell>,held:bool,
+        slot:usize,ticks:u16,grounded:bool,
+    )->Mining {
         if held && target.is_some() && slot >= SLOT_COUNT {
             self.progress = None;
             return Mining::Failed("Invalid mining slot".into());
@@ -1373,6 +1404,7 @@ impl Survival {
             storage: self.storage,
             drops: self.drops.clone(),
             stochastic_ore_rng:self.stochastic_ore_rng,
+            vitals:self.vitals,
             slabs: world
                 .slabs
                 .iter()
@@ -1395,6 +1427,9 @@ impl Survival {
         if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
             let previous: Save = serde_json::from_slice(&bytes)?;
             if previous.world.terrain.as_ref().map(|t|t.seed)!=next.world.terrain.as_ref().map(|t|t.seed){return Err("Cannot replace a different world identity".into())}
+            if previous.vitals.is_some()!=next.vitals.is_some() {
+                return Err("Cannot replace old or new seeded vitals format".into());
+            }
             let version = previous.world.version;
             let previous_format = previous.version;
             Self::decode(previous, self.practice, None)?;
@@ -1541,6 +1576,7 @@ impl Survival {
         let ore_geology=matches!(d.version,15|16)&&!practice;
         let geology=matches!(d.version,14|15|16|17)&&!practice;
         if !valid_version || (d.world.terrain.is_some()!=exploration)
+            || d.vitals.is_some_and(|v|!exploration || !v.valid())
             || (stochastic_ore_geology!=d.stochastic_ore_rng.is_some())
             || d.stochastic_ore_rng.is_some_and(|rng|!rng.valid())
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
@@ -1663,6 +1699,7 @@ impl Survival {
                 shared_format,
                 shared_extended_format,
                 stochastic_ore_rng:d.stochastic_ore_rng,
+                vitals:d.vitals,
                 experience_total: d.experience_total,
                 processing_format: processing,
                 gate_format,
@@ -1684,6 +1721,114 @@ mod tests {
     use super::*;
     use crate::furnace::FurnaceSlot;
     use crate::hit;
+
+
+    #[test]
+    fn seeded_vitals_actual_dry_fall_regeneration_and_save_reopen() {
+        use macroquad::prelude::Vec3;
+        use crate::movement::Player;
+        let (mut w,mut s)=Survival::for_exploration(42).unwrap();
+        let mut player=Player::spawn(&w);
+        let spawn=player.position();
+        // Controlled test fixture above the real generated spawn floor;
+        // movement and landing are ordinary runtime calls, not direct hurt.
+        w.terrain.as_mut().unwrap().pose=Some(crate::exploration264::SavedPose{
+            feet:(spawn+Vec3::Y*8.).to_array(),yaw:0.,pitch:0.,flying:false});
+        player=Player::for_opened_world(&w);
+        for _ in 0..100 {
+            s.advance_vitals_player(&mut player,&w,Vec3::ZERO,false,0.05);
+            if crate::survival_app::dry_grounded(&player,&w) { break; }
+        }
+        assert!(crate::survival_app::dry_grounded(&player,&w));
+        let damaged=s.vitals().unwrap();
+        assert_eq!(damaged.health,15.);
+        for _ in 0..80 { s.tick_vitals(1); }
+        let healed=s.vitals().unwrap();
+        assert!(healed.health>damaged.health);
+        assert!(healed.saturation<damaged.saturation);
+        let old_exhaustion=healed.exhaustion;
+        // A real jump accepted by the collision controller incurs exhaustion.
+        s.advance_vitals_player(&mut player,&w,Vec3::ZERO,true,0.05);
+        assert!(s.vitals().unwrap().exhaustion>old_exhaustion);
+        for _ in 0..100 {
+            s.advance_vitals_player(&mut player,&w,Vec3::ZERO,false,0.05);
+            if crate::survival_app::dry_grounded(&player,&w) { break; }
+        }
+        player.remember(&mut w,0.,0.);
+        let temp=tempfile::tempdir().unwrap();
+        let path=temp.path().join("seed42.json");
+        s.save(&w,&path).unwrap();
+        let data=std::fs::read(&path).unwrap();
+        let (opened,reopened)=Survival::open(&path).unwrap();
+        assert_eq!(s.vitals.unwrap(),reopened.vitals.unwrap());
+        reopened.save(&opened,&path).unwrap();
+        assert_eq!(data,std::fs::read(&path).unwrap());
+    }
+
+    #[test]
+    fn seeded_vitals_natural_walk_off_seed42_cliff() {
+        use macroquad::prelude::{Vec3,vec3};
+        let (w,mut s)=Survival::for_exploration(42).unwrap();
+        let mut p=crate::movement::Player::spawn(&w);
+        let (yaw,_)=crate::exploration264::opening_angles(&w,p.eye());
+        let right=vec3(yaw.sin(),0.,-yaw.cos()).cross(Vec3::Y);
+        for _ in 0..74 {s.advance_vitals_player(&mut p,&w,right,false,1./60.);}
+        for _ in 0..100 {s.advance_vitals_player(&mut p,&w,Vec3::ZERO,false,1./60.);}
+        let v=s.vitals().unwrap();
+        eprintln!("Unmodified seed 42 landing: {:?}, {:?}",p.position(),v);
+        assert!(crate::survival_app::dry_grounded(&p,&w));
+        assert!(v.health<20. && v.health>0.);
+        s.tick_vitals(80);
+        let recovered=s.vitals().unwrap();
+        assert!(recovered.health>v.health && recovered.saturation<v.saturation);
+        s.tick_vitals(400);
+        assert!(s.vitals().unwrap().food<20);
+    }
+
+    #[test]
+    fn seeded_vitals_real_mine_completed_only_exhaustion() {
+        let (mut w,mut s)=Survival::for_exploration(42).unwrap();
+        let p=crate::movement::Player::spawn(&w);
+        let mut c=p.position().floor().as_ivec3().to_array(); c[1]-=1;
+        assert!(w.material(c).is_some());
+        assert_eq!(s.mine_with_grounded(&mut w,Some(c),false,0,100,true),Mining::Idle);
+        assert_eq!(s.vitals().unwrap().exhaustion,0.);
+        assert_eq!(s.mine_with_grounded(&mut w,Some(c),true,0,300,true),Mining::Broken);
+        assert_eq!(s.vitals().unwrap().exhaustion,0.005);
+        assert_eq!(s.mine_with_grounded(&mut w,Some(c),true,0,300,true),Mining::Idle);
+        assert_eq!(s.vitals().unwrap().exhaustion,0.005);
+    }
+
+    #[test]
+    fn seeded_vitals_absent_historical_formats_and_invalid_ranges() {
+        let temp=tempfile::tempdir().unwrap();
+        let path=temp.path().join("seed42.json");
+        let (w,s)=Survival::for_exploration(42).unwrap();
+        s.save(&w,&path).unwrap();
+        let mut doc:Save=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        doc.vitals=None;
+        let before=serde_json::to_vec(&doc).unwrap();
+        std::fs::write(&path,&before).unwrap();
+        let (old,mut legacy)=Survival::open(&path).unwrap();
+        assert!(legacy.vitals().is_none());
+        legacy.tick_vitals(160);
+        legacy.save(&old,&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(),before);
+        assert!(s.save(&old,&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(),before);
+        let mut invalid=serde_json::to_value(&doc).unwrap();
+        invalid["vitals"]=serde_json::json!({"health":21,"food":20,"saturation":5,"exhaustion":0,"timer":0,"fall_distance":0});
+        std::fs::write(&path,serde_json::to_vec(&invalid).unwrap()).unwrap();
+        assert!(Survival::open(&path).is_err());
+        let (w16,s16)=Survival::new_ordinary_v16().unwrap();
+        assert!(s16.vitals().is_none());
+        let v16=temp.path().join("world16.json");
+        s16.save(&w16,&v16).unwrap();
+        let mut old_doc:Save=serde_json::from_slice(&std::fs::read(&v16).unwrap()).unwrap();
+        old_doc.vitals=s.vitals;
+        std::fs::write(&v16,serde_json::to_vec(&old_doc).unwrap()).unwrap();
+        assert!(Survival::open(&v16).is_err());
+    }
 
     #[test]
     fn practice_furnace_old_save_backup_and_resume_exact_progress() {

@@ -24,3 +24,41 @@ def inspect(picpath, mode, planks=False):
     if mode=='survival': result['B3-survival-XP-track']=fraction('xp_track',(318,624),.95)
     if planks: result['B3-four-crafted-planks']=fraction('count_4',(348,662),.95)
     return result
+
+def read_meters(picpath):
+    """Read filled half-points from the native source-coloured interior; transparent empty backs
+    depend on the visible terrain. Reject ambiguous classifications instead of guessing them."""
+    with Image.open(picpath) as f: shot=f.convert('RGB')
+    assert shot.size==(1000,680)
+    files=Path(__file__).resolve().parent.parent/'atomic-client/assets/hud/hybrid'
+    with Image.open(files/'atlas.png') as f: atlas=f.convert('RGBA')
+    index=json.loads((files/'index.json').read_text())['tiles']
+    def contents(name):
+        x,y,w,h=index[name]['rect'];return atlas.crop((x,y,x+w,y+h)).resize((18,18),Image.Resampling.NEAREST)
+    results={}
+    for name in ['heart_normal','food']:
+        empty,half,on=[contents(name+'_'+k) for k in ['empty','half','full']]
+        # Select only original foreground texels which distinguish the three values. Avoid overlap
+        # with neighbouring 18px pips at 16px spacing. Use nearest scaling, as in the game.
+        samples=[[],[]]
+        for j in range(1,17):
+            for i in range(2,16):
+                a,b,c=[t.getpixel((i,j)) for t in (empty,half,on)]
+                if a[3]<180 and c[3]==255:
+                    if b==c: samples[0].append((i,j,c[:3]))
+                    elif b[3]<180:samples[1].append((i,j,c[:3]))
+        assert min(map(len,samples))>=20
+        values=[]
+        for n in range(10):
+            left=318+n*16 if name=='heart_normal' else 664-n*16
+            measures=[]
+            for portion in samples:
+                score=max(sum(max(abs(u-v) for u,v in zip(shot.getpixel((left+i+dx,604+j+dy)),rgb))<=4 for i,j,rgb in portion)/len(portion) for dx in [-1,0,1] for dy in [-1,0,1])
+                if score<.32:measures.append(0)
+                elif score>.78:measures.append(1)
+                else:raise AssertionError(('ambiguous HUD surface',picpath.name,name,n,score))
+            assert measures!=[0,1],('opposite half filled',name,n)
+            values.append(sum(measures))
+        assert values==sorted(values,reverse=True),('out-of-order survival meter',name,values)
+        results[name]=sum(values)
+    return results

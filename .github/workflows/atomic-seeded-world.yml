@@ -1,7 +1,7 @@
 name: Atomic seeded world candidate
 on:
   push:
-    branches: [atomic/resume264-verified]
+    branches: [atomic/resume264-verified, atomic/skin-native-264]
 permissions:
   contents: read
 jobs:
@@ -38,6 +38,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xdotool xauth imagemagick libgl1-mesa-dri ffmpeg
           xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic seeded-frames
+          cargo build --locked --release --features integration-preview,motion-evidence --manifest-path rebel-launcher/Cargo.toml
+          xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic seeded-frames/skins --skin-abc
+          python -B tools/motion-probe264/skin_native_check.py seeded-frames/skins
       - name: Physical input and game-window capture on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -52,7 +55,14 @@ jobs:
           $env:GALLIUM_DRIVER='llvmpipe'
           python -m pip install pywin32==311 Pillow==12.0.0
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $env:LIBGL_ALWAYS_SOFTWARE='true'
           python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe seeded-frames
+          if ($LASTEXITCODE) {throw 'Ordinary default failed'}
+          cargo build --locked --release --features integration-preview,motion-evidence --manifest-path rebel-launcher/Cargo.toml
+          if ($LASTEXITCODE) {throw 'Comparison binary not built'}
+          python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe seeded-frames/skins --skin-abc
+          if ($LASTEXITCODE) {throw 'Native A/B/C failed'}
+          python -B tools/motion-probe264/skin_native_check.py seeded-frames/skins
       - name: Frames and measured JSON only, never a playable release
         if: always()
         uses: actions/upload-artifact@v4

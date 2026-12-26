@@ -5,3 +5,32 @@ Static comparison + renderer A/B/C in a separate verification feature. The publi
 * Rustcraft, MIT option of MIT OR Apache-2.0, df6fcaf9f8bcbece87a9753be82a955343674b46: apps/client/src/hand.rs SHA256 4ac459d7179ffeb0b40fcfcbabe85209413e593f852b637380a5224c7b0fe367, lines 190–230, 565–570, 614–633 (right bare arm vs held item); apps/client/src/entity_render.rs SHA256 4a298f3a6bf528bcc5c3559660c88ecd7ada012521436d085d93d86a23d092e2 lines 6584–6616 (local arm, 0.1 rad Z, no entity scale).
 * BrendanH18/VoxelCraft, MIT option, af4618ba05e64ba59d168053767733027af32488: src/entity/player_model.rs SHA256 cfa6548af485f7de77d090094f8b813e7e53b2f6db3f6b7f6791dced8e72134c, lines 330, 407–456, 540–652. Classic standing/walking right-handed biped, 32 px height × 0.9375/16; walk phase = position × 0.6662, legs ×1.4; grounded walk, empty swing, carried stack. Source attribution/licenses already included in THIRD-PARTY.txt. Atomic local forward -Z/opposite X, independent original pixels and renderer. Missing: slim selector, offhand, left-handed play, raised secondary layers, sneak/swim/glide/use-specific poses and comparison to an authorized Java runtime.
 * Horizon pinned fdbb47cf967baeb810516332a19c79716f27cc39 keybinds.rs documents F5 perspective, F6 debugOptions in debug context. Normal Atomic binds F5 to remappable perspective; F6 alone no longer switches view. The debug-options screen itself is not implemented. Save ordinary via Pause → Save and Return; practice rooms retain legacy shortcuts until explicitly migrated. Old GUI suites that save via F5 are not evidence for the new contract.
+
+## Direct donor candidate / native profile follow-up
+
+Source base bac33519f840746ff46b8dd12aaaa8aa365ef9e6. Default B is enabled
+only in this separate candidate pending approval; old A (formula from the old
+game) and authored C are accessible at build-feature-only diagnostic input.
+Standard carried stacks draw the item without a duplicate glove, matching the
+Rustcraft held-stack branch. Empty-hand uses its full-arm stack and the same
+64×64 PNG as the third-person model. An original Sienna Explorer skin with
+ordinary face, sleeves and bare hands is supplied as a code-native UV asset,
+not Mojang art; valid locally selected skin overrides it unchanged.
+Rustcraft pinned df6fcaf9: apps/client/src/camera.rs SHA256
+571af7a71f85f1d290bf24e2ff463d93ecc3b6459a03f42910f6c5400898b0c4
+(lines 21–22, 306–354); app_camera.rs SHA256
+4d721d249aa0180bf417bc6ab1362461df3a66fde47a5da4d5fc77a432577df3
+(lines 95–110): default 70° FOV and 4-block third-person distance from eyes,
+front reverses both yaw and pitch. User-saved FOV survives. Atomic reuses
+conservative collision clearance, still falls back at room <= 0.78 rather than
+showing through a wall; visual-only collision categories, camera-near body
+clipping and full Java overlay/use/offhand/slim/pose compatibility are not
+claimed. Existing collision geometry and storage are unchanged.
+
+The native A/B/C driver creates the ordinary world through real input at
+seed 2, mines the natural oak, crafts 4 planks, cycles perspectives, switches
+between full/empty slots and reopens via saved named world. It also opens an
+asymmetric, original diagnostic profile PNG. A/C compare historical same-world
+presentation, not the separate original pre-worldgen f367835 footage. No
+authorized Java runtime is available; no downloaded Java, paid skin, audio,
+game executable or release artifact is included in this proof.

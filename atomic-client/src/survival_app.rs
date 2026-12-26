@@ -1072,6 +1072,7 @@ pub async fn play_with_profile(
     let mut selected = 0;
     let mut last_selection = None;
     let mut tick_carry = 0_f64;
+    let mut previous_vitals=state.vitals();
     let in_hand = |state: &Survival, i: usize| state.slots[i].map(|s| Held::Stack(s.item));
     let mut avatar = crate::motion::Avatar::new(skin);
     let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
@@ -1142,7 +1143,7 @@ pub async fn play_with_profile(
             captured = false;
             capture(false);
             switched = true;
-        } else if is_key_pressed(KeyCode::Enter) && !captured {
+        } else if is_key_pressed(KeyCode::Enter) && !captured && !state.vitals_dead() {
             captured = true;
             capture(true);
             switched = true;
@@ -1164,8 +1165,13 @@ pub async fn play_with_profile(
             if practice {
                 player.tick(&world, dir, binds.pressed(Bind::Jump), dt);
             } else {
-                player.tick_ordinary(&world, dir, binds.pressed(Bind::Jump), dt);
+                state.advance_vitals_player(&mut player,&world,dir,binds.pressed(Bind::Jump),dt);
             }
+        }
+        if state.vitals_dead() {
+            captured=false;
+            capture(false);
+            message="Death recorded. Respawn is not implemented; Esc to save/return.".into();
         }
         let eye = player.eye();
         let slab_target = if practice {
@@ -1192,7 +1198,7 @@ pub async fn play_with_profile(
             let foot=player.position();let cell=target.map(|(c,_)|c).unwrap_or([i32::MIN;3]);
             eprintln!("Atomic sight: {:.4} {:.4} {:.4} {:.5} {:.5} {} {} {}",foot.x,foot.y,foot.z,yaw,pitch,cell[0],cell[1],cell[2]);
         }
-        let normal_station = if !practice && menu.is_none() && !switched {
+        let normal_station = if !practice && menu.is_none() && !switched && !state.vitals_dead() {
             if e {
                 Some(Station::Hands)
             } else if captured
@@ -1373,6 +1379,13 @@ pub async fn play_with_profile(
         if edited {
             geometry = app::mesh(&world, &textures);
         }
+        state.tick_vitals(ticks);
+        if gui_probe && let Some(v)=state.vitals() {
+            if previous_vitals.is_none_or(|p|p.health!=v.health || p.food!=v.food) {
+                eprintln!("Atomic survival vitals: health={:.4} food={} saturation={:.4} exhaustion={:.4}",v.health,v.food,v.saturation,v.exhaustion);
+            }
+            previous_vitals=Some(v);
+        }
         let produced = state.tick_furnaces(ticks);
         if produced != 0 {
             eprintln!("Atomic furnace: produced {produced}");
@@ -1383,7 +1396,7 @@ pub async fn play_with_profile(
             eprintln!("Atomic normal furnace: produced {smelted}");
             message = format!("Smelted {smelted} item(s)");
         }
-        let taken = if editor.is_none() && thermal_editor.is_none() {
+        let taken = if !state.vitals_dead() && editor.is_none() && thermal_editor.is_none() {
             if practice {
                 state.pickup(player.position().to_array(), ticks)
             } else {
@@ -1436,10 +1449,12 @@ pub async fn play_with_profile(
         crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
         app::draw_gates(&world, &textures);
         crate::motion::draw_drops(&state.drops, &textures, &camera, &mut drop_sprites);
+        if terrain_shader.is_some() && !first_person {avatar.draw(pose, &textures, false);}
+        crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
         if let Some((cell, _)) = target {
             app::draw_target_outline(&world, cell);
         }
-        avatar.draw(pose, &textures, first_person);
+        if terrain_shader.is_none() || first_person {avatar.draw(pose, &textures, first_person);}
         set_default_camera();
         let center = vec2(screen_width() / 2., screen_height() / 2.);
         if first_person {
@@ -1536,6 +1551,9 @@ pub async fn play_with_profile(
             ((1.65 - (get_time() - t)) / 0.25).clamp(0., 1.) as f32
         });
         let label = state.slots[selected].map(|s| s.item.label());
+        if let (Some(h),Some(v))=(hud.as_ref(),state.vitals()){
+            h.survival_meters(vec2(screen_width(),screen_height()),bar.ui_scale(),v.health,v.food);
+        }
         bar.draw_contents(
             selected,
             (!captured && menu.is_none()).then_some(pointer),

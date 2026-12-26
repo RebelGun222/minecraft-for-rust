@@ -57,10 +57,24 @@ else:
             img=ImageGrab.grab((x,y,x+w,y+h)).convert('RGB')
             if w<500 or h<300 or len(img.resize((160,100)).getcolors(16000) or [])<18:raise RuntimeError('blank/undersized '+label)
             img.save(out/(label+'.png'))
-def run(exe,out,seed,mode):
+def run(exe,out,seed,mode,track=None,custom=False):
     with tempfile.TemporaryDirectory() as td:
         home=Path(td); data=home/'data';data.mkdir()
         env=dict(os.environ,HOME=td,APPDATA=str(data),LOCALAPPDATA=str(data),USERPROFILE=td,XDG_DATA_HOME=str(data),XDG_CACHE_HOME=str(home/'cache'),XDG_CONFIG_HOME=str(home/'cfg'),ATOMIC_GUI_PROBE='1',LIBGL_ALWAYS_SOFTWARE='1')
+        if track is not None:env['ATOMIC_MOTION_TRACK']=track
+        if custom:
+            # This fixture is a standalone, asymmetric UV net, not player data.
+            profile=(data if WIN else home/'.config')/'AtomicIntegration26.4';profile.mkdir(parents=True)
+            skin=Image.new('RGBA',(64,64),(0,0,0,0))
+            from PIL import ImageDraw
+            d=ImageDraw.Draw(skin)
+            for x,y,w,depth,h,color in [(0,0,8,8,8,(231,161,79,255)),(16,16,8,4,12,(47,158,81,255)),
+               (40,16,4,4,12,(235,62,74,255)),(32,48,4,4,12,(61,109,237,255)),
+               (0,16,4,4,12,(87,71,131,255)),(16,48,4,4,12,(42,66,166,255))]:
+                d.rectangle((x,y+depth,x+2*(w+depth)-1,y+depth+h-1),fill=color)
+                d.rectangle((x+depth,y,x+depth+w*2-1,y+depth-1),fill=color)
+            skin.save(profile/'skin.png')
+            (profile/'settings.json').write_text(json.dumps({'Nickname':'AuditSkin','Skin':str(profile/'skin.png')}))
         log=home/'events.log'
         if seed==2 and mode=='survival':env['ATOMIC_TEST_SIGHT']='1'
         def lines():return log.read_text(encoding='utf8',errors='replace')
@@ -105,6 +119,33 @@ def run(exe,out,seed,mode):
             event('Atomic native HUD: B2/B3')
             gui.frame(out,win,label+'-spawn')
             hud_at_spawn=hud_witness.inspect(out/(label+'-spawn.png'),mode)
+            hud_meters=None
+            if mode=='survival':
+                hud_meters=hud_witness.read_meters(out/(label+'-spawn.png'))
+                assert hud_meters=={'heart_normal':20,'food':20},hud_meters
+            fall_receipt=None
+            if mode=='survival' and seed==42:
+                # Actual slope next to this seed's default spawn. Digital input only; no teleport,
+                # fabricated mound, forced vy, damage command, manipulated state or fixture save.
+                def observed():
+                    return [(float(h),int(f),float(s),float(e)) for h,f,s,e in re.findall(r'Atomic survival vitals: health=([0-9.]+) food=(\d+) saturation=([0-9.]+) exhaustion=([0-9.]+)',lines())]
+                def d(down):
+                    if WIN:api.keybd_event(ord('D'),api.MapVirtualKey(ord('D'),0),0 if down else k.KEYEVENTF_KEYUP,0)
+                    else:gui.xdo('keydown' if down else 'keyup','d')
+                d(True)
+                try: hurt=gui.wait_for(lambda:next((v for v in observed() if 0<v[0]<=14),None),'no natural grounded dry fall damage',30)
+                finally:d(False)
+                # Game log is emitted before present. Record only a real, already-displayed frame.
+                def visible_hurt():
+                    gui.frame(out,win,'witness-42-after-fall')
+                    try:vis=hud_witness.read_meters(out/'witness-42-after-fall.png')
+                    except AssertionError:return False
+                    return vis if 0<vis['heart_normal']<19 and any(int(math.ceil(v[0]))==vis['heart_normal'] for v in observed()) else False
+                damaged=gui.wait_for(visible_hurt,'damaged B3 hearts not physically visible',4)
+                recovered=gui.wait_for(lambda:next((v for v in observed() if hurt[0]<v[0]<20),None),'no natural recovery',12)
+                fall_receipt={'physical_key':'D','hurt':hurt,'rendered':damaged,'later_recovered':recovered}
+            if track is not None or custom:
+                (out/'profile-linked.json').write_text(json.dumps({'source':'synthetic asymmetric profile PNG' if custom else 'fresh profile, no skin override','track':track or 'default'}))
             # Occupancy in a save cannot prove the player sees a landscape. Reject monochrome worlds,
             # using a rectangle that excludes the hand, reticle and HUD; never modify the images.
             with Image.open(out/(label+'-spawn.png')) as pic:
@@ -129,6 +170,12 @@ def run(exe,out,seed,mode):
                 src=Path(__file__).with_name('atomic-natural-mine.py')
                 spec=importlib.util.spec_from_file_location('mine',src);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
                 m.run(gui,win,lines,out,WIN)
+                time.sleep(.65)
+                gui.frame(out,win,'witness-2-held-planks')
+                # Return to empty slot and verify visible default/loaded arm.
+                gui.press('2');time.sleep(.65);gui.frame(out,win,'witness-2-empty-again')
+                gui.press('1');time.sleep(.65)
+
             if mode=='creative':gui.press('Return') # normal camera capture
             for key in ('w','a','d','s'):
                 gui.press(key,1.6)
@@ -149,6 +196,10 @@ def run(exe,out,seed,mode):
             gui.click(win,500,328);event('Atomic client menu screen: Solo',2)
             btn(4);event(f'Atomic seeded first frame: {seed} ',2)
             gui.frame(out,win,label+'-reopened')
+            if mode=='survival':
+                v=j['vitals']
+                assert 0<v['health']<=20 and 0<=v['food']<=20 and 0<=v['saturation']<=v['food']
+                if seed==42:assert fall_receipt and v['saturation']<5,('fall effects not saved',v)
             hud_reopened=hud_witness.inspect(out/(label+'-reopened.png'),mode,planks=(mode=='survival' and seed==2))
             first=[l for l in lines().splitlines() if l.startswith(f'Atomic seeded first frame: {seed} ')][-1]
             reopened=list(map(float,first.split()[-3:]))
@@ -156,9 +207,10 @@ def run(exe,out,seed,mode):
             assert json.loads(paths[0].read_bytes())==j,'reopen mutated world data'
 
             metrics={'seed':seed,'mode':mode,'saved_feet':saved_pose,'reopened_feet':reopened,'dominant_colour_bin_fraction':dominant,'edge_density':edge,'physical_oak_to_planks':seed==2 and mode=='survival','versions':[j['version'],w['version']],'removed':len(d['removed']),
-                     'hud_original_pixels':{'spawn':hud_at_spawn,'reopened':hud_reopened},
+                     'initial_live_meters':hud_meters,'physical_fall_and_recovery':fall_receipt,'hud_original_pixels':{'spawn':hud_at_spawn,'reopened':hud_reopened},
                      'frame_observations':[l for l in lines().splitlines() if l.startswith(('Atomic seeded','Atomic GUI geology host:'))],
                      'route':'Native Play > Singleplayer > Create + seed > walk > pause Save and Quit > named slot > reopen'}
+            metrics['avatar_observations']=[l for l in lines().splitlines() if l.startswith('Atomic avatar:')]
             (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))
             finish_clip()
             print(metrics,flush=True)
@@ -175,4 +227,8 @@ def run(exe,out,seed,mode):
             child.wait(timeout=15)
 if __name__=='__main__':
     exe=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
-    for seed,mode in [(42,'survival'),(43,'creative'),(-2026,'survival'),(2,'survival')]:run(exe,out,seed,mode)
+    if '--skin-abc' in sys.argv[3:]:
+        for n,track,custom in [('A','Integration',False),('B',None,False),('C','Authored',False),('B-profile',None,True)]:
+            d=out/n;d.mkdir(exist_ok=True);run(exe,d,2,'survival',track,custom)
+    else:
+        for seed,mode in [(42,'survival'),(43,'creative'),(-2026,'survival'),(2,'survival')]:run(exe,out,seed,mode)

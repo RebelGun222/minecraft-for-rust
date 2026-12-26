@@ -596,3 +596,32 @@ pub(crate) const OPTIONAL_SURFACES: &[(u16, &str)] = &[
 pub(crate) fn surface_key(id: u16) -> Option<&'static str> {
     OPTIONAL_SURFACES.iter().find(|e| e.0 == id).map(|e| e.1)
 }
+
+// An ordinary testable route: no injected hill, damage, acceleration, teleports or inventory.
+#[cfg(test)]
+#[test]
+fn ordinary_seed_42_sideways_route_reaches_a_real_dry_landing() {
+    use macroquad::prelude::{Vec3,vec3};
+    let world=crate::World::for_exploration(42).unwrap();
+    for dt in [1./60., 1./30., 1./20.] {
+        let mut player=crate::movement::Player::spawn(&world);
+        let (yaw,_)=opening_angles(&world,player.eye());
+        let direction=vec3(yaw.sin(),0.,-yaw.cos()).cross(Vec3::Y);
+        let mut drop=0.;
+        let mut immersed=false;
+        let mut landed=false;
+        for _ in 0..(3./dt) as usize {
+            let before=player.position();player.tick_ordinary(&world,direction,false,dt);
+            let now=player.position();drop+=(before.y-now.y).max(0.);
+            for offset in [0.1,1.1] {
+                let c=(now+Vec3::Y*offset).floor().as_ivec3().to_array();
+                if matches!(world.block_at(c),Some(crate::BlockAt::Native(atomic_voxelgen::block::WATER,_))) { immersed=true; }
+            }
+            if crate::survival_app::dry_grounded(&player,&world) {
+                if drop>7. { assert!(!immersed,"fixture enters water");landed=true;break; }
+                drop=0.;immersed=false;
+            }
+        }
+        assert!(landed,"seed 42 no longer has the dry physical fall at dt={dt}");
+    }
+}

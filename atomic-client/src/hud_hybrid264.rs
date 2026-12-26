@@ -105,6 +105,34 @@ impl Hud {
             }
         }
     }
+    /// Display existing survival state. No assumed armor/air/timed status effects.
+    pub fn survival_meters(&self, screen: Vec2, s: f32, health: f32, food: i32) {
+        let bar_x = ((screen.x - 182. * s) / 2.).floor();
+        let bar_y = (screen.y - 23. * s).floor().max(0.);
+        let side = 9. * s;
+        let row_y = bar_y - 15. * s;
+        for i in 0..10 {
+            let h = pip(health, i);
+            let f = pip(food as f32, i);
+            self.stamp(
+                [
+                    "heart_normal_empty",
+                    "heart_normal_half",
+                    "heart_normal_full",
+                ][h],
+                Rect::new(bar_x + 8. * s * i as f32, row_y, side, side),
+            );
+            self.stamp(
+                ["food_empty", "food_half", "food_full"][f],
+                Rect::new(
+                    bar_x + 182. * s - side - 8. * s * i as f32,
+                    row_y,
+                    side,
+                    side,
+                ),
+            );
+        }
+    }
     fn digits(&self, kind: &str, text: &str, right: f32, y: f32, s: f32) {
         let d = 4. * s;
         let x = right - text.len() as f32 * d;
@@ -163,6 +191,11 @@ impl Notice {
             );
         }
     }
+}
+/// Health is tracked as points, so a surviving fraction remains visible as the last half-heart.
+fn pip(points: f32, position: u8) -> usize {
+    let whole = points.clamp(0., 20.).ceil() as i32;
+    (whole - 2 * i32::from(position)).clamp(0, 2) as usize
 }
 fn wear_step(wear: u16, total: u16) -> Option<u16> {
     if total == 0 || wear == 0 {
@@ -250,6 +283,15 @@ mod tests {
             assert_eq!(xp_view(total), Some((l, pts, cost)))
         }
         assert_eq!(xp_view(u64::MAX), None);
+        for (points, expected) in [
+            (20., [2, 2, 2, 2, 2, 2, 2, 2, 2, 2]),
+            (19., [2, 2, 2, 2, 2, 2, 2, 2, 2, 1]),
+            (16.1, [2, 2, 2, 2, 2, 2, 2, 2, 1, 0]),
+            (0.2, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            (0., [0; 10]),
+        ] {
+            assert_eq!(std::array::from_fn(|i| pip(points, i as u8)), expected);
+        }
         assert_eq!(wear_step(0, 59), None);
         assert_eq!(wear_step(0, 0), None);
         assert_eq!(wear_step(59, 59), Some(0));

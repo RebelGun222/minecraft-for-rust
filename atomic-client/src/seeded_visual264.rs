@@ -1,6 +1,19 @@
 //! Seeded-world presentation only. Source pin + licence: tools/seeded-terrain-art/README.md.
 use image::RgbaImage;
 use macroquad::prelude::*;
+/// Separate Atelier extension: original 64px color maps and ground-anchored
+/// cutouts, not modifications to the approved 207 cards or MIT donor atlas.
+pub(crate) const NATURE_PATHS: [&str;9] = [
+    "block/oak_leaves.png","block/water_still.png","block/poppy.png",
+    "block/dandelion.png","block/short_grass.png","block/fern.png",
+    "block/red_mushroom.png","block/brown_mushroom.png","block/sugar_cane.png",
+];
+pub(crate) fn nature_pixels(key:&str)->Option<RgbaImage>{
+    static SHEET:std::sync::OnceLock<RgbaImage>=std::sync::OnceLock::new();
+    let i=NATURE_PATHS.iter().position(|&path|path==key)? as u32;
+    let atlas=SHEET.get_or_init(||image::load_from_memory(include_bytes!("../assets/atelier/nature.png")).expect("compiled Atelier nature sheet").into_rgba8());
+    Some(image::imageops::crop_imm(atlas,i%3*64,i/3*64,64,64).to_image())
+}
 const ATLAS: &[u8] = include_bytes!("../assets/seeded-donor/natural-materials.png");
 pub fn surfaces() -> Vec<(u32, RgbaImage)> {
     let atlas = image::load_from_memory_with_format(ATLAS, image::ImageFormat::Png)
@@ -49,7 +62,8 @@ precision highp float;
 varying mediump vec2 uv;varying lowp vec4 tint;varying highp vec3 wp;varying mediump vec4 surface;
 uniform sampler2D Texture;uniform vec3 Eye;uniform float SceneTime;
 void main(){
- vec4 tex=texture2D(Texture,uv);if(tex.a<0.5)discard;
+ vec4 tex=texture2D(Texture,uv);if(surface.w<0.5 && tex.a<0.5)discard;
+ float alpha=1.0;
  vec3 base=tex.rgb*tint.rgb;
  if(surface.w>0.5){
   vec2 p=wp.xz;float t=SceneTime;
@@ -60,12 +74,23 @@ void main(){
   vec3 sun=normalize(vec3(0.34,0.82,0.45));
   float glint=pow(max(dot(R,sun),0.0),60.0)*sun.y;
   vec3 sky=mix(vec3(0.78,0.86,0.95),vec3(0.32,0.52,0.86),clamp(R.y*0.5+0.5,0.0,1.0))+vec3(glint);
-  float fresnel=min(0.5,0.02+0.98*pow(1.0-clamp(dot(-I,surface.xyz),0.0,1.0),5.0));
+  float fresnel=min(0.5,0.02+0.98*pow(1.0-clamp(abs(dot(-I,surface.xyz)),0.0,1.0),5.0));
   base=mix(base,sky,fresnel);
+  // Shallow water transmits the terrain pass beneath; in grazing light
+  // increased reflectance also increases coverage. No simulated depth.
+  alpha=mix(0.42,0.84,clamp(fresnel*1.7,0.0,1.0))*clamp(tex.a,0.55,1.0);
  }
- gl_FragColor=vec4(base,1.0);
+ gl_FragColor=vec4(base,alpha);
 }"#;
-pub fn terrain_material() -> macroquad::material::Material {
+pub struct TerrainMaterial {
+    opaque: macroquad::material::Material,
+    water: macroquad::material::Material,
+}
+pub fn terrain_material() -> TerrainMaterial {
+    TerrainMaterial { opaque: make_material(false), water: make_material(true) }
+}
+fn make_material(water:bool) -> macroquad::material::Material {
+    use macroquad::miniquad::{BlendFactor,BlendState,BlendValue,Equation};
     load_material(
         ShaderSource::Glsl {
             vertex: VERT,
@@ -73,7 +98,8 @@ pub fn terrain_material() -> macroquad::material::Material {
         },
         MaterialParams {
             pipeline_params: PipelineParams {
-                depth_write: true,
+                depth_write: !water,
+                color_blend: water.then(|| BlendState::new(Equation::Add,BlendFactor::Value(BlendValue::SourceAlpha),BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
                 depth_test: Comparison::LessOrEqual,
                 ..Default::default()
             },
@@ -129,7 +155,7 @@ pub fn background(camera: &Camera3D) {
 pub fn between(
     camera: &Camera3D,
     geometry: &[Mesh],
-    material: Option<&macroquad::material::Material>,
+    material: Option<&TerrainMaterial>,
 ) {
     if material.is_some() {
         set_default_camera();
@@ -137,21 +163,59 @@ pub fn between(
     }
     set_camera(camera);
     if let Some(m) = material {
-        m.set_uniform("Eye", camera.position);
-        m.set_uniform("SceneTime", (get_time() % 4096.) as f32);
-        gl_use_material(m);
-    }
-    for m in geometry {
-        draw_mesh(m);
-    }
-    if material.is_some() {
+        apply(&m.opaque,camera);
+        for mesh in geometry.iter().filter(|mesh|!is_water(mesh)){draw_mesh(mesh);}
         gl_use_default_material();
+    } else {
+        for mesh in geometry{draw_mesh(mesh);}
     }
 }
+fn is_water(mesh:&Mesh)->bool{mesh.vertices.first().is_some_and(|v|v.normal.w>0.5)}
+fn apply(mat:&macroquad::material::Material,camera:&Camera3D){
+    mat.set_uniform("Eye",camera.position);
+    mat.set_uniform("SceneTime",(get_time()%4096.) as f32);
+    gl_use_material(mat);
+}
+/// Draw only after opaque world objects / bodies and before the near-depth
+/// first person hand and overlays. Nearer dry objects already in the depth
+/// buffer occlude the water; submerged objects receive its surface tint.
+pub fn water_after_entities(camera:&Camera3D,geometry:&[Mesh],material:Option<&TerrainMaterial>){
+    let Some(m)=material else{return};
+    set_camera(camera);
+    apply(&m.water,camera);
+    let mut water:Vec<_>=geometry.iter().filter(|mesh|is_water(mesh)).map(|mesh|{
+        let center=mesh.vertices.iter().fold(Vec3::ZERO,|sum,v|sum+v.position)/mesh.vertices.len() as f32;
+        (center.distance_squared(camera.position),mesh)
+    }).collect();
+    water.sort_by(|a,b|b.0.total_cmp(&a.0));
+    for (_,mesh) in water{draw_mesh(mesh);}
+    gl_use_default_material();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use atomic_voxelgen::block as b;
+    #[test]
+    fn nature_extension_covers_real_ids_and_binary_grounded_cutouts() {
+        let ids=[b::LEAVES,b::WATER,b::POPPY,b::DANDELION,b::TALL_GRASS,b::FERN,b::RED_MUSHROOM,b::BROWN_MUSHROOM,b::SUGAR_CANE];
+        let mut distinct=std::collections::BTreeSet::new();
+        for (id,key) in ids.into_iter().zip(NATURE_PATHS) {
+            assert_eq!(crate::exploration264::surface_key(id),Some(key));
+            let tile=nature_pixels(key).unwrap();
+            assert_eq!(tile.dimensions(),(64,64));
+            assert!(distinct.insert(tile.as_raw().clone()));
+            assert!(tile.pixels().all(|p|p[3]==0||p[3]==255));
+            if b::is_plant(id){
+                let covered=tile.pixels().filter(|p|p[3]==255).count();
+                assert!((150..3500).contains(&covered),"{key} {covered}");
+                assert!((0..64).any(|x|tile.get_pixel(x,63)[3]==255),"floating plant {key}");
+                assert!((0..64).all(|y|tile.get_pixel(0,y)[3]==0&&tile.get_pixel(63,y)[3]==0),"clipped plant {key}");
+            }else{
+                assert!(tile.pixels().all(|p|p[3]==255),"{key}");
+            }
+        }
+    }
     #[test]
     fn exact_donor_rgba_and_distinct_natural_alpha() {
         use sha2::{Digest, Sha256};

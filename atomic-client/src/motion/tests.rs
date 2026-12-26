@@ -346,8 +346,32 @@ fn forward_backward_and_strafe_follow_real_displacement() {
 }
 
 #[test]
-fn empty_hand_stays_visible_during_jump_and_repeated_digging() {
+fn donor_hand_stays_at_least_partly_inside_foreground_during_normal_walk_and_mining() {
+    use macroquad::prelude::{vec3,Mat4};
+    let mut m=start();
+    assert_eq!(m.track,Track::Donor);
+    let mut i=input();
+    let proj=Mat4::perspective_rh_gl(70f32.to_radians(),16./9.,0.05,4.);
+    for n in 0..90 {
+        i.ticks=u16::from(n>0&&n%3==0);i.alpha=f64::from(n%3)/3.;
+        i.action=if n<30 {Action::Idle}else{Action::Mining};
+        i.grounded=!(44..66).contains(&n);
+        if i.ticks>0&&n<30 {i.feet+=Vec3::NEG_Z*0.11;}
+        let p=m.advance(i);
+        let mut lo=Vec3::splat(f32::INFINITY);let mut hi=Vec3::splat(f32::NEG_INFINITY);
+        for x in [-0.125,0.125]{for y in [-0.375,0.375]{for z in [-0.125,0.125]{
+          let q=p.grip.transform_point3(vec3(x,y,z));
+          assert!(q.is_finite() && q.z < -0.05);
+          let q=proj.project_point3(q);lo=lo.min(q);hi=hi.max(q);
+        }}}
+        assert!(lo.x<1.&&hi.x>-1.&&lo.y<1.&&hi.y>-1.,"donor frame {n}: {lo:?} {hi:?}");
+    }
+}
+
+#[test]
+fn authored_empty_hand_stays_visible_during_jump_and_repeated_digging() {
     let mut motion = start();
+    motion.track = Track::Authored; // preserve old presenter contract independently
     let mut i = input();
     i.action = Action::Mining;
     for n in 0..90 {

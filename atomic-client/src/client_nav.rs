@@ -74,7 +74,7 @@ pub struct ClientView {
 impl Default for ClientView {
     fn default() -> Self {
         Self {
-            fov_degrees: 45,
+            fov_degrees: 70,
             russian: false,
             menu_scale: 100,
             pause_menu: None,
@@ -106,7 +106,7 @@ mod tests {
             ..ClientView::default()
         }
         .camera(eye, look);
-        assert_eq!(existing.fovy, 45_f32.to_radians());
+        assert_eq!(existing.fovy, 70_f32.to_radians());
         assert_eq!(wide.fovy, 100_f32.to_radians());
         assert_eq!(existing.target, wide.target);
         let visible = Vec3::new(2., 2., -3.);

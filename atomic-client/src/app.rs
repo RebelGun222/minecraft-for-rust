@@ -48,6 +48,11 @@ fn visible_face_spans(
 ) -> [Option<[f32; 2]>; 2] {
     let own @ [low, high] = vertical_span(world, cell, SharedChannel::Visual);
     let next = std::array::from_fn(|i| cell[i] + normal[i]);
+    // Water is passable, so the solidity early-return below used to emit
+    // internal faces between neighboring water cells.
+    if let (Some(BlockAt::Native(a,_)),Some(BlockAt::Native(b,_)))=(world.block_at(cell),world.block_at(next)){
+        if atomic_voxelgen::block::is_water(a)&&atomic_voxelgen::block::is_water(b){return [None,None]}
+    }
     if !world.solid(next) || world.gate(next).is_some() {
         return [Some(own), None];
     }
@@ -588,10 +593,12 @@ pub async fn play_with_profile(
         let (camera, first_person) = avatar.camera(&world, pose, view, pos, forward);
         crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
         draw_gates(&world, &textures);
+        if terrain_shader.is_some() && !first_person {avatar.draw(pose, &textures, false);}
+        crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
         if let Some((cell, _)) = target {
             draw_target_outline(&world, cell);
         }
-        avatar.draw(pose, &textures, first_person);
+        if terrain_shader.is_none() || first_person {avatar.draw(pose, &textures, first_person);}
         set_default_camera();
         let (x, y) = (screen_width() / 2., screen_height() / 2.);
         if first_person {
@@ -713,6 +720,38 @@ fn slab_faces_draw_only_the_exposed_span() {
     assert_eq!(visible_face_spans(&w, a, [0, -1, 0]), [None, None]);
 }
 
+#[test]
+fn nature_water_real_seeds_have_exposed_surfaces_no_internal_faces_and_visible_bed() {
+    use atomic_voxelgen::block::WATER;
+    let normals=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    let mut totals=[0;3];
+    for seed in [42,43,-2026] {
+        let w=World::for_exploration(seed).unwrap();
+        for cell in w.cells() {
+            if !matches!(w.block_at(cell),Some(BlockAt::Native(WATER,_))) {continue}
+            for n in normals{
+                let neighbor=std::array::from_fn(|i|cell[i]+n[i]);
+                let spans=visible_face_spans(&w,cell,n);
+                match w.block_at(neighbor){
+                    Some(BlockAt::Native(WATER,_))=>{
+                        assert_eq!(spans,[None,None],"seed {seed:?}, cell {cell:?}");
+                        totals[0]+=1;
+                    }
+                    None=>{
+                        assert!(spans[0].is_some());
+                        totals[1]+=1;
+                    }
+                    Some(BlockAt::Legacy(_)) if n[1]==-1=>{
+                        assert!(visible_face_spans(&w,neighbor,[0,1,0])[0].is_some(),"water bed is hidden");
+                        totals[2]+=1;
+                    }
+                    _=>{}
+                }
+            }
+        }
+    }
+    assert!(totals.iter().all(|n|*n>0),"{totals:?}");
+}
 #[test]
 fn temporary_geology_mesh_uses_exposed_faces_not_buried_cubes() {
     let (mut w,_)=crate::survival::Survival::new_ordinary_v14().unwrap();

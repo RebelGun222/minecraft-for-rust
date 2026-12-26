@@ -5,7 +5,7 @@ use ::image::{Pixel, RgbaImage};
 use macroquad::prelude::*;
 use std::cell::RefCell;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Region {
     Head,
     Body,
@@ -27,6 +27,54 @@ impl Region {
             Self::LeftLeg => [16, 48, 4, 4, 12],
         }
     }
+}
+
+/// Original Atomic "Sienna Explorer" texture. Painted directly in the
+/// compatible cuboid net; no imported skin, Mojang pixels or armor silhouette.
+/// Same pixels are used for the head, bare hands and every external camera.
+pub(super) fn original_explorer() -> RgbaImage {
+    use ::image::Rgba;
+    let mut out=RgbaImage::new(64,64);
+    let skin=[182u8,117,88];
+    let shirt=[100,59,91]; let sleeve=[117,74,108];
+    let trousers=[64,69,83]; let boot=[62,44,42]; let hair=[53,29,25];
+    for region in [Region::Head,Region::Body,Region::RightArm,Region::LeftArm,Region::RightLeg,Region::LeftLeg] {
+        let [x,y,w,d,h]=region.net();
+        // top, bottom, right, front, left, back
+        for (face,ox,oy,fw,fh) in [(0,x+d,y,w,d),(1,x+d+w,y,w,d),
+          (2,x,y+d,d,h),(3,x+d,y+d,w,h),(4,x+d+w,y+d,d,h),(5,x+2*d+w,y+d,w,h)] {
+            for v in 0..fh {for u in 0..fw {
+                let c=match region {
+                    Region::Head => {
+                        if face==0 || face==5 || (v<=1 && face!=1)
+                          || ((face==2 || face==4) && v<=3) {hair}
+                        else if face==3 && v==3 && (u==1||u==2||u==5||u==6) {
+                            if u==1||u==6 {[225,211,188]} else {[58,44,27]}
+                        } else if face==3 && v==6 && (3..=4).contains(&u) {[105,61,52]}
+                        else if face==3 && (u==3||u==4) && v==4 {[198,128,95]}
+                        else {skin}
+                    }
+                    Region::Body => {
+                        if face==3 && v<3 && (2..=5).contains(&u) {
+                            if v==0 && (3..=4).contains(&u) {skin} else {[146,107,126]}
+                        } else if v==10 && u==4 && face==3 {[170,136,86]}
+                        else if v==10 {[72,50,49]} else {shirt}
+                    }
+                    Region::RightArm|Region::LeftArm => {
+                        if face==1 || (face>=2 && v>=7) {skin}
+                        else if face>=2 && v==6 {[143,102,135]} else {sleeve}
+                    }
+                    Region::RightLeg|Region::LeftLeg => {
+                        if face==1 || (face>=2 && v>=9) {boot} else {trousers}
+                    }
+                };
+                let delta=[-5i16,2,6,-1,-3][((u*3+v*5+face)%5) as usize];
+                let shaded=c.map(|q| (i16::from(q)+delta).clamp(0,255) as u8);
+                out.put_pixel(ox+u,oy+v,Rgba([shaded[0],shaded[1],shaded[2],255]));
+            }}
+        }
+    }
+    out
 }
 
 fn flatten(src: &RgbaImage) -> Option<RgbaImage> {
@@ -120,6 +168,17 @@ impl Skin {
 mod tests {
     use super::*;
     use ::image::Rgba;
+    #[test]
+    fn original_fallback_has_human_hands_face_and_no_metal_parts() {
+        let s=original_explorer();assert_eq!(s.dimensions(),(64,64));
+        let palm=s[(44,30)];let cuff=s[(44,23)];
+        assert!(palm[0]>160 && palm[0]>palm[1]+45 && palm[1]>palm[2]+20);
+        assert!(cuff[0]<140 && cuff[2]>100);
+        assert!(s[(10,11)][0]<100 && s[(8,12)][0]>160);
+        assert_eq!(s[(63,63)][3],0); // independent transparent optional overlays
+        assert_eq!(s[(32,0)][3],0);
+        assert!(flatten(&s).is_some());
+    }
     #[test]
     fn custom_sleeves_hat_and_left_arm_stay_independent() {
         let mut img = RgbaImage::new(64, 64);

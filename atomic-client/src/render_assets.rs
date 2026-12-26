@@ -306,6 +306,7 @@ fn shared_block_pixels(art: &ArtInput, key: &str) -> Option<Pixels> {
 fn shared_resolved(art: &ArtInput, key: &str) -> Option<Pixels> {
     shared_block_pixels(art, key)
         .or_else(|| resource(key))
+        .or_else(|| crate::seeded_visual264::nature_pixels(key).map(|rgba| Pixels { rgba, source: Source::Own }))
         .or_else(|| expansion_placeholder(key).map(|rgba| Pixels { rgba, source: Source::Placeholder }))
 }
 
@@ -629,6 +630,34 @@ impl GpuArt {
 #[cfg(test)]
 mod shared_tests {
     use super::*;
+    #[test]
+    fn nature_assets_use_the_default_resolver_without_overriding_local_pack() {
+        let home=tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join("textures/block")).unwrap();
+        let mut zip=ZipWriter::new(fs::File::create(home.path().join(crate::resource_packs::ARCHIVE_NAME)).unwrap());
+        zip.start_file("pack.mcmeta",SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"pack":{}}"#).unwrap();
+        for key in Key::SUPPORTED_FROM_PACK.into_iter().map(|k|k.relative_path()).chain(crate::seeded_visual264::NATURE_PATHS){
+            zip.start_file(format!("assets/minecraft/textures/{key}"),SimpleFileOptions::default()).unwrap();
+            zip.write_all(&rgba_png(77)).unwrap();
+        }
+        zip.finish().unwrap();
+        let art=ArtInput{root:Some(home.path().to_path_buf()),pack:Arc::new(LocalPack::scan(home.path()))};
+        for key in crate::seeded_visual264::NATURE_PATHS {
+            let default=shared_resolved(&ArtInput::default(),key).expect(key);
+            assert_eq!(default.source,Source::Own);
+            assert_eq!(default.rgba.dimensions(),(64,64));
+            let pack=shared_resolved(&art,key).unwrap();
+            assert_eq!(pack.source,Source::LocalPack);
+            assert_eq!(*pack.rgba.get_pixel(0,0),Rgba([77,37,91,255]));
+            let path=home.path().join("textures").join(key);
+            fs::write(&path,rgba_png(211)).unwrap();
+            let own=shared_resolved(&art,key).unwrap();
+            assert_eq!(own.source,Source::Own);
+            assert_eq!(*own.rgba.get_pixel(0,0),Rgba([211,37,91,255]));
+            fs::remove_file(path).unwrap();
+        }
+    }
     use image::{ImageOutputFormat, Rgba};
     use std::{
         fs,

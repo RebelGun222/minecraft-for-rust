@@ -11,6 +11,7 @@ publish = false
 [features]
 default = []
 integration-preview = []
+motion-evidence = ["atomic-client/motion-evidence"]
 
 [dependencies]
 atomic-client = { path = "../atomic-client" }
