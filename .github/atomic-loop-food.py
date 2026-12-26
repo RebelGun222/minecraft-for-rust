@@ -100,6 +100,58 @@ def stock_mushroom_crop(path, *, inventory=False):
             'sample_count':len(samples),'source_rgba_sha256':hashlib.sha256(source.tobytes()).hexdigest()}
 
 
+# Player::body uses a +/-0.3 horizontal extent. Sight prints four decimals;
+# expand by .0001 for the rounded-position uncertainty, never accept a
+# corner that could overlap a neighboring column. This is intentionally a
+# square footprint, not an arbitrary radial distance from its center.
+BODY_WITNESS_HALF = .3001
+
+
+def footprint_in_column(pose, cell):
+    px, _, pz = pose[:3]
+    x, _, z = cell
+    return all(math.floor(cx) == x and math.floor(cz) == z
+               for cx in (px-BODY_WITNESS_HALF, px+BODY_WITNESS_HALF)
+               for cz in (pz-BODY_WITNESS_HALF, pz+BODY_WITNESS_HALF))
+
+
+def settled_footprint(poses, cell, *, require_support_ray=True):
+    """Four fresh, stable native positions at the requested level.
+
+    A real downward ray must also see the supporting neighbor for the
+    final verdict. Turning the camera changes no world or player state.
+    """
+    poses = poses[-4:]
+    x, y, z = cell
+    return (len(poses)==4
+            and all(abs(p[1]-y)<.04 and footprint_in_column(p,cell) for p in poses)
+            and max(math.dist(p[:3],poses[-1][:3]) for p in poses)<.035
+            and (not require_support_ray or all(p[4]<-1.45 and tuple(p[5:])==(x,y-1,z)
+                                                for p in poses)))
+
+
+def step_heading(px, pz, cell, observed_step=None):
+    """Physical feedback for coarse native frame quanta near a column.
+
+    On slow Windows frames the smallest attempted key press can move .45
+    blocks. If a straight correction would overshoot both safe bounds, try
+    an angled W-only impulse whose measured-length projection can fit.
+    This is a camera/input choice; no direct pose/velocity edits.
+    """
+    x,_,z=cell;x+=.5;z+=.5
+    dx,dz=x-px,z-pz
+    heading=math.atan2(dx,-dz)%(2*math.pi)
+    d=math.hypot(dx,dz)
+    if observed_step is None or not (0.<d<.45 and observed_step>d):
+        return heading
+    def score(angle):
+        nx=px+observed_step*math.sin(angle)
+        nz=pz-observed_step*math.cos(angle)
+        return max(abs(nx-x),abs(nz-z)),math.hypot(nx-x,nz-z)
+    angles=[heading+math.radians(a) for a in (0,15,-15,25,-25,35,-35,45,-45,60,-60)]
+    return min(angles,key=score)%(2*math.pi)
+
+
 def run(gui,win,log,out,win32,nav):
     def lines():
         return log() if callable(log) else Path(log).read_text(encoding="utf8",errors="replace")
@@ -113,50 +165,58 @@ def run(gui,win,log,out,win32,nav):
         dx,dy,dz=x-px,y-py-1.62,z-pz
         nav.aim(math.atan2(dx,-dz)%(2*math.pi),math.atan2(dy,math.hypot(dx,dz)),cell)
     def supported_center(cell,seconds=9):
-        x,y,z=cell;x+=.5;z+=.5
+        # Verify actual support, not a plausible coordinate. The ray looks
+        # nearly vertically down at the exact neighbor, including on planks.
+        nav.aim(0.,-1.50)
         start=len(lines())
-        def stable():
-            poses=list(observations(lines()[start:]))[-4:]
-            return (len(poses)==4 and all(abs(p[1]-y)<.04 and abs(p[0]-x)<.17
-                      and abs(p[2]-z)<.17 for p in poses)
-                    and max(math.dist(p[:3],poses[-1][:3]) for p in poses)<.035)
-        # Four distinct native sight messages at the support level, x/z
-        # comfortably inside the cell (player has 0.3 half-width): this
-        # excludes a single apex sample or hanging over an adjacent high step.
-        nav.wait(stable,f"no stable grounded center samples for {cell}",seconds=seconds)
+        nav.wait(lambda:settled_footprint(list(observations(lines()[start:])),cell),
+                 f"no stable grounded footprint and support ray for {cell}",seconds=seconds)
     def walk(cell,settle=False):
         x,y,z=cell
         x+=.5;z+=.5
-        margin=.17 if settle else .24
+        observed_step=None
         for retry in range(18):
             px,py,pz,_,_=xyzo()
             dx,dz=x-px,z-pz
             d=math.hypot(dx,dz)
-            if d<margin and abs(py-y)<.14:
-                if settle:supported_center(cell)
+            in_column=footprint_in_column((px,py,pz),cell)
+            if settle and in_column and abs(py-y)<.04:
+                # The footprint may be at a legal noncentered position:
+                # actual Win32 z=12.6986 fits, while z=12.2512 does not.
+                # The exact level, fresh stable samples and downward ray
+                # remain mandatory for both the base and each pillar layer.
+                supported_center(cell)
                 return
-            # A small horizontal error alone is NOT convergence on a lower
-            # voxel. Windows was z=12.7106, y=18 over the z=13 high step,
-            # despite d=.2106<.24. The 0.3 half-body still overlaps its support.
-            # Walk physically to the center of the lower column, then let
-            # gravity settle there. Do not wait forever on the old ledge.
+            if not settle and d<.24 and abs(py-y)<.14:
+                return
             descending=py-y>.14
-            if d<margin and not descending:
+            if (not settle and d<.24 and not descending) or (settle and in_column and not descending and abs(py-y)<=.14):
                 time.sleep(.22)
                 continue
-            if descending and abs(dx)<.17 and abs(dz)<.17:
-                # Full 0.6-wide body is now inside the lower column.
-                # Let gravity act without oscillating across the center.
+            if descending and in_column:
+                # Four body corners are in the lower column, so allow the
+                # real gravity tick to settle. Never accept the old y=18
+                # ledge as the requested y=17, even if the center is close.
                 time.sleep(.42)
                 continue
-            nav.aim(math.atan2(dx,-dz)%(2*math.pi),0.)
+            heading=step_heading(px,pz,cell,observed_step if settle else None)
+            nav.aim(heading,0.)
             jump=y-py>.5
             if jump:nav.key("space",True)
             try:nav.press("w",seconds=min(.24,max(.04,d/4.5)))
             finally:
                 if jump:nav.key("space",False)
             if jump or descending:time.sleep(.45)
-            else:time.sleep(.10)
+            elif not settle:time.sleep(.10)
+            if settle:
+                # Use a NEW complete sight receipt after key release. A
+                # stale sample cannot steer the next reverse impulse.
+                start=len(lines())
+                q=nav.wait(lambda: (rows[-1] if (rows:=list(observations(lines()[start:]))) else None),
+                           f"no fresh released-movement pose for {cell}",seconds=5)
+                moved=math.hypot(q[0]-px,q[2]-pz)
+                if d<.45 and .045<=moved<=.65:
+                    observed_step=moved
         raise AssertionError(("ordinary waypoint not reached",cell,nav.pose()))
     def collect(cell,kind,route,offset=(.5,.5,.5)):
         for c in route:walk(c)
