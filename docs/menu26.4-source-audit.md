@@ -50,4 +50,27 @@ Native E2E must exercise first Esc, Options/back, Resume and Save/return on
 both OS using actual drawn controls. The opt-in Atomic menu frame receipt is
 solely a description of the rendered UI; no test-only action or injected world.
 Local Rust tests cover menu row geometry/action disabled-state and HUD
-notice filtering. No Java client runtime or full native combined test claimed.
+notice filtering. There is no paired Java 26.4 runtime reference.
+
+## Reviewed native menu evidence (not a stable release)
+Exact commit `f084758ceb17eb91c5963138a76dceb2e236da9a`:
+[Windows and Ubuntu menu-only native run 51993340566](https://github.com/RebelGun222/minecraft-for-rust/actions/runs/51993340566).
+Both launch the packaged application, press Play, and navigate the drawn client
+controls using physical desktop keyboard and mouse input. Each `menu-outcomes.json`
+reports 36 named captures. Both actually performed:
+
+* Singleplayer → Create New World (signed seed 2) → play → Pause → Options.
+* Language RU→EN→RU→EN; menu scale 100→115→85→100; E→I→E remap, with the
+  inventory actually opened and closed in the world using the selected key.
+* Resume and inspect actual world frames at FOV 80 and 70 with the selected
+  RU and EN language; Save and Quit, then select and reopen the same world.
+* Rename selected world; Re-create/Cancel, then create a different named save
+  with the same seed/mode; Delete/Cancel, then delete only the selected copy's
+  list entry. The original source `world.json` bytes remained unchanged.
+
+The ordinary native menu is confirmed on these two hosted desktops. This
+is not proof of Java save compatibility, graphics-driver parity on the user's
+PC, networking, unsupported menu entries, or every survival mechanism.
+The full gameplay acceptance gate and its independent per-route receipts are
+tracked separately from menu navigation; a passing menu job never approves a
+playtest binary by itself.
