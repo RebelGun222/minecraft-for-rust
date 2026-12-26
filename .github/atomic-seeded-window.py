@@ -326,18 +326,37 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 panel.open('pause','pause.settings','settings')
                 menu_picture('settings','pause-settings',settings_ids)
                 if mode=='survival':restore_inventory()
+                panel.open('settings','settings.graphics','graphics')
+                at=panel.click('graphics','graphics.fov');panel.wait('graphics',after=at)
+                assert options()['fov']==80
+                menu_picture('graphics','pause-fov80',('graphics.fov','graphics.done'))
+                panel.open('graphics','graphics.done','settings')
                 panel.open('settings','settings.language','language')
                 at=panel.click('language','language.ru');panel.wait('language',after=at,language='ru')
                 panel.open('language','language.done','settings',language='ru')
                 at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='ru')
                 menu_picture('pause','pause-ru',('pause.resume','pause.settings','pause.save_quit'))
+                at=panel.click('pause','pause.resume')
+                live_ru=f'Atomic world view presented: mode={mode} language=ru fov=80 menu_scale=100'
+                gui.wait_for(lambda:live_ru in lines()[at:],'live paused FOV/language did not actually present',35)
+                gui.frame(out,win,label+'-menu-live-ru-fov80')
+                nav.open_pause()
                 panel.open('pause','pause.settings','settings',language='ru')
+                panel.open('settings','settings.graphics','graphics')
+                assert options()['fov']==80
+                for fov in (90,100,110,30,40,45,50,60,70):
+                    at=panel.click('graphics','graphics.fov');panel.wait('graphics',after=at)
+                    assert options()['fov']==fov
+                panel.open('graphics','graphics.done','settings')
                 panel.open('settings','settings.language','language')
                 at=panel.click('language','language.en');panel.wait('language',after=at,language='en')
                 panel.open('language','language.done','settings',language='en')
                 at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='en')
                 assert options()==old,('pause settings did not restore saved preference',options(),old)
-                panel.click('pause','pause.resume')
+                at=panel.click('pause','pause.resume')
+                live_en=f'Atomic world view presented: mode={mode} language=en fov=70 menu_scale=100'
+                gui.wait_for(lambda:live_en in lines()[at:],'restored actual world camera/language did not present',35)
+                gui.frame(out,win,label+'-menu-live-en-fov70')
                 time.sleep(.35)
             if menu_only:
                 saved=nav.save_and_reopen()
@@ -346,12 +365,95 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert nav.reopens==1 and binding_file()=={"version":1,"bindings":{}}
                 assert options()==old
                 nav.save_and_quit()
+                # World management is intentionally confined to this independent
+                # --menu TemporaryDirectory. Never retire a real player save.
+                import hashlib
+                source_files=list(data.rglob('created/world-0001/world.json'))
+                assert len(source_files)==1
+                source=source_files[0].resolve()
+                assert source.is_relative_to(data.resolve()) and source.parent.name=='world-0001'
+                meta=source.with_name('meta.json');retired=source.with_name('retired-meta.json')
+                source_bytes=source.read_bytes();original_meta=meta.read_bytes()
+                assert json.loads(original_meta)=={'version':1,'name':name,'mode':mode}
+                assert not retired.exists()
+                panel.open('title','title.singleplayer','solo')
+                chosen=panel.choose_world(name)
+                assert chosen.control('solo.edit').enabled and chosen.control('solo.delete').enabled and chosen.control('solo.recreate').enabled
+                panel.open('solo','solo.edit','editworld')
+                assert panel.semantic('editworld','edit.name').detail==name
+                renamed='native-renamed-'+str(seed)
+                field('editworld','edit.name',renamed)
+                menu_picture('editworld','edit-rename',('edit.name','edit.save','edit.cancel'))
+                panel.open('editworld','edit.save','solo')
+                panel.choose_world(renamed)
+                renamed_meta=meta.read_bytes()
+                assert json.loads(renamed_meta)=={'version':1,'name':renamed,'mode':mode}
+                assert source.read_bytes()==source_bytes and not retired.exists()
+                def recreate_preview(prefix):
+                    panel.open('solo','solo.recreate','create')
+                    m=game_tab(panel.wait('create'))
+                    expect=renamed+' - Copy'
+                    assert m.control('create.name').detail==expect,('recreate name not prefilled',m.controls)
+                    assert m.control('create.mode').detail=='Survival'
+                    assert 'Normal' in m.control('create.difficulty').detail
+                    menu_picture('create',prefix+'-game',create_game)
+                    at=panel.click('create','create.tab.world')
+                    m=world_tab(panel.wait('create',after=at,predicate=lambda m:bool(m.control('create.seed'))))
+                    assert m.control('create.seed').detail==str(seed),('recreate seed differs',m.controls)
+                    assert 'Default' in m.control('create.worldtype').detail
+                    menu_picture('create',prefix+'-world',create_world)
+                    return expect
+                copy_name=recreate_preview('recreate-cancel')
+                panel.open('create','create.back','solo')
+                assert source.read_bytes()==source_bytes and meta.read_bytes()==renamed_meta
+                assert not list(data.rglob('created/world-0002/world.json'))
+                panel.choose_world(renamed)
+                assert recreate_preview('recreate-confirm')==copy_name
+                before=lines().count(f'Atomic seeded first frame: {seed} ')
+                at=panel.click('create','create.commit')
+                gui.wait_for(lambda:'Atomic client world: Survival' in lines()[at:],'recreated world did not play through ordinary UI',125)
+                event(f'Atomic seeded first frame: {seed} ',before+1)
+                copies=list(data.rglob('created/world-0002/world.json'))
+                assert len(copies)==1
+                copied=copies[0].resolve()
+                assert copied.is_relative_to(data.resolve()) and copied!=source
+                copied_meta=copied.with_name('meta.json')
+                assert json.loads(copied_meta.read_bytes())=={'version':1,'name':copy_name,'mode':mode}
+                clone=json.loads(copied.read_bytes())
+                assert clone['version']==17 and clone['world']['terrain']['seed']==seed
+                assert not clone['world']['terrain'].get('removed',[]) and not any(clone['slots'])
+                assert source.read_bytes()==source_bytes and meta.read_bytes()==renamed_meta
+                at=panel.mark();gui.press('Escape');panel.wait('pause',after=at)
+                menu_picture('pause','copy-pause',('pause.resume','pause.save_quit'))
+                panel.open('pause','pause.save_quit','title')
+                copy_world_bytes=copied.read_bytes();copy_meta_bytes=copied_meta.read_bytes()
+                panel.open('title','title.singleplayer','solo')
+                panel.choose_world(renamed,require_single=False)
+                panel.open('solo','solo.delete','deleteconfirm')
+                menu_picture('deleteconfirm','delete-cancel',('delete.info','delete.cancel','delete.confirm'))
+                panel.open('deleteconfirm','delete.cancel','solo')
+                assert source.read_bytes()==source_bytes and meta.read_bytes()==renamed_meta and not retired.exists()
+                assert copied.read_bytes()==copy_world_bytes and copied_meta.read_bytes()==copy_meta_bytes
+                panel.choose_world(renamed,require_single=False)
+                panel.open('solo','solo.delete','deleteconfirm')
+                menu_picture('deleteconfirm','delete-confirm',('delete.info','delete.cancel','delete.confirm'))
+                panel.open('deleteconfirm','delete.confirm','solo')
+                final_list=panel.wait('solo',predicate=lambda m:[c.label for c in m.controls if c.id.startswith('solo.world.')]==[copy_name])
+                assert not meta.exists() and json.loads(retired.read_bytes())==json.loads(renamed_meta)
+                assert source.read_bytes()==source_bytes
+                assert copied.read_bytes()==copy_world_bytes and copied_meta.read_bytes()==copy_meta_bytes
+                menu_picture('solo','retired-original-copy-intact',('solo.create','solo.play'))
+                world_manage={'renamed':renamed,'source_world_sha256':hashlib.sha256(source_bytes).hexdigest(),
+                              'recreated_name':copy_name,'recreated_seed':seed,'recreated_mode':mode,
+                              'copy_world_sha256':hashlib.sha256(copy_world_bytes).hexdigest(),
+                              'recreate_cancel_preserved':True,'delete_cancel_preserved':True,'retired_only_selected_metadata':True}
+                panel.open('solo','solo.back','title')
                 title_contract(menu_picture('title','final-title',title_ids))
                 receipt={'source':'ordinary physical native launcher Play, visible rendered controls, no injected game actions',
                          'host':'Windows' if WIN else 'Linux','seed':seed,'name':name,
                          'language_roundtrip':['ru','en','ru','en'],'graphics_scale_roundtrip':[100,115,85,100],
-                         'inventory_bind_roundtrip':['e','i','e'],'native_reopens':nav.reopens,
-                         'saved_world_version':saved['version'],'frames':panel.proofs}
+                         'inventory_bind_roundtrip':['e','i','e'],'live_world_view_receipts':[live_ru,live_en],'native_reopens':nav.reopens,
+                         'saved_world_version':saved['version'],'managed_worlds':world_manage,'frames':panel.proofs}
                 (out/'menu-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
                 print('Native ordinary menu route',json.dumps(receipt,ensure_ascii=True),flush=True)
                 return
