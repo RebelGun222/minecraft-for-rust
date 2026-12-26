@@ -583,6 +583,15 @@ pub(crate) const OPTIONAL_SURFACES: &[(u16, &str)] = &[
     (b::WATER, "block/water_still.png"),
     (b::SNOW, "block/snow.png"),
     (b::GRAVEL, "block/gravel.png"),
+    (b::POPPY, "block/poppy.png"),
+    (b::DANDELION, "block/dandelion.png"),
+    (b::TALL_GRASS, "block/short_grass.png"),
+    (b::FERN, "block/fern.png"),
+    (b::RED_MUSHROOM, "block/red_mushroom.png"),
+    (b::BROWN_MUSHROOM, "block/brown_mushroom.png"),
+    (b::SUGAR_CANE, "block/sugar_cane.png"),
+    (b::ICE, "block/ice.png"),
+    (b::LAVA, "block/lava_still.png"),
 ];
 pub(crate) fn surface_key(id: u16) -> Option<&'static str> {
     OPTIONAL_SURFACES.iter().find(|e| e.0 == id).map(|e| e.1)

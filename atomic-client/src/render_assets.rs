@@ -457,6 +457,7 @@ pub(crate) struct GpuArt {
     icons: HashMap<Key, (Sprite, Source)>,
     equipment: HashMap<&'static str, Sprite>,
     sprite_batch: std::cell::RefCell<crate::motion::relief::Batch>,
+    native_tiles: HashMap<u32,usize>,
     shared: HashMap<&'static str, usize>,
 }
 // A QA-only receipt of the actual decoded pixels handed to the native renderer.
@@ -506,6 +507,7 @@ impl GpuArt {
                 let pixels = equipment_pixels(art, path)?;
                 Some((id, Sprite::new(&pixels.rgba)))
             }).collect(),
+            native_tiles: HashMap::new(),
             shared: HashMap::new(),
             sprite_batch: std::cell::RefCell::new(crate::motion::relief::Batch::new()),
         }
@@ -557,20 +559,30 @@ impl GpuArt {
         gpu
     }
 
+    /// Only constructed for generated worlds. Older saves and lesson modes keep their own atlas.
+    pub fn load_native_tiles(&mut self){
+        for (tile,pixels) in crate::seeded_visual264::surfaces(){
+            let index=self.blocks.len(); self.blocks.push((app::upload(&pixels),Source::LicensedDonor)); self.native_tiles.insert(tile,index);
+        }
+        if std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1"){
+            eprintln!("Atomic native tiles uploaded: {} MIT terrain tiles", self.native_tiles.len());
+        }
+    }
     /// The returned index matches `surfaces()` for this art instance.
     pub fn shared_face(&self, key: &str) -> Option<(usize, &Texture2D, Source)> {
         let index = *self.shared.get(key)?;
         let (texture, source) = self.blocks.get(index)?;
         Some((index, texture, *source))
     }
-    /// Never substitute a named Java material for an unmapped donor cell. Until authored
-    /// artwork exists for it, render the donor's supplied colour with a neutral texel.
-    pub fn native_face(&self,id:u16,dir:Cell)->(usize,&Texture2D,[f32;3]){
+    /// Preserve existing authored/selected art; prefer the real MIT donor tile over its preview swatch.
+    pub fn native_face(&self,id:u16,state:u8,dir:Cell)->(usize,&Texture2D,[f32;3]){
         if let Some(key)=crate::exploration264::surface_key(id) {
             if let Some((i,tex,Source::Own|Source::LocalPack))=self.shared_face(key) {
                 return (i,tex,[1.;3])
             }
         }
+        let tile=if atomic_voxelgen::block::is_plant(id){atomic_voxelgen::block::crop_tile(id,state)}else{atomic_voxelgen::block::face_tile(id,dir)};
+        if let Some(&i)=self.native_tiles.get(&tile){return (i,&self.blocks[i].0,[1.;3])}
         let i=SURFACES.len();(i,&self.blocks[i].0,atomic_voxelgen::block::face_color(id,dir))
     }
     pub fn surfaces(&self) -> impl Iterator<Item = &Texture2D> {

@@ -78,6 +78,9 @@ def run(exe,out,seed,mode):
             if mode=='survival':btn(1)
             gui.frame(out,win,label+'-create');btn(8)
             event('Atomic client world: '+mode.title());event(f'Atomic seeded first frame: {seed} ')
+            event('Atomic native tiles uploaded:'); event('Atomic seeded cross-plants drawn:')
+            meshcounts=[int(l.rsplit(':',1)[1]) for l in lines().splitlines() if l.startswith('Atomic seeded cross-plants drawn:')]
+            assert any(n>0 for n in meshcounts),meshcounts
             gui.frame(out,win,label+'-spawn')
             # Occupancy in a save cannot prove the player sees a landscape. Reject monochrome worlds,
             # using a rectangle that excludes the hand, reticle and HUD; never modify the images.

@@ -53,6 +53,7 @@ pub fn allowed([x, y, z]: Cell) -> bool {
 
 pub mod controls264;
 mod exploration264;
+mod seeded_visual264;
 pub mod bulk_catalog;
 mod catalog;
 pub mod catalog_inventory;

@@ -1041,13 +1041,15 @@ pub async fn play_with_profile(
             None
         }
     });
-    let textures = if practice {
+    let mut textures = if practice {
         GpuArt::new(&art, legacy.as_ref())
     } else {
         GpuArt::new_with_ordinary_shared(&art, legacy.as_ref())
     };
     let mut icon = hotbar::icon_mesh();
     let mut drop_sprites = Vec::new();
+    if world.terrain.is_some(){textures.load_native_tiles();}
+    let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
     let mut geometry = app::mesh(&world, &textures);
     let mut player = Player::for_opened_world(&world);
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
@@ -1426,10 +1428,7 @@ pub async fn play_with_profile(
             active, held: in_hand(&state, selected), action, ticks, alpha: tick_carry,
         });
         let (camera, first_person) = avatar.camera(&world, pose, view, eye, look);
-        set_camera(&camera);
-        for m in &geometry {
-            draw_mesh(m);
-        }
+        crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
         app::draw_gates(&world, &textures);
         crate::motion::draw_drops(&state.drops, &textures, &camera, &mut drop_sprites);
         if let Some((cell, _)) = target {

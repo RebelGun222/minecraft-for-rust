@@ -166,6 +166,7 @@ const AMBIENT: [[f32; 3]; 4] = [
 
 pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
     let mut result = Vec::new();
+    let mut cross_count=0;
     let new_mesh = |tex: &Texture2D| Mesh {
         vertices: Vec::new(),
         indices: Vec::new(),
@@ -209,6 +210,17 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
         if matches!(block, BlockAt::Legacy(crate::Material::OakFenceGate)) {
             continue;
         }
+        if let BlockAt::Native(id,state)=block{if atomic_voxelgen::block::is_plant(id){
+            cross_count+=1;
+            let (index,tex,_)=textures.native_face(id,state,[0,1,0]);
+            let m=&mut buckets[index];if m.vertices.len()>=800{result.push(std::mem::replace(m,new_mesh(tex)));}
+            for q in crate::seeded_visual264::cross([x,y,z]){
+                let base=m.vertices.len() as u16;
+                for (point,(u,v)) in q.into_iter().zip(crate::seeded_visual264::CROSS_UV){
+                    m.vertices.push(Vertex::new2(point,vec2(u,v),WHITE));
+                }m.indices.extend([base,base+1,base+2,base,base+2,base+3]);
+            }continue;
+        }}
         let axis = world.wood_axis([x, y, z]).unwrap_or_default();
         let along = axis.component();
         for (dir, corners, light) in faces {
@@ -217,7 +229,7 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
                 continue;
             }
             let (index, texture, [red, green, blue]) = match block {
-                BlockAt::Native(id,_) => textures.native_face(id,dir),
+                BlockAt::Native(id,state) => textures.native_face(id,state,dir),
                 BlockAt::Legacy(kind) => {
                     let (i, tex, source) = textures.face(kind, dir, axis);
                     (i, tex, face_tint(kind, source))
@@ -262,17 +274,20 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
                          crate::atelier264::grass_colour(x+p[0] as i32,z+p[2] as i32))
                     } else {(uv,[1.;3])};
                     occlusion[i] = corner_occlusion(world, position, dir, p);
-                    let [ar, ag, ab] = AMBIENT[occlusion[i]];
-                    m.vertices.push(Vertex::new2(
+                    let [ar, ag, ab] = if world.terrain.is_some(){ [[1.;3],[0.80;3],[0.62;3],[0.45;3]][occlusion[i]] }else{ AMBIENT[occlusion[i]] };
+                    let mut vertex=Vertex::new2(
                         position,
                         vec2(uv.0, uv.1),
                         Color::new(light * red*r*ar, light * green*g*ag, light * blue*b*ab, 1.),
-                    ));
+                    );
+                    if matches!(block,BlockAt::Native(atomic_voxelgen::block::WATER,_)){vertex.normal=vec4(dir[0] as f32,dir[1] as f32,dir[2] as f32,1.);}
+                    m.vertices.push(vertex);
                 }
                 m.indices.extend(face_indices(base, occlusion));
             }
         }
     }
+    if world.terrain.is_some() && std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1"){eprintln!("Atomic seeded cross-plants drawn: {cross_count}");}
     result.extend(buckets.into_iter().filter(|m| !m.vertices.is_empty()));
     result
 }
@@ -391,7 +406,7 @@ pub async fn play_with_profile(
             None
         }
     });
-    let textures = GpuArt::new_with_shared(&art, legacy.as_ref());
+    let mut textures = GpuArt::new_with_shared(&art, legacy.as_ref());
     let mut palette = Palette::new();
     let mut selected = 0;
     let mut last_selection = None;
@@ -403,6 +418,8 @@ pub async fn play_with_profile(
     use crate::controls264::Action as Bind;
     let mut tick_carry = 0_f64;
     let mut captured = false;
+    if world.terrain.is_some(){textures.load_native_tiles();}
+    let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
     let mut geometry = mesh(&world, &textures);
     let mut probe=crate::exploration264::FrameProbe::new(&world);
     loop {
@@ -574,10 +591,7 @@ pub async fn play_with_profile(
             active, held: palette.slots[selected].map(Held::from), action, ticks, alpha: tick_carry,
         });
         let (camera, first_person) = avatar.camera(&world, pose, view, pos, forward);
-        set_camera(&camera);
-        for m in &geometry {
-            draw_mesh(m);
-        }
+        crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
         draw_gates(&world, &textures);
         if let Some((cell, _)) = target {
             draw_target_outline(&world, cell);
