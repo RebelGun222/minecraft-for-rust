@@ -242,7 +242,11 @@ mod tests {
             assert!((volume - expected).abs() < 1e-5, "{path}");
             count += 1;
         }
-        assert_eq!(count, 69);
+        // Cover every original held-item relief, plus both newly visible food assets.
+        for p in ["item/mushroom_stew.png","item/bowl.png"] {
+            assert!(resources::paths().any(|path| path == p), "absent real inventory icon: {p}");
+        }
+        assert_eq!(count, 69 + 2);
     }
 
     #[test]
