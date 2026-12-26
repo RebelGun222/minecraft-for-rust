@@ -4,7 +4,7 @@ use super::{Held, Pose};
 use crate::{
     Axis, Material,
     catalog::{Item, catalog},
-    render_assets::{GpuArt, face_tint},
+    render_assets::{GpuArt, face_tint, item_block},
     shared_cubes::Face,
 };
 use macroquad::prelude::*;
@@ -141,6 +141,59 @@ fn block(pose: Mat4, art: &GpuArt, material: Material, slab: bool) {
     });
 }
 
+fn stack_model(item: Item) -> Option<Held> {
+    if item == Item::CobblestoneSlab {
+        return Some(Held::Stack(item));
+    }
+    Some(match item_block(item)? {
+        crate::BlockAt::Legacy(material) => Held::Legacy(material),
+        crate::BlockAt::Shared(cube) => Held::Shared(cube),
+    })
+}
+
+// World-space items use the same cutouts as the slot and hand. The default
+// shader also writes depth through transparent pixels, so draw solids first
+// and order the camera-facing cutouts back to front, without editing drops.
+pub(crate) fn draw_drops(
+    drops: &[crate::survival::Drop],
+    art: &GpuArt,
+    camera: &Camera3D,
+    sprites: &mut Vec<(f32, Vec3, Item)>,
+) {
+    sprites.clear();
+    let forward = (camera.target - camera.position).normalize();
+    let right = forward.cross(camera.up).normalize();
+    let down = forward.cross(right);
+    for d in drops {
+        let pos = Vec3::from_array(d.cell.map(|v| v as f32 + 0.5));
+        let depth = (pos - camera.position).dot(forward);
+        if depth < -0.25 {
+            continue;
+        }
+        if let Some(model) = stack_model(d.item) {
+            let pose = Mat4::from_translation(pos) * Mat4::from_scale(Vec3::splat(0.23));
+            display_item(pose, model, art);
+        } else {
+            sprites.push((depth, pos, d.item));
+        }
+    }
+    sprites.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    for &(_, pos, item) in sprites.iter() {
+        if let Some(tex) = art.item_sprite(item) {
+            draw_affine_parallelogram(
+                pos - (right + down) * 0.15,
+                down * 0.30,
+                right * 0.30,
+                Some(tex),
+                WHITE,
+            );
+        } else {
+            // An unillustrated registry item must not impersonate oak.
+            draw_cube(pos, Vec3::splat(0.18), None, LIGHTGRAY);
+        }
+    }
+}
+
 fn display_item(pose: Mat4, item: Held, art: &GpuArt) {
     match item {
         Held::Legacy(mat) => block(pose, art, mat, false),
@@ -152,11 +205,9 @@ fn display_item(pose: Mat4, item: Held, art: &GpuArt) {
         Held::Stack(Item::CobblestoneSlab) => block(pose, art, Material::Cobblestone, true),
         Held::Stack(item) => {
             let def = catalog().item(item);
-            if let Some(mat) = def.place {
-                block(pose, art, mat, false);
-            } else if let Some(cube) = crate::ordinary_shared264::cube(&def.java_key) {
-                display_item(pose, Held::Shared(cube), art);
-            } else if let Some(tex) = art.item(item) {
+            if let Some(model) = stack_model(item) {
+                display_item(pose, model, art);
+            } else if let Some(tex) = art.item_sprite(item) {
                 // Existing item cutouts follow the wrist in 3D. Their alpha is
                 // rendered after the glove, rather than carving out its depth.
                 let span = if def.durability > 0 { 1.95 } else { 1.28 };

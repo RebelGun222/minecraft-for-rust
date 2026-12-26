@@ -1,5 +1,6 @@
 //! Original authored textures, baked into a single executable. Each crop is uploaded
 //! as its own GPU texture (no atlas bleed at edges); the decoded atlas is shared.
+pub(crate) mod resources;
 use image::RgbaImage;
 use std::sync::OnceLock;
 pub(crate) const SURFACES: &str = include_str!("../assets/atelier/keys.txt");

@@ -208,6 +208,16 @@ pub(crate) fn draw_icon(
     center: Vec2,
     side: f32,
 ) {
+    draw_block_icon(mesh, textures, crate::BlockAt::Legacy(kind), center, side);
+}
+
+pub(crate) fn draw_block_icon(
+    mesh: &mut Mesh,
+    textures: &GpuArt,
+    block: crate::BlockAt,
+    center: Vec2,
+    side: f32,
+) {
     let rim = [
         vec2(0., -0.5),
         vec2(0.5, -0.24),
@@ -220,12 +230,27 @@ pub(crate) fn draw_icon(
     let uv = [vec2(0., 0.), vec2(1., 0.), vec2(1., 1.), vec2(0., 1.)];
     for (corners, normal, light) in [
         ([5, 6, 3, 4], [-1, 0, 0], 0.86),
-        ([6, 1, 2, 3], [0, 0, 1], 0.67),
+        ([6, 1, 2, 3], [0, 0, -1], 0.77),
         ([0, 1, 6, 5], [0, 1, 0], 1.),
     ] {
-        let (_, tex, source) = textures.face(kind, normal, Axis::Y);
+        let (tex, [r, g, b]) = match block {
+            crate::BlockAt::Legacy(kind) => {
+                // Show the opening on the visible face of each station.
+                let (_, tex, source) = textures.face(kind, normal, Axis::Y);
+                (tex, face_tint(kind, source))
+            }
+            crate::BlockAt::Shared(cube) => {
+                use crate::shared_cubes::Face;
+                let face = match normal {
+                    [-1, 0, 0] => Face::NegativeX,
+                    [0, 0, -1] => Face::NegativeZ,
+                    _ => Face::PositiveY,
+                };
+                let Some((_, tex, _)) = textures.shared_face(cube.texture(face)) else { return };
+                (tex, [1.; 3])
+            }
+        };
         mesh.texture = Some(tex.clone());
-        let [r, g, b] = face_tint(kind, source);
         let color = Color::new(r * light, g * light, b * light, 1.);
         for ((vertex, i), uv) in mesh.vertices.iter_mut().zip(corners).zip(uv) {
             *vertex = Vertex::new2((center + rim[i] * side).extend(0.), uv, color);

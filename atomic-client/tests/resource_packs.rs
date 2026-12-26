@@ -204,8 +204,8 @@ fn existing_own_exact_pixels_win_and_placeholder_alias_cannot_hide_ore() {
     assert_eq!(exact.source, Source::Own);
     // Stock Atomic art remains authoritative over an optional pack alias. Both
     // legacy and new authored material are pinned; user-provided exact pixels still win.
-    assert_eq!(exact.rgba.dimensions(), (32,32));
-    assert_eq!(format!("{:x}", Sha256::digest(exact.rgba.as_raw())), "485e941096c894752e667f353f07d244760b2df62f88fc0b4282f0976b753e5c");
+    assert_eq!(exact.rgba.dimensions(), (64,64));
+    assert_eq!(format!("{:x}", Sha256::digest(exact.rgba.as_raw())), "c9dee61b0f7d4522017577f945c982614560127148bf7eea7416af95af5e4ec7");
     let old_source=image::load_from_memory(Tile::Stone.png()).unwrap().into_rgba8();
     assert_eq!(old_source.dimensions(),(16,16));
     let local = block_pixels(&input, None, Key::CoalOre);
@@ -214,21 +214,21 @@ fn existing_own_exact_pixels_win_and_placeholder_alias_cannot_hide_ore() {
     assert_eq!(face_tint(Material::CoalOre, local.source), [1.0; 3]);
     let fallback = block_pixels(&input, None, Key::IronOre);
     // Blank stone is no longer a valid fallback for an unpainted iron vein.
-    // The pinned MIT reference hash is from the unmodified donor painter.
+    // Pin the decoded stone, ore and drop separately to catch atlas transpositions.
     use sha2::{Digest, Sha256};
-    assert_eq!(fallback.source, Source::LicensedDonor);
-    assert_eq!(fallback.rgba.dimensions(), (16, 16));
+    assert_eq!(fallback.source, Source::Own);
+    assert_eq!(fallback.rgba.dimensions(), (64, 64));
     assert_ne!(fallback.rgba, exact.rgba);
-    assert_eq!(format!("{:x}", Sha256::digest(fallback.rgba.as_raw())), "5a92fb970497b97ea11ac42f057c84ae93ff42296e1e3152313afb7541ba52f4");
+    assert_eq!(format!("{:x}", Sha256::digest(fallback.rgba.as_raw())), "531a7c8aa3488efcb923b20b2b8d88d9ebedbb5d7787538ce87627d579ed3932");
     assert_eq!(face_tint(Material::IronOre, fallback.source), [1.0; 3]);
     assert_eq!(
         icon_pixels(&input, Key::Stick).unwrap().rgba,
         pixels(32, 32, 117)
     );
     let raw = icon_pixels(&input, Key::RawIron).unwrap();
-    assert_eq!(raw.source, Source::LicensedDonor);
-    assert_eq!(raw.rgba.dimensions(), (16, 16));
-    assert_eq!(format!("{:x}", Sha256::digest(raw.rgba.as_raw())), "c23d94c33d270d2f1332f6b8fe60b679ec47e655692e8b121608e8dd1fe71b98");
+    assert_eq!(raw.source, Source::Own);
+    assert_eq!(raw.rgba.dimensions(), (64, 64));
+    assert_eq!(format!("{:x}", Sha256::digest(raw.rgba.as_raw())), "51d2f3d537c6432231421da2336e30df39104068229c98edc978cafe25dd063a");
     let own = dir
         .path()
         .join("textures")

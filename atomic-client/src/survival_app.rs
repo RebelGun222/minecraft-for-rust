@@ -13,7 +13,7 @@ use crate::{
     movement::Player,
     motion::{Action as MotionAction, Held, Input as MotionInput, Motion},
     read_texture,
-    render_assets::{ArtInput, GpuArt, face_tint},
+    render_assets::{ArtInput, GpuArt, item_block},
     survival::{Mining, Stack, Station, Survival},
 };
 use macroquad::prelude::*;
@@ -173,16 +173,9 @@ fn draw_hud_line(text:&str, short:&str, y:f32, color:Color, font:Option<&Font>) 
 }
 
 fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &mut Mesh) {
-    if let Some(cube) = crate::ordinary_shared264::cube(
-        catalog().item(stack.item).java_key.as_str(),
-    )
-    .filter(|cube| {
-        textures
-            .shared_face(cube.texture(crate::shared_cubes::Face::PositiveY))
-            .is_some()
-    }) {
-        crate::creative_palette::draw_texture(cube, textures, center, side);
-    } else if let Some(tex) = textures.item(stack.item) {
+    if let Some(block) = item_block(stack.item) {
+        hotbar::draw_block_icon(icon, textures, block, center, side);
+    } else if let Some(tex) = textures.item_sprite(stack.item) {
         if let Some([r,g,b])=textures.item_backdrop(stack.item) {
             // This is a separate UI backing, not an edit to the donor sprite.
             let plate=side*0.75;
@@ -211,8 +204,6 @@ fn draw_stack(stack: Stack, center: Vec2, side: f32, textures: &GpuArt, icon: &m
                 ..Default::default()
             },
         );
-    } else if let Some(material) = catalog().item(stack.item).place {
-        hotbar::draw_icon(icon, textures, material, center, side);
     } else {
         let q = side * 0.43;
         let wood = Color::from_rgba(161, 110, 65, 255);
@@ -1027,6 +1018,7 @@ pub async fn play_with_art_and_font(
         GpuArt::new_with_ordinary_shared(&art, legacy.as_ref())
     };
     let mut icon = hotbar::icon_mesh();
+    let mut drop_sprites = Vec::new();
     let mut geometry = app::mesh(&world, &textures);
     let mut player = Player::spawn(&world);
     let (mut yaw, mut pitch) = (0_f32, -0.55_f32);
@@ -1391,46 +1383,13 @@ pub async fn play_with_art_and_font(
             feet: player.position(), yaw, pitch, flying: player.flying, grounded: supported,
             active, held: in_hand(&state, selected), action, ticks, alpha: tick_carry,
         });
-        set_camera(&pose.camera(view, eye, look));
+        let camera = pose.camera(view, eye, look);
+        set_camera(&camera);
         for m in &geometry {
             draw_mesh(m);
         }
         app::draw_gates(&world, &textures);
-        for d in &state.drops {
-            let pos = Vec3::from_array(d.cell.map(|v| v as f32 + 0.5));
-            if let Some(cube) =
-                crate::ordinary_shared264::cube(catalog().item(d.item).java_key.as_str())
-            {
-                if let Some((_, texture, _)) =
-                    textures.shared_face(cube.texture(crate::shared_cubes::Face::PositiveY))
-                {
-                    draw_cube(pos, Vec3::splat(0.23), Some(texture), WHITE);
-                    continue;
-                }
-            }
-            let (material, color) = match d.item {
-                Item::Coal => (Material::Stone, Color::from_rgba(58, 65, 84, 255)),
-                Item::RawIron => (Material::Stone, Color::from_rgba(198, 133, 98, 255)),
-                Item::CobblestoneSlab => (Material::Cobblestone, WHITE),
-                _ => (
-                    catalog().item(d.item).place.unwrap_or(Material::Wood),
-                    WHITE,
-                ),
-            };
-            let (_, texture, source) = textures.face(material, [0, 0, 1], Axis::Y);
-            let color = if d.item.is_compacted() {
-                let [r, g, b] = face_tint(material, source);
-                Color::new(r, g, b, 1.)
-            } else {
-                color
-            };
-            let size = if d.item == Item::CobblestoneSlab {
-                vec3(0.23, 0.12, 0.23)
-            } else {
-                Vec3::splat(0.23)
-            };
-            draw_cube(pos, size, Some(texture), color);
-        }
+        crate::motion::draw_drops(&state.drops, &textures, &camera, &mut drop_sprites);
         if let Some((cell, _)) = target {
             app::draw_target_outline(&world, cell);
         }

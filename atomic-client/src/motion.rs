@@ -2,6 +2,7 @@
 //! clock, loot randomness or serialized avatar state belong in this module.
 
 mod render;
+pub(crate) use render::draw_drops;
 mod rustcraft;
 #[cfg(test)]
 mod tests;
