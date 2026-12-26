@@ -249,8 +249,8 @@ minecraft:sandstone	no-dedicated-stock-icon
 minecraft:chiseled_sandstone	no-dedicated-stock-icon
 minecraft:cut_sandstone	no-dedicated-stock-icon
 minecraft:cobweb	no-dedicated-stock-icon
-minecraft:short_grass	no-dedicated-stock-icon
-minecraft:fern	no-dedicated-stock-icon
+minecraft:short_grass	original-nature-cutout
+minecraft:fern	original-nature-cutout
 minecraft:bush	no-dedicated-stock-icon
 minecraft:red_shrub	no-dedicated-stock-icon
 minecraft:azalea	no-dedicated-stock-icon
@@ -309,11 +309,11 @@ minecraft:brown_wool_slab	no-dedicated-stock-icon
 minecraft:green_wool_slab	no-dedicated-stock-icon
 minecraft:red_wool_slab	no-dedicated-stock-icon
 minecraft:black_wool_slab	no-dedicated-stock-icon
-minecraft:dandelion	no-dedicated-stock-icon
+minecraft:dandelion	original-nature-cutout
 minecraft:golden_dandelion	no-dedicated-stock-icon
 minecraft:open_eyeblossom	no-dedicated-stock-icon
 minecraft:closed_eyeblossom	no-dedicated-stock-icon
-minecraft:poppy	no-dedicated-stock-icon
+minecraft:poppy	original-nature-cutout
 minecraft:blue_orchid	no-dedicated-stock-icon
 minecraft:allium	no-dedicated-stock-icon
 minecraft:azure_bluet	no-dedicated-stock-icon
@@ -328,8 +328,8 @@ minecraft:wither_rose	no-dedicated-stock-icon
 minecraft:torchflower	no-dedicated-stock-icon
 minecraft:pitcher_plant	no-dedicated-stock-icon
 minecraft:spore_blossom	no-dedicated-stock-icon
-minecraft:brown_mushroom	no-dedicated-stock-icon
-minecraft:red_mushroom	no-dedicated-stock-icon
+minecraft:brown_mushroom	original-nature-cutout
+minecraft:red_mushroom	original-nature-cutout
 minecraft:shelf_mushroom	no-dedicated-stock-icon
 minecraft:crimson_fungus	no-dedicated-stock-icon
 minecraft:warped_fungus	no-dedicated-stock-icon
@@ -338,7 +338,7 @@ minecraft:warped_roots	no-dedicated-stock-icon
 minecraft:nether_sprouts	no-dedicated-stock-icon
 minecraft:weeping_vines	no-dedicated-stock-icon
 minecraft:twisting_vines	no-dedicated-stock-icon
-minecraft:sugar_cane	no-dedicated-stock-icon
+minecraft:sugar_cane	original-nature-cutout
 minecraft:kelp	no-dedicated-stock-icon
 minecraft:pink_petals	no-dedicated-stock-icon
 minecraft:wildflowers	no-dedicated-stock-icon
