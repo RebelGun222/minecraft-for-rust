@@ -1,7 +1,7 @@
 name: Atomic survival loop on native Windows and Linux
 on:
   push:
-    branches: [atomic/survival-loop264]
+    branches: [atomic/survival-loop264, atomic/next-movement-stream264]
     paths: ['.github/survival-loop-checkpoint']
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 95
     env:
       CARGO_INCREMENTAL: '0'
-      ATOMIC_RELEASE_BUILD: '2641704'
+      ATOMIC_RELEASE_BUILD: '2641705'
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
@@ -32,6 +32,9 @@ jobs:
       - name: Test ordinary gameplay and legacy saves
         if: matrix.suite == 'survival'
         run: cargo test --locked --release --manifest-path atomic-client/Cargo.toml
+      - name: Full headless regression in the actual candidate movement configuration
+        if: matrix.suite == 'survival'
+        run: cargo test --locked --release --features candidate-dry-jump264 --manifest-path atomic-client/Cargo.toml
       - name: Test launcher, named world and menu contracts
         if: matrix.suite == 'survival'
         run: cargo test --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
@@ -139,6 +142,30 @@ jobs:
         with:
           name: Survival-drop-clock-${{ runner.os }}-${{ steps.drop.outcome }}-${{ github.sha }}
           path: evidence/ground-drop/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Verify independent physical dry jump through ordinary input in the exact preview
+        id: dry_jump
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        timeout-minutes: 12
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          python -B .github/test-atomic-dry-jump264.py
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic-dry-jump-native264.py rebel-launcher/target/release/Atomic.exe evidence/dry-jump
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-dry-jump-native264.py rebel-launcher/target/release/Atomic evidence/dry-jump
+          fi
+      - name: Preserve independently bracketed movement ticks and genuine airborne images
+        if: ${{ !cancelled() && (steps.dry_jump.outcome == 'success' || steps.dry_jump.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Integrated-dry-jump-${{ runner.os }}-${{ steps.dry_jump.outcome }}-${{ github.sha }}
+          path: evidence/dry-jump/
           if-no-files-found: error
           retention-days: 10
       - name: Real Windows mouse stays inside play, and releases in pause and on focus loss
@@ -299,7 +326,7 @@ jobs:
         run: |
           set -eu
           if [[ "$RUNNER_OS" == Windows ]]; then [[ '${{ steps.capture_edge.outcome }}' == success ]] || exit 1; fi
-          for result in '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
+          for result in '${{ steps.dry_jump.outcome }}' '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
 
       - name: Copy only the tested Windows executable (no release or stable update)
         if: success() && matrix.suite == 'survival' && runner.os == 'Windows'
@@ -342,7 +369,7 @@ jobs:
           name: internal-tested-input-${{ github.sha }}
           path: playtest/
       - name: Re-check artifact name, source, build, binary signature, hash and size
-        run: python3 -B .github/atomic_test_binary264.py playtest "$GITHUB_SHA" 2641704
+        run: python3 -B .github/atomic_test_binary264.py playtest "$GITHUB_SHA" 2641705
       - name: Keep only the single tested EXE for private user review
         uses: actions/upload-artifact@v4
         with:

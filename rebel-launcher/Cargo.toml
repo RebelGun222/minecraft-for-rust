@@ -10,7 +10,7 @@ publish = false
 
 [features]
 default = []
-integration-preview = []
+integration-preview = ["atomic-client/candidate-dry-jump264"]
 motion-evidence = ["atomic-client/motion-evidence"]
 
 [dependencies]
