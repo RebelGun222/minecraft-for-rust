@@ -13,6 +13,14 @@ pub(crate) struct Player {
 }
 
 impl Player {
+    pub fn for_opened_world(world:&World)->Self{
+        if let Some(p)=world.terrain.as_ref().and_then(|t|t.pose){
+            Self{feet:Vec3::from_array(p.feet),speed_y:0.,flying:p.flying}
+        }else{Self::spawn(world)}
+    }
+    pub fn remember(&self,world:&mut World,yaw:f32,pitch:f32){
+        if let Some(t)=world.terrain.as_mut(){t.pose=Some(crate::exploration264::SavedPose{feet:self.feet.to_array(),yaw,pitch,flying:self.flying})}
+    }
     pub fn spawn(world: &World) -> Self {
         // Prefer the original column, then the closest surviving platform.
         let floor = if world.terrain.is_some() { Self::dry_surface(world) } else { None }.or_else(||world

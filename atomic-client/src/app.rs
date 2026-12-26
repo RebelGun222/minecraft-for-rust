@@ -396,9 +396,8 @@ pub async fn play_with_profile(
     let mut selected = 0;
     let mut last_selection = None;
     let mut icon = hotbar::icon_mesh();
-    let mut player = crate::movement::Player::spawn(&world);
-    let mut yaw = 0.0_f32;
-    let mut pitch = -0.55_f32;
+    let mut player = crate::movement::Player::for_opened_world(&world);
+    let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
     let mut avatar = crate::motion::Avatar::new(skin);
     let mut motion = Motion::new(player.position(), yaw, pitch, palette.slots[selected].map(Held::from));
     use crate::controls264::Action as Bind;
@@ -462,6 +461,7 @@ pub async fn play_with_profile(
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
                 crate::client_nav::ReturnChoice::Save => {
+                    player.remember(&mut world,yaw,pitch);
                     match save_creative_status(&world, &path, player.position()) {
                         Ok(()) => return,
                         Err(e) => status = format!("Save failed: {e}"),

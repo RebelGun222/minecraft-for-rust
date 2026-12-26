@@ -1,8 +1,9 @@
-"""Native launcher -> title -> create -> explore -> save via pause -> reopen. No world/inputs injected.
+"""Native launcher -> title -> create -> explore -> save via pause -> reopen. No injected world state or test-only inventory.
 CI only: all paths belong to a temporary profile; no EXE or player file is a test artifact.
 """
 from pathlib import Path
-import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time
+import importlib.util, json, os, re, signal, subprocess, sys, tempfile, time, math
+from PIL import Image
 WIN=os.name=='nt'
 if not WIN:
     spec=importlib.util.spec_from_file_location('x11',Path(__file__).with_name('atomic-linux-window.py'))
@@ -56,6 +57,7 @@ def run(exe,out,seed,mode):
         home=Path(td); data=home/'data';data.mkdir()
         env=dict(os.environ,HOME=td,APPDATA=str(data),LOCALAPPDATA=str(data),USERPROFILE=td,XDG_DATA_HOME=str(data),XDG_CACHE_HOME=str(home/'cache'),XDG_CONFIG_HOME=str(home/'cfg'),ATOMIC_GUI_PROBE='1',LIBGL_ALWAYS_SOFTWARE='1')
         log=home/'events.log'
+        if seed==2 and mode=='survival':env['ATOMIC_TEST_SIGHT']='1'
         def lines():return log.read_text(encoding='utf8',errors='replace')
         def event(s,count=1):return gui.wait_for(lambda:lines().count(s)>=count,f'missing #{count} {s}',125)
         with log.open('wb') as fp:child=subprocess.Popen([exe],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not WIN)
@@ -76,6 +78,17 @@ def run(exe,out,seed,mode):
             gui.frame(out,win,label+'-create');btn(8)
             event('Atomic client world: '+mode.title());event(f'Atomic seeded first frame: {seed} ')
             gui.frame(out,win,label+'-spawn')
+            # Occupancy in a save cannot prove the player sees a landscape. Reject monochrome worlds,
+            # using a rectangle that excludes the hand, reticle and HUD; never modify the images.
+            with Image.open(out/(label+'-spawn.png')) as pic:
+                crop=pic.convert('RGB').crop((75,160,740,565)).resize((160,98))
+                dominant=max(n for n,_ in crop.getcolors(160*98))/(160*98)
+            print(f'visible scene {label}: dominant plain colour fraction={dominant:.4f}',flush=True)
+            assert dominant<.65, f'world view hidden by one colour: {dominant:.2%}'
+            if seed==2 and mode=='survival':
+                src=Path(__file__).with_name('atomic-natural-mine.py')
+                spec=importlib.util.spec_from_file_location('mine',src);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+                m.run(gui,win,lines,out,WIN)
             if mode=='creative':gui.press('Return') # normal camera capture
             for key in ('w','a','d','s'):
                 gui.press(key,1.6)
@@ -89,10 +102,19 @@ def run(exe,out,seed,mode):
             j=json.loads(paths[0].read_bytes());w=j.get('world',j);d=w['terrain']
             assert d['seed']==seed and d['version']==1 and j['version']==(17 if mode=='survival' else 9)
             assert w['version']==(14 if mode=='survival' else 9) and len(w['blocks'])<1024
+            saved_pose=d['pose']['feet']
+            if seed==2 and mode=='survival':
+                assert [5,2,2] in d['removed']
+                assert sum(it['count'] for it in j['slots'] if it and it['item']=='minecraft:oak_planks')==4,j['slots']
             gui.click(win,500,328);event('Atomic client menu screen: Solo',2)
             btn(4);event(f'Atomic seeded first frame: {seed} ',2)
             gui.frame(out,win,label+'-reopened')
-            metrics={'seed':seed,'mode':mode,'versions':[j['version'],w['version']],'removed':len(d['removed']),
+            first=[l for l in lines().splitlines() if l.startswith(f'Atomic seeded first frame: {seed} ')][-1]
+            reopened=list(map(float,first.split()[-3:]))
+            assert math.dist(saved_pose,reopened)<.30,(saved_pose,reopened)
+            assert json.loads(paths[0].read_bytes())==j,'reopen mutated world data'
+
+            metrics={'seed':seed,'mode':mode,'saved_feet':saved_pose,'reopened_feet':reopened,'dominant_colour_fraction':dominant,'physical_oak_to_planks':seed==2 and mode=='survival','versions':[j['version'],w['version']],'removed':len(d['removed']),
                      'frame_observations':[l for l in lines().splitlines() if l.startswith(('Atomic seeded','Atomic GUI geology host:'))],
                      'route':'Native Play > Singleplayer > Create + seed > walk > pause Save and Quit > named slot > reopen'}
             (out/(label+'-route.json')).write_text(json.dumps(metrics,indent=2))
@@ -106,4 +128,4 @@ def run(exe,out,seed,mode):
             child.wait(timeout=15)
 if __name__=='__main__':
     exe=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
-    for seed,mode in [(42,'survival'),(43,'creative'),(-2026,'survival')]:run(exe,out,seed,mode)
+    for seed,mode in [(42,'survival'),(43,'creative'),(-2026,'survival'),(2,'survival')]:run(exe,out,seed,mode)

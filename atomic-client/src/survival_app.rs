@@ -1049,8 +1049,8 @@ pub async fn play_with_profile(
     let mut icon = hotbar::icon_mesh();
     let mut drop_sprites = Vec::new();
     let mut geometry = app::mesh(&world, &textures);
-    let mut player = Player::spawn(&world);
-    let (mut yaw, mut pitch) = (0_f32, -0.55_f32);
+    let mut player = Player::for_opened_world(&world);
+    let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
     let mut captured = !practice && return_to_client;
     capture(captured);
     let mut menu = None;
@@ -1070,6 +1070,9 @@ pub async fn play_with_profile(
     let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let geo_world = !practice && world.deep_geology;
+    let seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
+    let sight_trace=gui_probe && world.terrain.is_some() && std::env::var("ATOMIC_TEST_SIGHT").as_deref()==Ok("1");
+    let mut last_trace=-1f64;
     let mut report_geo_frame = gui_probe && geo_world;
     let mut probe=crate::exploration264::FrameProbe::new(&world);
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
@@ -1083,10 +1086,10 @@ pub async fn play_with_profile(
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
                 crate::client_nav::ReturnChoice::Leave => return,
-                crate::client_nav::ReturnChoice::Save => match state.save(&world, &path) {
+                crate::client_nav::ReturnChoice::Save => {player.remember(&mut world,yaw,pitch);match state.save(&world, &path) {
                     Ok(()) => return,
                     Err(e) => message = format!("Save failed: {e}"),
-                },
+                }},
             }
             capture(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
@@ -1177,6 +1180,11 @@ pub async fn play_with_profile(
                 )
             })
         };
+        if sight_trace && last_trace+0.24<get_time() && menu.is_none() && captured {
+            last_trace=get_time();
+            let foot=player.position();let cell=target.map(|(c,_)|c).unwrap_or([i32::MIN;3]);
+            eprintln!("Atomic sight: {:.4} {:.4} {:.4} {:.5} {:.5} {} {} {}",foot.x,foot.y,foot.z,yaw,pitch,cell[0],cell[1],cell[2]);
+        }
         let normal_station = if !practice && menu.is_none() && !switched {
             if e {
                 Some(Station::Hands)
@@ -1491,7 +1499,7 @@ pub async fn play_with_profile(
             .map(|s| catalog().item(s.item).durability - s.wear);
         let note = if !message.is_empty() {
             message.as_str()
-        } else if geo_world {
+        } else if let Some(label)=seed_label.as_deref(){ label } else if geo_world {
             if view.russian && ui_font.is_some() {
                 if world.ore_geology {"Недра Atomic · сид 42. Камень, руда и туф."} else {"Под землёй: гранит, диорит и андезит. Генератор Atomic, сид 42."}
             } else {
@@ -1500,7 +1508,7 @@ pub async fn play_with_profile(
         } else if state.slots.iter().all(Option::is_none) {
             "Collect wood: hold the left mouse button on a log."
         } else { "" };
-        let compact=if geo_world && message.is_empty() {
+        let compact=if message.is_empty()&&seed_label.is_some(){seed_label.as_deref().unwrap()}else if geo_world && message.is_empty() {
             if view.russian && ui_font.is_some() {"Геология Atomic · сид 42"} else {"Atomic geology · seed 42"}
         } else {""};
         draw_hud_line(note,compact,74.,WHITE,ui_font);

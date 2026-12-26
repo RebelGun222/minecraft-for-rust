@@ -17,7 +17,13 @@ pub(crate) fn within([x,y,z]:Cell)->bool{
 fn index([x,y,z]:Cell)->usize { ((y+SEA_LEVEL)as usize*N+(z+R)as usize)*N+(x+R)as usize }
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Descriptor{pub(crate) version:u8,pub(crate) seed:i64,pub(crate) removed:Vec<Cell>}
+pub(crate) struct Descriptor{pub(crate) version:u8,pub(crate) seed:i64,pub(crate) removed:Vec<Cell>,#[serde(default,skip_serializing_if="Option::is_none")] pub(crate) pose:Option<SavedPose>}
+#[derive(Clone,Copy,Serialize,Deserialize,PartialEq,Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SavedPose{pub(crate) feet:[f32;3],pub(crate) yaw:f32,pub(crate) pitch:f32,pub(crate) flying:bool}
+impl SavedPose{
+ fn valid(self)->bool{let [x,y,z]=self.feet;x.is_finite()&&z.is_finite()&&x.abs()<R as f32&&z.abs()<R as f32&&(-97.99..160.).contains(&y)&&self.yaw.is_finite()&&(-1.55..=1.55).contains(&self.pitch)}
+}
 struct Base{ids:Vec<u16>,states:Vec<u8>,visible:Vec<Cell>}
 impl Base{
  fn voxel(&self,c:Cell)->(u16,u8){if within(c){let i=index(c);(self.ids[i],self.states[i])}else{(0,0)}}
@@ -42,10 +48,10 @@ impl Base{
   out
  }
 }
-pub(crate) struct Terrain{seed:i64,base:Arc<Base>,removed:BTreeSet<Cell>}
+pub(crate) struct Terrain{seed:i64,base:Arc<Base>,removed:BTreeSet<Cell>,pub(crate) pose:Option<SavedPose>}
 impl Terrain{
  pub(crate) fn load(d:Descriptor)->Result<Self,Failure>{
-  if d.version!=V||d.removed.len()>MAX_EDITS||d.removed.iter().any(|&c|!within(c)){
+  if d.pose.is_some_and(|p|!p.valid())||d.version!=V||d.removed.len()>MAX_EDITS||d.removed.iter().any(|&c|!within(c)){
    return Err("Unsupported terrain version or edit bounds".into())
   }
   let original=d.removed.len();let removed:BTreeSet<_>=d.removed.into_iter().collect();
@@ -58,11 +64,11 @@ impl Terrain{
      let base=Arc::new(Base::new(d.seed));*cache=Some((d.seed,base.clone()));base
   }};drop(cache);
   if removed.iter().any(|&c|base.voxel(c).0==b::AIR){return Err("Terrain edit removes a nonexistent block".into())}
-  Ok(Self{seed:d.seed,base,removed})
+  Ok(Self{seed:d.seed,base,removed,pose:d.pose})
  }
- pub(crate) fn new(seed:i64)->Result<Self,Failure>{Self::load(Descriptor{version:V,seed,removed:vec![]})}
+ pub(crate) fn new(seed:i64)->Result<Self,Failure>{Self::load(Descriptor{version:V,seed,removed:vec![],pose:None})}
  pub(crate) fn seed(&self)->i64{self.seed}
- pub(crate) fn doc(&self)->Descriptor{Descriptor{version:V,seed:self.seed,removed:self.removed.iter().copied().collect()}}
+ pub(crate) fn doc(&self)->Descriptor{Descriptor{version:V,seed:self.seed,removed:self.removed.iter().copied().collect(),pose:self.pose}}
  pub(crate) fn voxel(&self,c:Cell)->Option<(u16,u8)>{let v=self.base.voxel(c);(v.0!=b::AIR&&!self.removed.contains(&c)).then_some(v)}
  pub(crate) fn remove(&mut self,c:Cell)->bool{self.removed.len()<MAX_EDITS && self.voxel(c).is_some() && self.removed.insert(c)}
  pub(crate) fn append_visible(&self,out:&mut Vec<Cell>){
@@ -150,5 +156,52 @@ impl FrameProbe{
     self.walked=true;eprintln!("Atomic seeded walk: {seed} {:.4} {:.4} {:.4}",pos[0],pos[1],pos[2])
    }
   }else{self.start=Some(pos);eprintln!("Atomic seeded first frame: {seed} {:.4} {:.4} {:.4}",pos[0],pos[1],pos[2]);}
+ }
+}
+
+/// Select a reproducible initial facing from the actual local landscape, not a spawn prop.
+/// Prefer recognisable terrain in the first viewport over a leaf immediately against the
+/// lens or an uninterrupted water plane. Ordinary input controls yaw from the next frame.
+pub(crate) fn opening_angles(w:&crate::World, eye:macroquad::math::Vec3)->(f32,f32) {
+ use macroquad::math::vec3;
+ if w.terrain.is_none() {return (0.,-0.55)}
+ if let Some(p)=w.terrain.as_ref().and_then(|t|t.pose){return(p.yaw,p.pitch)}
+ let mut best=(i32::MIN,0f32,0f32);
+ for k in 0..24 {let yaw=k as f32*std::f32::consts::TAU/24.;
+  let flat=vec3(yaw.sin(),0.,-yaw.cos());let right=vec3(yaw.cos(),0.,yaw.sin());
+  for pitch in [-0.17f32,-0.29] {
+   let forward=flat*pitch.cos()+vec3(0.,pitch.sin(),0.);
+   let up=right.cross(forward); let mut score=0i32;
+   for dy in [-0.47f32,-0.19,0.08,0.38]{for dx in [-0.65f32,-0.32,0.,0.32,0.65] {
+    let dir=(forward+right*dx+up*dy).normalize();
+    let hit=(1..=112).find_map(|i|{let t=i as f32*0.5;let c=(eye+dir*t).floor().as_ivec3().to_array();
+        w.block_at(c).map(|b|(t,b))});
+    let weight=if dx==0. && dy.abs()<0.2{3}else{1};
+    let value=match hit{
+     Some((t,_)) if t<2.5=> -35,
+     Some((_,BlockAt::Native(b::WATER|b::LAVA,_)))=>-10,
+     Some((_,BlockAt::Legacy(Material::Grass|Material::Wood|Material::Dirt|Material::Stone)))=>if dy<0.2{12}else{6},
+     Some((t,BlockAt::Native(b::LEAVES,_)))=>if t>=7.{4}else{-5},
+     Some((_,_))=>3,None if dy>0. =>4,None=>-4};
+    score+=weight*value;
+   }}
+   if score>best.0{best=(score,yaw,pitch)}
+  }
+ }
+ (best.1,best.2)
+}
+#[cfg(test)]
+mod spawn_contract {
+ use super::*;
+ #[test] fn new_spawns_have_dry_ground_and_repeatable_facing() {
+   for seed in [42,43,-2026,2] {
+    let w=crate::World::for_exploration(seed).unwrap();let p=crate::movement::Player::spawn(&w);
+    let [x,y,z]=p.position().to_array().map(|v|v.floor()as i32);
+    assert!(!p.flying&&y>=0);
+    assert!(w.collision_boxes([x,y,z]).into_iter().all(|b|b.is_none()));
+    assert!(w.collision_boxes([x,y-1,z]).into_iter().any(|b|b.is_some()));
+    let angles=opening_angles(&w,p.eye());assert_eq!(angles,opening_angles(&w,p.eye()));
+    println!("normal seeded spawn {seed} at [{x},{y},{z}] yaw/pitch {angles:?}");
+   }
  }
 }
