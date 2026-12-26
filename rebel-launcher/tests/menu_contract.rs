@@ -60,17 +60,26 @@ fn fov_and_scale_are_bounded_and_no_display_control_is_ambiguous() {
     }
     let layout = Layout::new(435., 300., 115);
     let list = options_page(Page::Graphics, &options);
-    for (i, row) in list.iter().enumerate() {
+    let options_rows = options_page(Page::Settings,&options);
+    for group in [&options_rows,&list] {
+    for (i, row) in group.iter().enumerate() {
         let rect = layout.rect(row.place);
         assert!(rect.x >= 0. && rect.y >= 0.);
         assert!(rect.x + rect.w <= 435. && rect.y + rect.h <= 300.);
         assert!(
-            list[..i]
+            group[..i]
                 .iter()
                 .all(|other| rect.intersect(layout.rect(other.place)).is_none())
         );
     }
-    assert!(list.iter().any(|r| r.action == Some(Action::Fov)));
+    }
+    // The 26.4 Settings composition has one FOV control on the parent;
+    // Video Settings owns the separate GUI scale. Disallow old duplication.
+    assert_eq!(options_rows.iter().filter(|r|r.action==Some(Action::Fov)).count(),1);
+    assert!(options_rows.iter().any(|r|r.id=="settings.fov"&&r.action==Some(Action::Fov)));
+    assert!(!list.iter().any(|r|r.action==Some(Action::Fov)));
+    assert_eq!(list.iter().filter(|r|r.action==Some(Action::Scale)).count(),1);
+    assert!(!options_rows.iter().any(|r|r.action==Some(Action::Scale)));
     assert!(
         list.iter()
             .any(|r| r.label.en == "VSync" && r.action.is_none())
