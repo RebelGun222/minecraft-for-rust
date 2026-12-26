@@ -533,3 +533,111 @@ fn native_armor_observed_tunnel_offset_is_clear_for_an_ordinary_west_tick() {
     assert_eq!(ordinary_target(&w,eye.to_array().map(f64::from),delta.to_array().map(f64::from)).unwrap().cell,[0,-5,-8]);
     eprintln!("seed2 native offset {actual:?} waits unchanged, actual regular west tick reaches {:?}",p.position());
 }
+
+// Actual terrain + known edit prefix from the earned route. This isolated
+// geometry fixture makes no claim of collecting the items again; the existing
+// from-empty full route remains the authoritative production mechanics test.
+fn navigation_fixture_before(stop: usize) -> (World, Vec<Value>) {
+    let (mut w,_)=Survival::for_exploration(2).unwrap();
+    let actions:Vec<Value>=serde_json::from_str(include_str!("../../.github/fixtures/seed2-earned-armor-actions.json")).unwrap();
+    for a in actions.iter().take(stop) {
+        if a[0]=="dig" {
+            let c=std::array::from_fn(|i|a[1][i].as_i64().unwrap() as i32);
+            if w.block_at(c).is_some(){assert!(w.set(c,false));}
+        } else if a[0]=="place" {
+            let c=std::array::from_fn(|i|a[1][i].as_i64().unwrap() as i32);
+            let m=match a[4].as_str().unwrap() {
+                "atomic:crafting_table"=>Material::CraftingTable,
+                "atomic:furnace"=>Material::Furnace,
+                other=>panic!("unexpected geometry fixture block {other}"),
+            };
+            assert!(w.place(c,m));
+        }
+    }
+    (w,actions)
+}
+
+#[test]
+fn native_armor_corner_drift_meets_actual_wall_and_orthogonal_recovery() {
+    let (w,actions)=navigation_fixture_before(83);
+    assert_eq!(actions[83],json!(["walk",[4,-6,-8]]));
+    for c in [[4,-6,-8],[4,-5,-8],[5,-6,-8],[5,-5,-8]] {assert!(w.block_at(c).is_none());}
+    // Neighboring row is genuinely uncut terrain, not a fake obstacle.
+    assert!(w.collision_boxes([4,-6,-7]).into_iter().flatten().next().is_some());
+    let failure=vec3(5.3,-6.,-6.7867);
+    let mut p=Player::at_world_spawn(&w,failure).expect("observed native point has support");
+    let yaw=6.26699_f32;
+    let north=vec3(yaw.sin(),0.,-yaw.cos());
+    let west=-north.cross(Vec3::Y);
+    p.tick_ordinary(&w,west,false,0.1);
+    let blocked=p.position();
+    assert!((blocked.x-failure.x).abs()<0.0001 && blocked.z>failure.z+0.004,
+        "same west input should be clipped and drift sideways: {blocked:?}");
+    // Real orthogonal step first, preserving the same AABB and ground.
+    for _ in 0..20 {
+        let dz=-7.5-p.position().z;
+        if dz.abs()<0.08 {break;}
+        p.tick_ordinary(&w,vec3(0.,0.,dz.signum()),false,(dz.abs()/4.5).min(0.10));
+    }
+    assert!((p.position().z+7.5).abs()<0.08 && dry_grounded(&p,&w));
+    let aligned=p.position();
+    // Now the 0.3 half-width is clear of row -7; ordinary west travel works.
+    for _ in 0..20 {
+        let dx=4.5-p.position().x;
+        if dx.abs()<0.08 {break;}
+        p.tick_ordinary(&w,vec3(dx.signum(),0.,0.),false,(dx.abs()/4.5).min(0.10));
+    }
+    let actual=p.position();
+    assert!((actual-vec3(4.5,-6.,-7.5)).length()<0.12 && dry_grounded(&p,&w));
+    let eye=p.eye();let delta=vec3(3.5,-4.5,-7.5)-eye;
+    assert_eq!(ordinary_target(&w,eye.to_array().map(f64::from),delta.to_array().map(f64::from)).unwrap().cell,[3,-5,-8]);
+    eprintln!("native corner {failure:?} -> west clipped {blocked:?}; normal orthogonal alignment {aligned:?}; west reaches {actual:?}");
+}
+
+#[test]
+fn constrained_armor_itinerary_heading_feedback_crosses_every_tunnel_leg() {
+    let (mut w,actions)=navigation_fixture_before(33);
+    // Off-center but legal support after the real shaft; no teleport within
+    // the route. Replay each edit in geometry fixture order, before the
+    // next actual movement, not a wholly pre-cleared flat test lane.
+    let mut p=Player::at_world_spawn(&w,vec3(5.69,-6.,2.69)).expect("shaft support");
+    let mut previous=[5,-6,2];let mut legs=0;
+    for a in actions.iter().skip(33).take(161-33+1) {
+        let op=a[0].as_str().unwrap();
+        if op=="dig" || op=="place" {
+            let c=std::array::from_fn(|i|a[1][i].as_i64().unwrap() as i32);
+            if op=="dig" {assert!(w.set(c,false),"route dig {c:?}");}
+            else {assert!(w.place(c,Material::CraftingTable));}
+        } else if op=="walk" {
+            let c:[i32;3]=std::array::from_fn(|i|a[1][i].as_i64().unwrap() as i32);
+            assert_eq!(c[1],-6);
+            let dx=c[0]-previous[0];let dz=c[2]-previous[2];
+            assert_eq!(dx.abs()+dz.abs(),1);
+            let lane=if dx!=0 {0} else {2};
+            let goal=vec3(c[0] as f32+0.5,c[1] as f32,c[2] as f32+0.5);
+            let mut reached=false;
+            for frame in 0..56 {
+                let pos=p.position();let d=goal-pos;
+                let a=d.to_array();
+                if a[0].abs()<=0.30 && a[2].abs()<=0.30 && a[1].abs()<0.12
+                    && a[if lane==0 {2} else {0}].abs()<0.17 && dry_grounded(&p,&w) {
+                    reached=true;break
+                }
+                let distance=(d.x*d.x+d.z*d.z).sqrt();
+                // Feedback aims at the real target vector. Perturb each
+                // physical heading by the exact magnitude of the native yaw
+                // offset so a fixed north-facing axis cannot falsely pass.
+                let yaw=d.x.atan2(-d.z)+if (frame+legs)%2==0 {0.0162} else {-0.0162};
+                let dir=vec3(yaw.sin(),0.,-yaw.cos());
+                let dt=(distance/4.5).clamp(0.035,0.10);
+                p.tick_ordinary(&w,dir,false,dt);
+            }
+            assert!(reached,"actual geometry route blocked at {c:?}, feet {:?}",p.position());
+            previous=c;legs+=1;
+        }
+    }
+    assert_eq!(legs,43);
+    assert_eq!(previous,[-14,-6,-14]);
+    assert!(dry_grounded(&p,&w));
+    eprintln!("{legs} consecutive constrained seed2 tunnel legs with actual yaw perturbations; finish {:?}",p.position());
+}

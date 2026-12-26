@@ -24,6 +24,19 @@ def _body_overlaps_target(feet,cell):
     lo=(-.3,0.,-.3);hi=(.3,1.8,.3);eps=.00001
     return all(feet[i]+lo[i]<cell[i]+1-eps and feet[i]+hi[i]>cell[i]+eps for i in range(3))
 
+def _lane_axis(previous, cell, feet):
+    """Axis of the known cardinal itinerary edge, not largest sub-cell error."""
+    for origin in (previous, tuple(math.floor(v) for v in feet[:3])):
+        if origin is None:continue
+        dx=cell[0]-origin[0];dz=cell[2]-origin[2]
+        if abs(dx)+abs(dz)==1:return 0 if dx else 1
+    return None
+
+def _goal_progress(delta,remainder):
+    # A component away from the intended lane is not progress (old code
+    # counted any motion, including the drift that made its error worse).
+    return math.hypot(*delta)-math.hypot(*remainder)
+
 def _ray_count(text,slot,anchor,neighbor=None):
     a=",".join(map(str,anchor))
     n=",".join(map(str,neighbor)) if neighbor is not None else r"-?\d+,-?\d+,-?\d+"
@@ -220,59 +233,71 @@ def run(gui, win, log, out, win32, nav):
         waitnew(start,('Atomic normal furnace: opened' if furnace else 'Atomic survival inventory: Workbench') if c is not None else 'Atomic survival inventory: Hands')
     def close():
         nav.press('e');time.sleep(.28)
+    last_waypoint=None
     def walk(cell, *, centered=False):
+        nonlocal last_waypoint
         dest=[cell[0]+.5,cell[2]+.5]
-        # Face north and use actual cardinal keys. Re-observe after each pulse.
-        nav.aim(0.,0.)
+        origin=last_waypoint
+        lane=_lane_axis(origin,cell,nav.pose())
         no_progress=0
-        previous_axis=None
         pulse_cap=.27
         nav_steps=out/'armor-walk-steps.jsonl'
         margin=.305 if centered else .20
         def inside(pos):
             x,y,z=pos[:3]
-            return (margin<=x-cell[0]<=1.-margin and margin<=z-cell[2]<=1.-margin
-                    and abs(y-cell[1])<.12)
+            if not (margin<=x-cell[0]<=1.-margin and margin<=z-cell[2]<=1.-margin
+                    and abs(y-cell[1])<.12):
+                return False
+            # On a known cardinal transition the orthogonal coordinate
+            # must clear the next row's full .6-wide body, not just be in
+            # the same voxel. .17 + .30 leaves .03 clearance on either side.
+            if lane is not None and not centered:
+                return abs((x,z)[1-lane]-dest[1-lane])<.17
+            return True
         def fresh_position(why,seconds=6):
-            # A read made immediately at key release can still show the
-            # previous camera row. Require a complete new physical sample.
             mark=len(log())
             def sample():
                 rows=list(observations(log()[mark:]))
                 return rows[-1] if rows else None
             return nav.wait(sample,why,seconds)
-        for _ in range(48):
+        for attempt in range(56):
             before=nav.pose()
             x,y,z=before[:3]
             delta=[dest[0]-x,dest[1]-z];axis=int(abs(delta[1])>abs(delta[0]))
-            # The expected interior and feet height have unchanged geometry,
-            # with a full 0.6-wide standing body fitting a prospective shaft.
-            # Never replace exact subsequent ray and objective receipts.
             if inside(before):
-                # Verify genuine position after release, not stale or transient.
-                if inside(fresh_position("actual waypoint position not refreshed")):return
+                if inside(fresh_position("actual waypoint position not refreshed")):
+                    last_waypoint=tuple(cell)
+                    return
                 continue
-            if axis!=previous_axis:
-                no_progress=0;pulse_cap=.27;previous_axis=axis
-            d=delta[axis]
-            if abs(d)<.07:
-                time.sleep(.28);continue
-            key=('d' if d>0 else 'a') if axis==0 else ('s' if d>0 else 'w')
             jumping=cell[1]>.2+y
-            # A nominal pulse of 0.0768 sec was repeatedly invisible to the
-            # slow Windows game at a measured .3454 block offset (previous
-            # moves there were exact .4500 chunks). A menu-geometry tweak
-            # cannot fix this; wait for a fresh actual position, and ONLY if
-            # zero motion was measured extend held physical time. This handles
-            # keydown+keyup arriving in one game frame without injecting state.
-            duration=min(pulse_cap,max(.035,abs(d)/4.5))
-            if centered:duration=min(.15,pulse_cap,max(.035,math.hypot(*delta)/4.5))
+            same_level=abs(y-cell[1])<.15
+            # General loaded tunnel route: continuously steer the *actual*
+            # 2-D goal vector on same-height cardinal transitions. A constant
+            # yaw error of .016 rad previously drifted east/west movement
+            # across the lane edge. On an inside corner, the production
+            # swept AABB naturally slides along the open component until the
+            # orthogonal clearance is restored. If two observed pulses don't
+            # move the goal-distance, choose a real orthogonal correction.
+            vector_mode=not jumping and (centered or (same_level and lane is not None))
+            mode='vector' if vector_mode else 'cardinal'
+            if vector_mode and lane is not None and no_progress>=2 and abs(delta[1-lane])>.17:
+                axis=1-lane;vector_mode=False;mode='orthogonal-lane-recovery'
+            d=delta[axis]
+            distance=math.hypot(*delta)
+            if distance<.025:
+                time.sleep(.28);continue
+            if vector_mode:
+                key='w'
+                heading=math.atan2(delta[0],-delta[1])
+                duration=min(.15 if centered else .27,pulse_cap,max(.035,distance/4.5))
+            else:
+                if abs(d)<.035:time.sleep(.28);continue
+                key=('d' if d>0 else 'a') if axis==0 else ('s' if d>0 else 'w')
+                heading=0.
+                duration=min(pulse_cap,max(.035,abs(d)/4.5))
             if no_progress:
                 duration=max(duration,min(.27,.120+.035*(no_progress-1)))
             if jumping:
-                # Cardinal input requires the real heading; a prior centered
-                # diagonal move may have changed it. Hold until observed ledge
-                # crossing, or release and retry if physically blocked.
                 nav.aim(0.,0.)
                 sign=1 if d>0 else -1
                 nav.key('space',True);nav.key(key,True)
@@ -287,31 +312,28 @@ def run(gui, win, log, out, win32, nav):
                         time.sleep(.035)
                 finally:
                     nav.key(key,False);nav.key('space',False)
-            elif centered:
-                # Diagonal physical movement only, for exact complete body
-                # clearance over a prospective shaft. Read back actual pose.
-                nav.aim(math.atan2(delta[0],-delta[1]),0.)
-                key='w'
-                nav.press(key,duration)
             else:
+                # Normal keyboard and mouse only; never assign an angle.
+                nav.aim(heading%(2*math.pi),0.)
                 nav.press(key,duration)
             after=fresh_position(f"no new native position after {key} hold")
             motion=math.hypot(after[0]-x,after[2]-z)
             remainder=[dest[0]-after[0],dest[1]-after[2]]
+            progress=_goal_progress(delta,remainder)
             with nav_steps.open('a',encoding='utf8') as f:
                 f.write(json.dumps(dict(cell=cell,centered=centered,before=before[:5],after=after[:5],
-                    key=key,hold=duration,jumping=jumping,motion=motion,no_progress=no_progress))+"\n")
-            if motion<.012:
+                    key=key,heading=heading,lane_axis=lane,mode=mode,hold=duration,jumping=jumping,
+                    motion=motion,goal_progress=progress,no_progress=no_progress))+"\n")
+            if progress<.012:
                 no_progress+=1
-            else:
+            else:no_progress=0
+            crossed=any(d*r<0 for d,r in zip(delta,remainder))
+            if crossed and progress<.04 and motion>.02 and not inside(after):
+                pulse_cap=max(.045,min(.27,duration*.65))
+                # A real overshoot needs a shorter pulse, not escalation
+                # just because its final error didn't shrink.
                 no_progress=0
-                # If a slow renderer moved across centre without entering
-                # the required interior, cut the next pulse. A subsequent
-                # zero-motion result again increases the physical hold.
-                crossed=delta[axis]*remainder[axis]<0
-                if crossed and not inside(after):
-                    pulse_cap=max(.045,min(.27,duration*.65))
-                else:pulse_cap=.27
+            else:pulse_cap=.27
         raise AssertionError(('blocked ordinary walk',cell,nav.pose()))
     def assert_gear(doc,worn):
         hot=doc['slots'];bag=doc.get('storage',[]);eq=doc.get('equipped',[None]*4)
