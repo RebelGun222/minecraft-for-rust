@@ -264,6 +264,7 @@ pub(super) async fn run() {
     let mut named = Vec::<NamedWorld>::new();
     let mut list = 0;
     let mut name = String::new();
+    let mut seed_text=String::new(); let mut seed_focus=false;
     let mut editing: Option<String> = None;
     let mut survival = false;
     const BUILTIN: [Mode; 3] = [Mode::Creative, Mode::Survival, Mode::MinePractice];
@@ -276,15 +277,19 @@ pub(super) async fn run() {
         let editing_now = editing.is_some();
         let consumed_escape = editing_now && is_key_pressed(KeyCode::Escape);
         if consumed_escape {
-            name = editing.take().unwrap();
+            if seed_focus {seed_text=editing.take().unwrap()}else{name=editing.take().unwrap()}
         }
         let chars = std::iter::from_fn(get_char_pressed);
         if editing.is_some() {
-            store::append_name_batch(&mut name, chars);
+            if seed_focus {
+                let cs:Vec<_>=chars.collect(); for c in cs.into_iter().rev(){
+                    if seed_text.chars().count()<128&&!c.is_control(){seed_text.push(c)}
+                }
+            } else { store::append_name_batch(&mut name, chars); }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Tab) {
                 editing = None;
             } else if is_key_pressed(KeyCode::Backspace) {
-                name.pop();
+                if seed_focus{seed_text.pop();}else{name.pop();}
             }
         } else {
             chars.for_each(drop);
@@ -311,12 +316,13 @@ pub(super) async fn run() {
                 model::solo(&prefs, available, &labels, list)
             }
             Page::Create => {
-                let shown = if editing.is_some() {
+                let shown = if editing.is_some() && !seed_focus {
                     format!("{name}▏")
                 } else {
                     name.clone()
                 };
-                model::create(&prefs, &shown, survival, store::valid_name(&name))
+                let seed_label=if editing.is_some()&&seed_focus{format!("{seed_text}▏")}else{seed_text.clone()};
+                model::create_seeded(&prefs,&shown,survival,store::valid_name(&name),&seed_label)
             }
             _ => model::options_page(page, &prefs),
         };
@@ -403,6 +409,7 @@ pub(super) async fn run() {
                     rescan(&paths, &mut named, &mut list, &mut note, l);
                 }
                 if p == Page::Create {
+                    seed_focus=false;seed_text.clear();
                     name = l.text("Новый мир", "New World").into();
                     survival = false;
                 }
@@ -549,11 +556,12 @@ pub(super) async fn run() {
                     .into();
             }
             Some(Action::Name) => {
-                if editing.is_none() {
-                    editing = Some(name.clone());
-                    name.clear();
-                }
-                input = Input::default();
+                if editing.is_none() || seed_focus {editing=Some(name.clone());name.clear();}
+                seed_focus=false; input=Input::default();
+            }
+            Some(Action::Seed) => {
+                if editing.is_none() || !seed_focus {editing=Some(seed_text.clone());seed_text.clear();}
+                seed_focus=true; input=Input::default();
             }
             Some(Action::CycleMode) => {
                 survival = !survival;
@@ -561,7 +569,7 @@ pub(super) async fn run() {
             }
             Some(Action::Create) => {
                 editing = None;
-                match store::create_world(&paths.root.join("worlds"), &name, survival) {
+                match store::create_world_with_seed(&paths.root.join("worlds"),&name,survival,store::seed_value(&seed_text)) {
                     Ok(world) => {
                         let mut p = paths.clone();
                         p.world = world.path;

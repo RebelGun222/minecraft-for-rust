@@ -42,6 +42,7 @@ pub enum Action {
     Fov,
     Scale,
     Name,
+    Seed,
     CycleMode,
     Create,
     LoadRules,
@@ -387,7 +388,8 @@ pub fn solo(options: &Options, builtins: [bool; 3], named: &[String], list: usiz
     rows.push(back());
     rows
 }
-pub fn create(options: &Options, name: &str, survival: bool, valid: bool) -> Vec<Row> {
+pub fn create(options:&Options,name:&str,survival:bool,valid:bool)->Vec<Row>{create_seeded(options,name,survival,valid,"")}
+pub fn create_seeded(options: &Options, name: &str, survival: bool, valid: bool,seed:&str) -> Vec<Row> {
     use Action::*;
     let l = options.lang;
     let make = Row::new(grid(8), "Создать", "Create", Some(Create));
@@ -399,7 +401,7 @@ pub fn create(options: &Options, name: &str, survival: bool, valid: bool) -> Vec
             l.text("Творческий", "Creative")
         }),
         Row::new(grid(2), "Сложность", "Difficulty", None),
-        Row::new(grid(3), "Зерно генератора", "World Seed", None),
+        Row::new(grid(3), "Зерно генератора", "World Seed", Some(Seed)).value(if seed.is_empty(){l.text("Случайно","Random")}else{seed}),
         Row::new(grid(4), "Тип мира", "World Type", None),
         Row::new(
             grid(5),

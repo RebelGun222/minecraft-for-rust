@@ -17,7 +17,7 @@ impl Player {
         // Prefer the original column, then the closest surviving platform.
         let floor = world
             .cells()
-            .filter(|&cell| world.gate(cell).is_none_or(|gate| !gate.open))
+            .filter(|&cell| world.gate(cell).is_none_or(|gate| !gate.open) && (world.terrain.is_none() || world.collision_boxes(cell).into_iter().any(|s|s.is_some())))
             .min_by_key(|&[x, y, z]| (world.deep_geology && y<0, x * x + (z - 5).pow(2), -y));
         let feet = match floor {
             Some(cell @ [x, y, z]) => {
@@ -179,7 +179,7 @@ impl Player {
         let dt = dt.clamp(0., 0.05);
         if self.flying {
             let eye = self.eye() + dir.normalize_or_zero() * 6. * dt;
-            self.feet = eye.clamp(vec3(-32., -15., -32.), vec3(32., 40., 32.)) - Vec3::Y * EYE;
+            self.feet = if world.terrain.is_some(){eye.clamp(vec3(-63.6,-96.,-63.6),vec3(63.6,159.,63.6))}else{eye.clamp(vec3(-32., -15., -32.), vec3(32., 40., 32.))} - Vec3::Y * EYE;
             return;
         }
         if jump && self.speed_y == 0. {

@@ -52,6 +52,7 @@ pub fn allowed([x, y, z]: Cell) -> bool {
 }
 
 pub mod controls264;
+mod exploration264;
 pub mod bulk_catalog;
 mod catalog;
 pub mod catalog_inventory;
@@ -120,6 +121,7 @@ use shared_cubes::{Channel as SharedChannel, CubeEntry, CubeRegistry};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorldDoc {
+    #[serde(default,skip_serializing_if="Option::is_none")] terrain: Option<exploration264::Descriptor>,
     version: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     creative_format: Option<String>,
@@ -140,6 +142,7 @@ const MAX_SHARED_CUBES: usize = 8192;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorldFormat {
+    ExplorationSurvival,
     Ordinary,
     OrdinaryStations,
     OrdinaryShared,
@@ -153,11 +156,13 @@ enum WorldFormat {
 
 #[derive(Clone, Copy)]
 pub(crate) enum BlockAt {
+    Native(u16,u8),
     Legacy(Material),
     Shared(&'static CubeEntry),
 }
 
 pub struct World {
+    terrain:Option<exploration264::Terrain>,
     deep_geology: bool,
     ore_geology: bool,
     stochastic_ore_geology: bool,
@@ -177,7 +182,7 @@ impl World {
             }
         }
         Self {
-            deep_geology: false,
+            terrain:None, deep_geology: false,
             ore_geology: false,
             stochastic_ore_geology: false,
             gates: BTreeMap::new(),
@@ -188,9 +193,23 @@ impl World {
         }
     }
 
+    pub fn for_exploration(seed:i64)->Result<Self,Failure>{
+        let mut w=World::starter();w.blocks=sections::Sections::default();w.terrain=Some(exploration264::Terrain::new(seed)?);Ok(w)
+    }
+    pub fn create_exploration(path:&Path, seed:i64)->Result<(),Failure>{
+        if path.try_exists()?{return Err("World already exists".into())}
+        Self::for_exploration(seed)?.save_creative(path)
+    }
     pub fn open(path: &Path) -> Result<Self, Failure> {
         match read_existing_save(path, WORLD_SAVE_LIMIT)? {
-            Some(bytes) => Self::from_document(serde_json::from_slice(&bytes)?),
+            Some(bytes) => {
+                let doc: WorldDoc = serde_json::from_slice(&bytes)?;
+                if doc.creative_format.as_deref() == Some(exploration264::CREATIVE) {
+                    Self::from_creative_document(doc)
+                } else {
+                    Self::from_document(doc)
+                }
+            },
             None => Ok(Self::starter()),
         }
     }
@@ -221,11 +240,15 @@ impl World {
     }
 
     fn decode_document(doc: WorldDoc, format: WorldFormat) -> Result<Self, Failure> {
+        let exp_c=format==WorldFormat::Creative && doc.version==9 && doc.creative_format.as_deref()==Some(exploration264::CREATIVE) && doc.survival_format.is_none();
+        let exp_s=format==WorldFormat::ExplorationSurvival && doc.version==14 && doc.survival_format.as_deref()==Some(exploration264::SURVIVAL) && doc.creative_format.is_none();
+        let exp=exp_c||exp_s;
+        if exp!=doc.terrain.is_some() || (format==WorldFormat::ExplorationSurvival&&!exp_s){return Err("Invalid exploration save identity".into())}
         let mineral = format == WorldFormat::Mine && doc.version == 5;
         let shared_v12 = format == WorldFormat::OrdinaryShared && doc.version == 9;
         let shared_v13 = format == WorldFormat::OrdinarySharedV13 && doc.version == 10;
-        let stochastic_ore_geology=format==WorldFormat::OrdinaryStochasticOreV16&&doc.version==13;
-        let ore_geology=(format==WorldFormat::OrdinaryOreGeologyV15&&doc.version==12)||stochastic_ore_geology;
+        let stochastic_ore_geology=(format==WorldFormat::OrdinaryStochasticOreV16&&doc.version==13)||exp_s;
+        let ore_geology=(format==WorldFormat::OrdinaryOreGeologyV15&&doc.version==12)||stochastic_ore_geology||exp_s;
         let geology = (format == WorldFormat::OrdinaryGeologyV14 && doc.version == 11)||ore_geology;
         let ordinary_shared=shared_v12||shared_v13||geology;
         let shared =
@@ -235,26 +258,28 @@ impl World {
         } else {
             matches!(doc.version, 1..=4) || mineral || shared
         };
-        if !supported
+        if (!supported&&!exp)
             || (shared_v12 && doc.survival_format.as_deref() != Some("atomic-survival-shared-v12"))
             || (shared_v13 && doc.survival_format.as_deref() != Some("atomic-survival-shared-v13"))
             || (geology && !ore_geology && doc.survival_format.as_deref() != Some(ordinary_geology264::MARKER))
             || (ore_geology && !stochastic_ore_geology && doc.survival_format.as_deref()!=Some(ore_geology264::MARKER))
-            || (stochastic_ore_geology&&doc.survival_format.as_deref()!=Some(ore_geology264::STOCHASTIC_MARKER))
-            || (!ordinary_shared && doc.survival_format.is_some())
+            || (!exp_s&&stochastic_ore_geology&&doc.survival_format.as_deref()!=Some(ore_geology264::STOCHASTIC_MARKER))
+            || (!exp && !ordinary_shared && doc.survival_format.is_some())
             || (ordinary_shared && !doc.gates.is_empty())
             || (doc.version == 8 && doc.creative_format.as_deref() != Some("atomic-creative-v8"))
-            || (doc.version != 8 && doc.creative_format.is_some())
+            || (!exp_c && doc.version != 8 && doc.creative_format.is_some())
             || (doc.version < 3 && !doc.wood_axes.is_empty())
             || doc.gates.len() > MAX_GATES
             || (doc.version < 4 && !doc.gates.is_empty())
             || (doc.version == 1 && !doc.materials.is_empty())
-            || (!shared && !doc.shared_cubes.is_empty())
+            || (!exp && !shared && !doc.shared_cubes.is_empty())
             || doc.shared_cubes.len() > MAX_SHARED_CUBES
-            || doc.blocks.iter().any(|&cell| !Self::allowed_for(cell,geology,ore_geology))
+            || doc.blocks.iter().any(|&cell| if exp {!exploration264::within(cell)}else{!Self::allowed_for(cell,geology,ore_geology)})
         {
             return Err("Unsupported save version or coordinates".into());
         }
+        let terrain=doc.terrain.map(exploration264::Terrain::load).transpose()?;
+        if terrain.as_ref().is_some_and(|t|doc.blocks.iter().any(|&c|t.voxel(c).is_some())){return Err("Placed block overlaps unedited generated terrain".into())}
         let raw_block_count = doc.blocks.len();
         let blocks: BTreeSet<_> = doc.blocks.into_iter().collect();
         if raw_block_count != blocks.len() {
@@ -268,7 +293,7 @@ impl World {
                 || (kind.fast_station()
                     && !matches!(
                         format,
-                        WorldFormat::OrdinaryStations | WorldFormat::OrdinaryShared | WorldFormat::OrdinarySharedV13 | WorldFormat::OrdinaryGeologyV14 | WorldFormat::OrdinaryOreGeologyV15 | WorldFormat::OrdinaryStochasticOreV16
+                        WorldFormat::ExplorationSurvival | WorldFormat::OrdinaryStations | WorldFormat::OrdinaryShared | WorldFormat::OrdinarySharedV13 | WorldFormat::OrdinaryGeologyV14 | WorldFormat::OrdinaryOreGeologyV15 | WorldFormat::OrdinaryStochasticOreV16
                     ))
                 || materials.insert(cell, kind).is_some()
             {
@@ -331,7 +356,7 @@ impl World {
         }
         if ore_geology&&sections.encoded_charge()>ore_geology264::WORLD_CHARGE_LIMIT{return Err("Ore world exceeds future save budget".into());}
         Ok(Self {
-            deep_geology: geology,
+            terrain, deep_geology: geology,
             ore_geology,
             stochastic_ore_geology,
             gates,
@@ -357,6 +382,7 @@ impl World {
                 None if self.ore_geology&&cell[1]<0=>materials.push((cell,Material::Grass)),
                 None => {}
                 Some(BlockAt::Legacy(Material::Stone)) if self.ore_geology&&cell[1]<0=>{}
+                Some(BlockAt::Native(..))=>unreachable!("generated terrain is stored as a seed and edits"),
                 Some(BlockAt::Legacy(kind)) => materials.push((cell, kind)),
                 Some(BlockAt::Shared(entry)) => {
                     shared_version = shared_version.max(entry.creative_version());
@@ -365,7 +391,8 @@ impl World {
             }
         }
         WorldDoc {
-            version: if shared_version >= 6 {
+            terrain:self.terrain.as_ref().map(|t|t.doc()),
+            version: if self.terrain.is_some(){9}else if shared_version >= 6 {
                 shared_version
             } else if self.has_minerals() {
                 5
@@ -378,7 +405,7 @@ impl World {
             } else {
                 2
             },
-            creative_format: (shared_version == 8).then(|| "atomic-creative-v8".into()),
+            creative_format: if self.terrain.is_some(){Some(exploration264::CREATIVE.into())}else{(shared_version == 8).then(|| "atomic-creative-v8".into())},
             survival_format: None,
             wood_axes: self
                 .wood_axes
@@ -394,13 +421,14 @@ impl World {
 
     fn document_shared_survival(&self,extended:bool) -> WorldDoc {
         let mut d = self.document();
+        if self.terrain.is_some(){d.version=14;d.creative_format=None;d.survival_format=Some(exploration264::SURVIVAL.into());return d}
         d.version = if self.stochastic_ore_geology{13}else if self.ore_geology{12}else if self.deep_geology{11}else if extended{10}else{9};
         d.creative_format = None;
         d.survival_format = Some(if self.stochastic_ore_geology{ore_geology264::STOCHASTIC_MARKER}else if self.ore_geology{ore_geology264::MARKER}else if self.deep_geology{ordinary_geology264::MARKER}else if extended{"atomic-survival-shared-v13"}else{"atomic-survival-shared-v12"}.into());
         d
     }
     pub fn save(&self, path: &Path) -> Result<(), Failure> {
-        self.save_checked(path, WorldFormat::Ordinary)
+        self.save_checked(path, if self.terrain.is_some() && !self.deep_geology { WorldFormat::Creative } else { WorldFormat::Ordinary })
     }
 
     pub(crate) fn save_creative(&self, path: &Path) -> Result<(), Failure> {
@@ -420,9 +448,10 @@ impl World {
         let mut creative_backup = None;
         if let Some(bytes) = read_existing_save(path, WORLD_SAVE_LIMIT)? {
             let previous: WorldDoc = serde_json::from_slice(&bytes)?;
+            if previous.terrain.as_ref().map(|t|t.seed)!=next.terrain.as_ref().map(|t|t.seed){return Err("Cannot replace world with another terrain identity".into())}
             let version = previous.version;
             Self::decode_document(previous, format)?;
-            if version == 8 {
+            if next.terrain.is_some(){ /* same independent exploration identity */ }else if version == 8 {
                 next.version = 8;
                 next.creative_format = Some("atomic-creative-v8".into());
             } else if next.version == 8 {
@@ -454,14 +483,14 @@ impl World {
         ||(ore&&(-16..16).contains(&cell[0])&&(-16..16).contains(&cell[2])&&(ore_geology264::MIDDLE_BOTTOM..ordinary_geology264::BOTTOM).contains(&cell[1]))
         ||(ore&&(-16..0).contains(&cell[0])&&(-16..0).contains(&cell[2])&&(ore_geology264::BOTTOM..ore_geology264::MIDDLE_BOTTOM).contains(&cell[1]))
     }
-    pub(crate) fn allowed(&self, cell: Cell) -> bool { Self::allowed_for(cell,self.deep_geology,self.ore_geology) }
-    pub(crate) fn void_y(&self)->f32 { if self.ore_geology{(ore_geology264::BOTTOM-4) as f32}else if self.deep_geology { (ordinary_geology264::BOTTOM-4) as f32 } else { -12. } }
+    pub(crate) fn allowed(&self, cell: Cell) -> bool { if self.terrain.is_some(){exploration264::within(cell)}else{Self::allowed_for(cell,self.deep_geology,self.ore_geology)} }
+    pub(crate) fn void_y(&self)->f32 { if self.terrain.is_some(){-100.}else if self.ore_geology{(ore_geology264::BOTTOM-4) as f32}else if self.deep_geology { (ordinary_geology264::BOTTOM-4) as f32 } else { -12. } }
 
     fn budget_can_insert(&self,cell:Cell,block:Option<BlockAt>)->bool{
         !self.ore_geology || self.blocks.encoded_charge()+sections::Sections::charge_for(cell,block)<=ore_geology264::WORLD_CHARGE_LIMIT
     }
     pub fn solid(&self, cell: Cell) -> bool {
-        self.blocks.occupied(cell)
+        self.blocks.occupied(cell)||self.terrain.as_ref().and_then(|t|t.voxel(cell)).is_some()
     }
 
     pub fn set(&mut self, cell: Cell, solid: bool) -> bool {
@@ -472,11 +501,11 @@ impl World {
         self.stairs.remove(&cell);
         self.gates.remove(&cell);
         self.wood_axes.remove(&cell);
-        self.blocks.remove(cell)
+        self.blocks.remove(cell)||self.terrain.as_mut().is_some_and(|t|t.remove(cell))
     }
 
     pub(crate) fn block_at(&self, cell: Cell) -> Option<BlockAt> {
-        self.blocks.get(cell)
+        self.blocks.get(cell).or_else(||self.terrain.as_ref()?.voxel(cell).map(exploration264::mapped))
     }
 
     pub fn material(&self, cell: Cell) -> Option<Material> {
@@ -492,7 +521,7 @@ impl World {
         against: Cell,
         cube: &'static CubeEntry,
     ) -> bool {
-        if !self.allowed(cell)
+        if !self.allowed(cell) || self.solid(cell)
             || !self.allowed(against)
             || !self.solid(against)
             || Axis::from_hit(against, cell).is_none()
@@ -515,7 +544,7 @@ impl World {
 
     fn place_base(&mut self, cell: Cell, kind: Material) -> bool {
         let block=(kind != Material::Grass).then_some(BlockAt::Legacy(kind));
-        self.allowed(cell)&&self.budget_can_insert(cell,block)&&self.blocks.insert(cell,block)
+        self.allowed(cell)&&!self.solid(cell)&&self.budget_can_insert(cell,block)&&self.blocks.insert(cell,block)
     }
 
     fn place_mineral_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
@@ -577,6 +606,8 @@ impl World {
     }
 
     pub(crate) fn shape(&self, cell: Cell) -> Option<Aabb> {
+        if let Some(BlockAt::Native(id,_))=self.block_at(cell){return atomic_voxelgen::block::is_targetable(id).then(||Aabb::FULL.at(cell))}
+
         if let Some(BlockAt::Shared(cube)) = self.block_at(cell) {
             return cube.bounds(SharedChannel::Selection).map(|b| b.at(cell));
         }
@@ -605,7 +636,7 @@ impl World {
 
     fn put_slab_with_material(&mut self, cell: Cell, form: SlabKind, base: Material) -> bool {
         if !self.allowed(cell)
-            || cell[1] < 1
+            || (self.terrain.is_none() && cell[1] < 1)
             || self.slab(cell) == Some(form)
             || (self.slab(cell).is_none() && !self.place(cell, base))
             || self.material(cell) != Some(base)
@@ -622,7 +653,7 @@ impl World {
 
     pub(crate) fn put_stair(&mut self, cell: Cell, state: stair_practice::State) -> bool {
         if !self.allowed(cell)
-            || cell[1] < 1
+            || (self.terrain.is_none() && cell[1] < 1)
             || self.stair(cell) == Some(state)
             || (self.stair(cell).is_none() && !self.place(cell, Material::Stone))
         {
@@ -648,6 +679,7 @@ impl World {
 
     pub(crate) fn collision_boxes(&self, cell: Cell) -> [Option<Aabb>; 4] {
         let mut a = [None; 4];
+        if matches!(self.block_at(cell),Some(BlockAt::Native(id,_)) if !atomic_voxelgen::block::is_solid(id)){return a}
         if let Some(BlockAt::Shared(cube)) = self.block_at(cell) {
             a[0] = cube.bounds(SharedChannel::Collision).map(|b| b.at(cell));
         } else if let Some(gate) = self.gate(cell) {
@@ -679,7 +711,8 @@ impl World {
     }
 
     pub fn cells(&self) -> impl Iterator<Item = Cell> + '_ {
-        self.blocks.snapshot().into_iter().map(|(cell, _)| cell)
+        let mut cells:Vec<_>=self.blocks.snapshot().into_iter().map(|(cell,_)|cell).collect();
+        if let Some(t)=&self.terrain{t.append_visible(&mut cells);cells.sort_unstable();cells.dedup()} cells.into_iter()
     }
 }
 

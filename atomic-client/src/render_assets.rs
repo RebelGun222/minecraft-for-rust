@@ -479,7 +479,7 @@ impl GpuArt {
                 );
             }
         };
-        let blocks = SURFACES
+        let mut blocks:Vec<_> = SURFACES
             .into_iter()
             .map(|key| {
                 let pixels = block_pixels(art, legacy, key);
@@ -487,6 +487,7 @@ impl GpuArt {
                 (app::upload(&pixels.rgba), pixels.source)
             })
             .collect();
+        blocks.push((app::upload(&RgbaImage::from_pixel(1,1,image::Rgba([255;4]))),Source::Placeholder));
         let icons = ICONS
             .into_iter()
             .chain(Key::ADDITIONAL_ITEM_FROM_PACK)
@@ -561,6 +562,11 @@ impl GpuArt {
         let index = *self.shared.get(key)?;
         let (texture, source) = self.blocks.get(index)?;
         Some((index, texture, *source))
+    }
+    /// Never substitute a named Java material for an unmapped donor cell. Until authored
+    /// artwork exists for it, render the donor's supplied colour with a neutral texel.
+    pub fn native_face(&self,id:u16,dir:Cell)->(usize,&Texture2D,[f32;3]){
+        let i=SURFACES.len();(i,&self.blocks[i].0,atomic_voxelgen::block::face_color(id,dir))
     }
     pub fn surfaces(&self) -> impl Iterator<Item = &Texture2D> {
         self.blocks.iter().map(|pair| &pair.0)

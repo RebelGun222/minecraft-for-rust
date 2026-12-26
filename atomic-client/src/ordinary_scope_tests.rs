@@ -96,6 +96,7 @@ fn prepare(w: &mut World, s: &mut Survival, key: &str) {
         }
     }
     let actual = match w.block_at(CELL).unwrap() {
+        crate::BlockAt::Native(..)=>panic!("legacy scenario unexpectedly used new terrain"),
         crate::BlockAt::Shared(c) => c.java_key(),
         crate::BlockAt::Legacy(_) if w.slab(CELL).is_some() => SLAB_JAVA,
         crate::BlockAt::Legacy(m) => {

@@ -239,6 +239,7 @@ pub(crate) fn draw_block_icon(
                 let (_, tex, source) = textures.face(kind, normal, Axis::Y);
                 (tex, face_tint(kind, source))
             }
+            crate::BlockAt::Native(..)=>return, // no fabricated stack or icon
             crate::BlockAt::Shared(cube) => {
                 use crate::shared_cubes::Face;
                 let face = match normal {

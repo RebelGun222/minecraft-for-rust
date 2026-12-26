@@ -105,21 +105,26 @@ fn named_world_creation_never_replaces_legacy_or_same_named_world_and_starts_sel
     let creative = worlds.join("default.json");
     std::fs::write(&creative, b"untouched").unwrap();
     assert!(store::create_world(worlds, "../default", false).is_err());
-    let saved = store::create_world(worlds, "Учебный", false).unwrap();
+    let saved = store::create_world_with_seed(worlds, "Учебный", false, 42).unwrap();
     let mut modified = atomic_client::World::open(&saved.path).unwrap();
-    assert!(modified.place([5, 5, 0], atomic_client::Material::Wood));
+    // Find a genuine empty cell instead of assuming flat demo ground at y=0.
+    let cell = (1..159).rev().map(|y| [5,y,0]).find(|p| !modified.solid(*p)).unwrap();
+    assert!(modified.place(cell, atomic_client::Material::Wood));
     modified.save(&saved.path).unwrap();
-    let duplicate = store::create_world(worlds, "Учебный", true).unwrap();
+    let duplicate = store::create_world_with_seed(worlds, "Учебный", true, -2026).unwrap();
     assert_ne!(saved.path, duplicate.path);
     assert_eq!(store::list_worlds(worlds).unwrap().len(), 2);
     assert_eq!(std::fs::read(&creative).unwrap(), b"untouched");
     assert!(
         atomic_client::World::open(&saved.path)
             .unwrap()
-            .solid([5, 5, 0])
+            .solid(cell)
     );
     let survival: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&duplicate.path).unwrap()).unwrap();
+    assert_eq!(survival["world"]["terrain"]["seed"], -2026);
+    let creative_doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&saved.path).unwrap()).unwrap();
+    assert_eq!(creative_doc["terrain"]["seed"], 42);
     assert!(survival["world"].is_object());
     assert_eq!(survival["slots"].as_array().unwrap().len(), 9);
 }
@@ -239,4 +244,13 @@ fn resource_pack_menu_exposes_the_real_auto_scan_directory_and_a_live_open_actio
             .any(|r| r.enabled && r.label.en == "Open Pack Folder")
     );
     assert!(page.iter().any(|r| r.action == Some(Action::Back)));
+}
+
+#[test]
+fn numeric_and_text_seed_inputs_preserve_signed_value_and_utf16() {
+    assert_eq!(store::seed_value(" -9223372036854775808 "), i64::MIN);
+    assert_eq!(store::seed_value("9223372036854775807"), i64::MAX);
+    assert_eq!(store::seed_value("0"), 0);
+    assert_eq!(store::seed_value("Aa"), 2112);
+    assert_eq!(store::seed_value("😀"), 1772899);
 }

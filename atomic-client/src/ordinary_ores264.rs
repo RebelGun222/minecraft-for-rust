@@ -303,6 +303,7 @@ mod tests {
             assert_eq!(s.count(named(key)), 1);
             let actual = w.block_at(target).expect("placed ore survived reopen");
             match actual {
+                crate::BlockAt::Native(..)=>panic!("unmapped donor voxel in the legacy reference fixture"),
                 crate::BlockAt::Legacy(material) => assert_eq!(
                     catalog()
                         .state(material.catalog_id(), w.state_id(target))

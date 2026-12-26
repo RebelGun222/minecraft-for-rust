@@ -101,6 +101,7 @@ impl Sections {
             None => GROUND,
             Some(value) => {
                 match value {
+                    BlockAt::Native(..)=>unreachable!("generated cells are not overlay items"),
                     BlockAt::Shared(_) => self.shared += 1,
                     BlockAt::Legacy(m) if m.is_mineral_cube() => self.minerals += 1,
                     _ => {}

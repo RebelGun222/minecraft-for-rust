@@ -3,6 +3,7 @@
 use crate::{BlockAt, creative_palette::Selection, shapes264, shared_cubes::CubeEntry};
 pub(crate) fn target_key(at: BlockAt) -> &'static str {
     match at {
+        BlockAt::Native(id,_)=>atomic_voxelgen::block::display_name(id),
         BlockAt::Legacy(material) => material.catalog_id(),
         BlockAt::Shared(cube) => cube.atomic_key(),
     }

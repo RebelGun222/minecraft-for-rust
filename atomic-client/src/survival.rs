@@ -216,6 +216,11 @@ impl Survival {
         Ok((world,state))
     }
 
+    pub(crate) fn for_exploration(seed:i64)->Result<(World,Self),Failure>{
+        let mut w=World::for_exploration(seed)?;w.deep_geology=true;w.ore_geology=true;w.stochastic_ore_geology=true;
+        let mut s=Self::new();s.iron_format=true;s.stations_format=true;s.shared_format=true;s.shared_extended_format=true;
+        s.stochastic_ore_rng=Some(crate::ore_rng264::OreRng::fresh(seed as u64));Ok((w,s))
+    }
     pub(crate) fn new_ordinary_v15()->Result<(World,Self),Failure>{
         let (mut world,state)=Self::new_ordinary_v14()?;
         crate::ore_geology264::populate(&mut world)?;
@@ -1330,7 +1335,7 @@ impl Survival {
                     .any(|s| s.item == Item::Furnace)
                 || self.drops.iter().any(|d| d.item == Item::Furnace));
         let mut next = Save {
-            version: if world.stochastic_ore_geology&&!self.practice{16}else if world.ore_geology&&!self.practice{15}else if world.deep_geology && !self.practice {
+            version: if world.terrain.is_some()&&!self.practice{17}else if world.stochastic_ore_geology&&!self.practice{16}else if world.ore_geology&&!self.practice{15}else if world.deep_geology && !self.practice {
                 14
             } else if self.shared_extended_format && !self.practice {
                 13
@@ -1389,6 +1394,7 @@ impl Survival {
         let checked_version = (next.version, next.world.version);
         if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
             let previous: Save = serde_json::from_slice(&bytes)?;
+            if previous.world.terrain.as_ref().map(|t|t.seed)!=next.world.terrain.as_ref().map(|t|t.seed){return Err("Cannot replace a different world identity".into())}
             let version = previous.world.version;
             let previous_format = previous.version;
             Self::decode(previous, self.practice, None)?;
@@ -1398,7 +1404,7 @@ impl Survival {
             if (previous_format>=14||next.version>=14)&&previous_format!=next.version {
                 return Err("Geology worlds cannot replace or upgrade another world".into());
             }
-            if matches!(previous_format,14|15|16) {
+            if matches!(previous_format,14|15|16|17) {
                 next.version=previous_format;
                 next.world=world.document_shared_survival(true);
             } else if previous_format == 13 {
@@ -1460,7 +1466,7 @@ impl Survival {
                 // Keep the older exact inner-format rollback contract too;
                 // the outer pre-iron copy is only for a real outer upgrade.
                 preserve_before_state_upgrade(path, &bytes, version, &mut next.world)?;
-            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16)
+            } else if matches!(next.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17)
                 || upgrading_slabs
                 || previous_format == 7
                 || upgrading_storage
@@ -1478,7 +1484,7 @@ impl Survival {
         if (next.version, next.world.version) != checked_version {
             Self::decode(next.clone(), self.practice, None)?;
         }
-        if matches!(next.version,15|16) {
+        if matches!(next.version,15|16|17) {
             let bytes=serde_json::to_vec(&next)?;
             if bytes.len() as u64>SAVE_LIMIT{return Err("Ordinary ore world exceeds save byte limit".into());}
             return crate::write_save_bytes(path,&bytes);
@@ -1517,23 +1523,24 @@ impl Survival {
         let valid_version = if practice {
             matches!(d.version, 2..=6)
         } else {
-            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16)
+            matches!(d.version, 1 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17)
         };
         let processing = d.version >= 3 && practice;
         let gate_format = d.version >= 4 && practice;
         let storage_format = d.version >= 5 && practice;
         let mineral_format = d.version == 6 && practice;
-        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
-        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
-        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
-        let iron_format = matches!(d.version, 10 | 11 | 12 | 13 | 14 | 15 | 16) && !practice;
-        let stations_format = matches!(d.version, 11 | 12 | 13 | 14 | 15 | 16) && !practice;
-        let shared_format = matches!(d.version,12|13|14|15|16) && !practice;
-        let shared_extended_format=matches!(d.version,13|14|15|16)&&!practice;
-        let stochastic_ore_geology=d.version==16&&!practice;
+        let registry_format = matches!(d.version, 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17) && !practice;
+        let slab_format = matches!(d.version, 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17) && !practice;
+        let thermal_format = matches!(d.version, 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17) && !practice;
+        let iron_format = matches!(d.version, 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17) && !practice;
+        let stations_format = matches!(d.version, 11 | 12 | 13 | 14 | 15 | 16 | 17) && !practice;
+        let shared_format = matches!(d.version,12|13|14|15|16|17) && !practice;
+        let shared_extended_format=matches!(d.version,13|14|15|16|17)&&!practice;
+        let exploration=d.version==17&&!practice;
+        let stochastic_ore_geology=matches!(d.version,16|17)&&!practice;
         let ore_geology=matches!(d.version,15|16)&&!practice;
-        let geology=matches!(d.version,14|15|16)&&!practice;
-        if !valid_version
+        let geology=matches!(d.version,14|15|16|17)&&!practice;
+        if !valid_version || (d.world.terrain.is_some()!=exploration)
             || (stochastic_ore_geology!=d.stochastic_ore_rng.is_some())
             || d.stochastic_ore_rng.is_some_and(|rng|!rng.valid())
             || (!slab_format && (!d.slabs.is_empty() || !empty_storage(&d.storage)))
@@ -1562,7 +1569,7 @@ impl Survival {
             || d.drops.len() > MAX_DROPS
             || d.drops.iter().any(|d| {
                 (!registry_format && matches!(d.item, Item::Named(_)))
-                    || !World::allowed_for(d.cell,geology,ore_geology)
+                    || !(if exploration{crate::exploration264::within(d.cell)}else{World::allowed_for(d.cell,geology,ore_geology)})
                     || d.age > PICKUP_DELAY
                     || d.count == 0
                     || if d.item == Item::CobblestoneSlab {
@@ -1586,6 +1593,8 @@ impl Survival {
         }
         let mut world = if practice {
             World::from_mine_document(d.world)?
+        } else if exploration {
+            World::decode_document(d.world,crate::WorldFormat::ExplorationSurvival)?
         } else if shared_format {
             World::from_shared_survival_document(d.world,shared_extended_format,geology,ore_geology,stochastic_ore_geology)?
         } else if stations_format {
@@ -1594,8 +1603,8 @@ impl Survival {
             World::from_document(d.world)?
         };
         for (cell, shape) in d.slabs {
-            if !allowed(cell)
-                || cell[1] < 1
+            if !world.allowed(cell)
+                || (world.terrain.is_none() && cell[1] < 1)
                 || world.material(cell) != Some(Material::Cobblestone)
                 || world.slabs.insert(cell, shape).is_some()
             {

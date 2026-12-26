@@ -163,6 +163,7 @@ fn stack_model(item: Item) -> Option<Held> {
         return Some(Held::Stack(item));
     }
     Some(match item_block(item)? {
+        crate::BlockAt::Native(..)=>return None, // terrain-only IDs never invent an obtainable item
         crate::BlockAt::Legacy(material) => Held::Legacy(material),
         crate::BlockAt::Shared(cube) => Held::Shared(cube),
     })

@@ -27,7 +27,7 @@ fn save_snapshot(w:&World,s:&Survival,p:&std::path::Path,stage:usize)->Vec<u8>{
 }
 fn world_keys(w:&World)->BTreeMap<Cell,String>{
     w.cells().map(|c|{
-        let key=match w.block_at(c).unwrap(){BlockAt::Legacy(m)=>m.catalog_id(),BlockAt::Shared(e)=>e.java_key()};
+        let key=match w.block_at(c).unwrap(){BlockAt::Legacy(m)=>m.catalog_id(),BlockAt::Shared(e)=>e.java_key(),BlockAt::Native(..)=>panic!("legacy ore fixture received exploration cell")};
         (c,key.to_owned())
     }).collect()
 }

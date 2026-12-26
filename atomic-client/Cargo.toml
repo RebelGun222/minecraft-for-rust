@@ -9,6 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
+atomic-voxelgen = { path = "../third_party/atomic-voxelgen" }
 rc-world = { path = "../third_party/rc-world" }
 macroquad = "=0.4.14"
 image = { version = "=0.24.9", default-features = false, features = ["png"] }

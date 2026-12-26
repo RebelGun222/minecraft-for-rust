@@ -934,6 +934,10 @@ fn furnace_panel(
 }
 
 /// Creates the first real survival save in a freshly reserved Atomic directory.
+pub fn write_exploration_world(path:&std::path::Path, seed:i64)->Result<(),crate::Failure>{
+    if path.try_exists()?{return Err("World already exists".into())}
+    let (w,s)=Survival::for_exploration(seed)?;s.save(&w,path)
+}
 pub fn write_starter_world(path: &std::path::Path) -> Result<(), crate::Failure> {
     if path.try_exists()? {
         return Err(
@@ -1618,7 +1622,7 @@ pub async fn play_with_profile(
             // This measures the game load and first submitted frame on the
             // actual runner, not display scanout, player GPU speed or FPS.
             report_geo_frame=false;
-            eprintln!("Atomic GUI ordinary frame ready: geology v{}",if world.stochastic_ore_geology {16} else if world.ore_geology {15} else {14});
+            eprintln!("Atomic GUI ordinary frame ready: geology v{}",if world.terrain.is_some() {17} else if world.stochastic_ore_geology {16} else if world.ore_geology {15} else {14});
             eprintln!("Atomic GUI geology host: load-through-first-frame={}ms meshes={}",opening_started.elapsed().as_millis(),geometry.len());
         }
     }

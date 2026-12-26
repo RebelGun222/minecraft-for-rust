@@ -24,6 +24,11 @@ pub fn config() -> Conf {
 }
 
 fn vertical_span(world: &World, cell: crate::Cell, channel: SharedChannel) -> [f32; 2] {
+    if let Some(BlockAt::Native(id,_))=world.block_at(cell){
+        if channel==SharedChannel::Occlusion&&!atomic_voxelgen::block::is_opaque(id){return [0.,0.]}
+        let h=if atomic_voxelgen::block::is_water(id){0.90}else if atomic_voxelgen::block::is_plant(id){0.55}else{1.};
+        return [0.,h];
+    }
     if let Some(BlockAt::Shared(cube)) = world.block_at(cell) {
         return cube.bounds(channel).map_or([0., 0.], |bounds| {
             let [lo, hi] = bounds.endpoints();
@@ -46,7 +51,11 @@ fn visible_face_spans(
     if !world.solid(next) || world.gate(next).is_some() {
         return [Some(own), None];
     }
+    if let (Some(BlockAt::Native(a,_)),Some(BlockAt::Native(b,_)))=(world.block_at(cell),world.block_at(next)){
+        if atomic_voxelgen::block::occludes(a,b){return [None,None]}
+    }
     let [a, b] = vertical_span(world, next, SharedChannel::Occlusion);
+    if a == b { return [Some(own), None]; }
     match normal[1] {
         1 if high == 1. && a == 0. => [None, None],
         -1 if low == 0. && b == 1. => [None, None],
@@ -208,6 +217,7 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
                 continue;
             }
             let (index, texture, [red, green, blue]) = match block {
+                BlockAt::Native(id,_) => textures.native_face(id,dir),
                 BlockAt::Legacy(kind) => {
                     let (i, tex, source) = textures.face(kind, dir, axis);
                     (i, tex, face_tint(kind, source))

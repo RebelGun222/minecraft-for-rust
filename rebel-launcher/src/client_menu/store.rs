@@ -136,7 +136,19 @@ fn created(worlds: &Path, create: bool) -> io::Result<Option<PathBuf>> {
         Err(e) => Err(e),
     }
 }
+/// Numeric seeds use every signed bit; text seeds use Java String.hashCode over UTF-16
+/// units. This is seed-input compatibility, not a claim that terrain matches Java.
+pub fn seed_value(text:&str)->i64 {
+    let t=text.trim(); if t.is_empty(){
+        use std::hash::{BuildHasher,Hasher};
+        return std::collections::hash_map::RandomState::new().build_hasher().finish() as i64
+    }
+    t.parse().unwrap_or_else(|_|i64::from(t.encode_utf16().fold(0i32,|h,c|h.wrapping_mul(31).wrapping_add(i32::from(c)))))
+}
 pub fn create_world(worlds: &Path, name: &str, survival: bool) -> io::Result<NamedWorld> {
+    create_world_with_seed(worlds,name,survival,seed_value(""))
+}
+pub fn create_world_with_seed(worlds: &Path, name: &str, survival: bool, seed:i64) -> io::Result<NamedWorld> {
     if !valid_name(name) {
         return Err(bad("Invalid world name"));
     }
@@ -153,9 +165,9 @@ pub fn create_world(worlds: &Path, name: &str, survival: bool) -> io::Result<Nam
         // The metadata is the publication marker. An interrupted or failed write
         // leaves an untouched, non-selectable directory, never a partial list entry.
         if survival {
-            survival_app::write_starter_world(&path)
+            survival_app::write_exploration_world(&path,seed)
         } else {
-            World::starter().save(&path)
+            World::create_exploration(&path,seed)
         }
         .map_err(|e| io::Error::other(e.to_string()))?;
         write_document(
