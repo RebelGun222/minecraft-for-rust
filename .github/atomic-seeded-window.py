@@ -8,6 +8,7 @@ from PIL import Image, ImageStat, ImageChops
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from atomic_menu_receipts import MenuInput, read_menus
 from atomic_armor_hover import armor_hover
+from atomic_container_receipts264 import Evidence as ContainerEvidence
 hud_spec=importlib.util.spec_from_file_location('hud_witness',Path(__file__).with_name('atomic-hud-pixels.py'))
 hud_witness=importlib.util.module_from_spec(hud_spec);hud_spec.loader.exec_module(hud_witness)
 nav_spec=importlib.util.spec_from_file_location('physical_nav',Path(__file__).with_name('atomic-loop-nav.py'))
@@ -94,7 +95,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
         def lines():return log.read_text(encoding='utf8',errors='replace')
         def event(s,count=1):return gui.wait_for(lambda:lines().count(s)>=count,f'missing #{count} {s}',125)
         with log.open('wb') as fp:child=subprocess.Popen([exe],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not WIN)
-        label=f'{mode}-{seed}';rec=None;panel=None
+        label=f'{mode}-{seed}';rec=None;panel=None;container_evidence=None
         capture=out/'natural-oak-to-planks.mp4'
         def finish_clip():
             nonlocal rec
@@ -116,6 +117,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 time.sleep(.35)
                 if rec.poll() is not None:raise RuntimeError('game-window recorder did not open')
             panel=MenuInput(gui,win,lines,out)
+            container_evidence=ContainerEvidence(gui,win,lines,out)
             settings_origin='title';create_origin='title'
             def menu_picture(screen,suffix,required):
                 origin=('title' if screen in ('title','solo') else
@@ -472,16 +474,27 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 before=lines().count(opened)
                 gui.press('e');time.sleep(.45)
                 assert lines().count(opened)==before,'old E binding still opens ordinary inventory'
-                gui.press('i');event(opened,before+1)
-                gui.frame(out,win,label+'-inventory-remapped-i')
+                at=len(lines());gui.press('i');event(opened,before+1)
+                container_evidence.capture('inventory',label+'-inventory-remapped-i',at,require_armor=True)
                 before=lines().count(closed);gui.press('i');event(closed,before+1)
             nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode,capture_menus=menu_only or bobbing_only)
+            # Existing food/armor routes remain untouched. If their own
+            # ordinary frame capture shows an earned workbench or furnace,
+            # associate that exact unchanged PNG with the matching receipt.
+            native_frame=nav.frame
+            def associated_frame(frame_label):
+                before=container_evidence.current()
+                path=native_frame(frame_label)
+                container_evidence.maybe_record(path,before)
+                return path
+            nav.frame=associated_frame
             if menu_only:
                 hover_receipts=[]
                 def empty_armor_hover(expected):
                     assert mode=='survival'
                     opened='Atomic survival inventory: Hands';closed='Atomic survival inventory: closed'
-                    before=lines().count(opened);nav.press('e');event(opened,before+1)
+                    at=len(lines());before=lines().count(opened);nav.press('e');event(opened,before+1)
+                    container_evidence.capture('inventory',label+'-inventory-restored-e-'+expected,at,require_armor=True)
                     receipt=armor_hover(nav,label+'-empty-hover',expected)
                     before=lines().count(closed);nav.press('e');event(closed,before+1)
                     hover_receipts.append(receipt)
@@ -547,6 +560,30 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 # profile. No duplicate full menu-management scenario.
                 normal=f'Atomic world view presented: mode={mode} language=ru fov=70 menu_scale=100'
                 event(normal+' view_bobbing=true')
+                # Real ordinary Creative E, each physically wheel-scrollable
+                # page, actual visible item selection and E close. No extra
+                # world and no programmatic palette actions.
+                at=len(lines());nav.press('e')
+                first=container_evidence.capture('creative',label+'-palette-page0',at,predicate=lambda f:f['context']['page']==0)
+                pages=[first];page_count=first['context']['page_count']
+                assert page_count>1
+                for page in range(1,page_count):
+                    previous=pages[-1]
+                    control=previous['controls'][len(previous['controls'])//2]
+                    x,y,w,h=control['rect'];at=len(lines())
+                    nm.physical_wheel(gui,win,WIN,x+w/2,y+h/2,-1)
+                    pages.append(container_evidence.capture('creative',label+f'-palette-page{page}',at,
+                        predicate=lambda f,p=page:f['context']['page']==p))
+                keys=[c['detail'] for p in pages for c in p['controls']]
+                assert len(keys)==len(set(keys))==99,('real supported Creative choices',keys)
+                choice=pages[-1]['controls'][len(pages[-1]['controls'])//2]
+                x,y,w,h=choice['rect'];at=len(lines());nav.click(x+w/2,y+h/2)
+                nav.wait(lambda:any(r.startswith('Atomic creative: selected '+choice['detail']+' in slot ')
+                                    for r in lines()[at:].split('\n')[:-1]),
+                         'actual selected Creative choice never reached hotbar')
+                at=len(lines());nav.press('e')
+                nav.wait(lambda:'Atomic container closed' in lines()[at:],'ordinary Creative E did not close actual palette')
+                gui.frame(out,win,label+'-palette-selected-hotbar')
                 settings_origin='pause'
                 nav.open_pause()
                 panel.open('pause','pause.settings','settings',language='ru')
@@ -568,7 +605,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 nav.save_and_quit()
                 receipt={'source':'normal Creative input, actual camera renderer receipts and saved Accessibility preference',
                          'seed':seed,'view_bobbing':[True,False,True],'f7_hidden_toggle':False,
-                         'reopens':nav.reopens,'menu_frames':panel.proofs}
+                         'reopens':nav.reopens,'menu_frames':panel.proofs,'container_frames':container_evidence.proofs,
+                         'creative_choices':len(keys),'creative_selected_key':choice['detail']}
                 (out/'creative-view-bobbing-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
                 return
             if menu_only:
@@ -739,7 +777,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                          'language_roundtrip':['ru','en','ru','en'],'graphics_scale_roundtrip':[100,115,85,100],
                          'inventory_bind_roundtrip':['e','i','e'],'view_bobbing':[True,False,True],'normal_f7_hidden_toggle':False,
                          'empty_armor_hover_receipts':hover_receipts,'live_world_view_receipts':[live_ru,live_en],'native_reopens':nav.reopens,
-                         'saved_world_version':saved['version'],'managed_worlds':world_manage,'frames':panel.proofs}
+                         'saved_world_version':saved['version'],'managed_worlds':world_manage,'frames':panel.proofs,
+                         'container_frames':container_evidence.proofs}
                 (out/'menu-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
                 print('Native ordinary menu route',json.dumps(receipt,ensure_ascii=True),flush=True)
                 return
@@ -878,6 +917,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
             (out/'driver-error.txt').write_text(traceback.format_exc(),encoding='utf-8')
             raise
         finally:
+            if container_evidence is not None:container_evidence.write()
             if panel is not None:
                 (out/(label+'-menu-receipts.json')).write_text(json.dumps(panel.proofs,indent=2),encoding='utf-8')
             if rec is not None:

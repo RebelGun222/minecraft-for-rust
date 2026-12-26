@@ -63,6 +63,7 @@ mod crafting_grid;
 pub mod crate_app;
 pub mod crate_practice;
 mod creative_palette;
+mod container_probe264;
 pub mod diagnostics;
 mod ordinary_cube_replay264;
 mod ordinary_hud264;

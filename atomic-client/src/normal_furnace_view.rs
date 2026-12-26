@@ -282,9 +282,11 @@ impl Editor {
         message: &mut String,
         russian:bool,
         font:Option<&Font>,
-    ) {
+        probe:bool,
+    ) -> Option<serde_json::Value> {
         let l = Layout::new(screen_width(), screen_height());
         let k = l.scale;
+        let mut receipt=probe.then(||crate::container_probe264::Frame::new("furnace","survival",russian));
         if available && let Some(slot) = l.target(pointer) {
             let button = if is_mouse_button_pressed(MouseButton::Left) {
                 Some(Mouse::Left)
@@ -338,6 +340,16 @@ impl Editor {
                 },
             );
             draw_rectangle_lines(r.x, r.y, r.w, r.h, k, Color::from_rgba(116, 119, 135, 255));
+            if let Some(f)=receipt.as_mut(){
+                let (rank,index,family,label)=match slot{
+                    Slot::Hot(i)=>(0,Some(i),"hot","Hotbar slots"),
+                    Slot::Bag(i)=>(1,Some(i),"bag","Inventory slots"),
+                    Slot::Input=>(2,None,"input","Smelting input"),
+                    Slot::Fuel=>(3,None,"fuel","Fuel"),
+                    Slot::Output=>(4,None,"output","Smelting result"),
+                };
+                f.slot(rank,index,family,label,r,"",false);
+            }
             if let Some(stack) = self.stack(state, slot) {
                 draw_stack(stack, r.center(), 18. * k, textures, icon);
                 if r.contains(pointer) {
@@ -363,6 +375,7 @@ impl Editor {
                 icon,
             );
         }
+        receipt.map(|f|f.finish())
     }
 }
 

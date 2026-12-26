@@ -434,6 +434,7 @@ pub async fn play_with_profile(
     let mut probe=crate::exploration264::FrameProbe::new(&world);
     let view_probe=std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1");
     let mut previous_view=None;
+    let mut previous_container=None;
     loop {
         let window = vec2(screen_width(), screen_height());
         let layout = PaletteLayout::new(window);
@@ -648,7 +649,7 @@ pub async fn play_with_profile(
                 None => {}
             },
         );
-        palette.draw(&layout, pointer, &textures, russian, ui_font);
+        let container_frame=palette.draw(&layout, pointer, &textures, russian, ui_font,view_probe);
         if pause_requested {
             gameplay_pointer.set(false);
             match crate::client_nav::ask_return(view).await {
@@ -670,7 +671,9 @@ pub async fn play_with_profile(
             }
         }
         next_frame().await;
-        if view_probe { view.presented("creative",&camera,russian,motion.bobbing,&mut previous_view); }
+        if view_probe {
+            crate::container_probe264::publish(&mut previous_container,container_frame);
+            view.presented("creative",&camera,russian,motion.bobbing,&mut previous_view); }
         probe.observe(player.position().to_array());
     }
 }

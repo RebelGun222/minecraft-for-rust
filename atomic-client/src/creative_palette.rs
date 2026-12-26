@@ -592,13 +592,15 @@ impl Palette {
         textures: &GpuArt,
         russian: bool,
         font: Option<&Font>,
-    ) {
+        probe:bool,
+    ) -> Option<serde_json::Value> {
         if !self.open || layout.scale <= 0. {
-            return;
+            return None;
         }
         let r = layout.panel;
         let s = layout.scale;
         let rows = &self.pages[self.page];
+        let mut receipt=probe.then(||{let mut f=crate::container_probe264::Frame::new("creative","creative",russian);f.page(self.page,self.pages.len());f});
         let draw_label = |text: &str, x: f32, y: f32, size: f32, color: Color| {
             draw_text_ex(
                 text,
@@ -686,6 +688,9 @@ impl Palette {
             );
             if let Some(&cube) = rows.get(i) {
                 draw_texture(cube, textures, q.center(), 27. * s);
+                if let Some(f)=receipt.as_mut(){
+                    f.slot(0,Some(i),"item","Creative block choice",q,cube.atomic_key(),i==focused);
+                }
             }
         }
         if let Some(&cube) = rows.get(focused) {
@@ -747,6 +752,7 @@ impl Palette {
             15. * s,
             LIGHTGRAY,
         );
+        receipt.map(|f|f.finish())
     }
 }
 

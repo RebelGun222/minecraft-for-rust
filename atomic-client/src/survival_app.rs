@@ -367,9 +367,11 @@ fn normal_inventory_panel(
     selected: usize,
     russian:bool,
     font:Option<&Font>,
-) {
+    probe:bool,
+) -> Option<serde_json::Value> {
     let layout = NormalLayout::new(screen_width(), screen_height(), editor.side(), editor.armor_active);
     let k = layout.scale;
+    let mut receipt=probe.then(||crate::container_probe264::Frame::new(if editor.side()==2{"inventory"}else{"workbench"},"survival",russian));
     if available && let Some(slot) = layout.target(pointer) {
         let button = if is_mouse_button_pressed(MouseButton::Left) {
             Some(InventoryMouse::Left)
@@ -432,6 +434,16 @@ fn normal_inventory_panel(
         };
         draw_rectangle(r.x, r.y, r.w, r.h, color);
         draw_rectangle_lines(r.x, r.y, r.w, r.h, k, Color::from_rgba(116, 119, 135, 255));
+        if let Some(f)=receipt.as_mut(){
+            let (rank,index,family,label)=match slot{
+                InventorySlot::Hot(i)=>(0,Some(i),"hot","Hotbar slots"),
+                InventorySlot::Bag(i)=>(1,Some(i),"bag","Inventory slots"),
+                InventorySlot::Ingredient(i)=>(2,Some(i),"ingredient",if editor.side()==2{"2x2 Crafting input"}else{"3x3 Crafting input"}),
+                InventorySlot::Output=>(3,None,"output","Craft result"),
+                InventorySlot::Armor(s)=>(4,Some(s.index()),"armor","Equipment slots"),
+            };
+            f.slot(rank,index,family,label,r,"",false);
+        }
         let stack = match slot {
             InventorySlot::Hot(i) => editor.hot[i],
             InventorySlot::Bag(i) => editor.bag[i],
@@ -491,6 +503,7 @@ fn normal_inventory_panel(
             icon,
         );
     }
+    receipt.map(|f|f.finish())
 }
 
 fn craft_panel(
@@ -1149,6 +1162,7 @@ pub async fn play_with_profile(
     let mut motion = Motion::new(player.position(), yaw, pitch, in_hand(&state, selected));
     motion.apply_view(view);
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
+    let mut previous_container=None;
     let geo_world = !practice && world.deep_geology;
     let mut seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
     let mut previous_view=None;
@@ -1812,10 +1826,11 @@ pub async fn play_with_profile(
                 }
             },
         );
+        let mut container_frame=None;
         match menu {
             Some((Overlay::NormalFurnace, _)) => {
                 if let Some(active) = thermal_editor.as_mut() {
-                    active.draw(
+                    container_frame=active.draw(
                         &mut state,
                         pointer,
                         !switched,
@@ -1823,13 +1838,13 @@ pub async fn play_with_profile(
                         &mut icon,
                         &mut message,
                         view.russian&&ui_font.is_some(),
-                        ui_font,
+                        ui_font,gui_probe&&!practice,
                     );
                 }
             }
             Some((Overlay::NormalInventory, _)) => {
                 if let Some(active) = editor.as_mut() {
-                    normal_inventory_panel(
+                    container_frame=normal_inventory_panel(
                         active,
                         pointer,
                         !switched,
@@ -1838,7 +1853,7 @@ pub async fn play_with_profile(
                         &mut message,
                         selected,
                         view.russian&&ui_font.is_some(),
-                        ui_font,
+                        ui_font,gui_probe&&!practice,
                     );
                 }
             }
@@ -1923,6 +1938,7 @@ pub async fn play_with_profile(
         }
         next_frame().await;
         if gui_probe {
+            crate::container_probe264::publish(&mut previous_container,container_frame);
             if !practice { view.presented("survival",&camera,view.russian&&ui_font.is_some(),motion.bobbing,&mut previous_view); }
             let held_frame=pose.visible_first_person_stack(first_person,&textures);
             if held_frame!=previous_visible_stack {
