@@ -17,7 +17,7 @@ for i,(a,b,c) in enumerate(zip(*data)):
  for j,(im,label) in enumerate(zip(imgs,['A  f367835 (old game)','B  direct donor candidate','C  authored candidate'])):
   x=426*j; canvas.paste(im.resize((426,240)),(x,24));draw.text((x+6,4),label,fill='white')
  draw.text((303,252),f'{name} | frame {f:03} | {a["action"]} | break {a["breaks"]} / pickup {a["pickup"]}',fill='white')
- if name=='view-wall' and not b['first']:draw.text((4,28),'A: no third-person view',fill='white',stroke_width=1,stroke_fill='black')
+ if name in ('view-wall','profile-walk') and not b['first']:draw.text((4,28),'A: no third-person view',fill='white',stroke_width=1,stroke_fill='black')
  mov.append(canvas)
  if f in [0,3,5,7,12,18,24,40]:
   s=out/'keyframes';s.mkdir(exist_ok=True);canvas.save(s/f'{name}-{f:03}.png')
@@ -27,6 +27,7 @@ for i,(a,b,c) in enumerate(zip(*data)):
 assert ledger['held-dig-switch']['maximum_breaks']==1 and ledger['held-dig-switch']['maximum_pickup']==1
 assert ledger['view-wall']['third']>0
 assert ledger['bare-hit']['maximum_breaks']==0
+assert ledger['profile-walk']['third']>=24 and ledger['profile-walk']['first']>=32
 with subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1280x268','-r','40','-i','-','-an','-c:v','libx264','-crf','17','-pix_fmt','yuv420p',str(out/'motion-ABC.mp4')],stdin=subprocess.PIPE) as p:
  for m in mov:p.stdin.write(m.tobytes())
  p.stdin.close();assert p.wait()==0

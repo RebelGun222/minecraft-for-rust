@@ -18,7 +18,9 @@ def sub(old,new):
  s=s.replace(old,new)
 sub('for track in [Track::Integration,Track::Donor,Track::Authored] {','for _ in 0..1 {')
 sub('format!("{track:?}")','String::from("Actual_f367835")')
-sub('let mut avatar=Avatar::new(None);','')
+start=s.index('// Asymmetric original synthetic UV marker')
+end=s.index('let mut meshes=app::mesh',start)
+s=s[:start]+s[end:]
 sub('motion.track=track;','')
 sub('avatar.evidence_view(view_n);','let _requested_view_not_supported=view_n;')
 sub('let (camera,first)=avatar.camera(&world,pose,view,eye,look);','let (camera,first)=(pose.camera(view,eye,look),true);')

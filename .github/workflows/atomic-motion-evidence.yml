@@ -49,8 +49,15 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # Runner-only OpenGL fallback also used by .github/live.ps1; never packaged.
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-motion-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 90 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') {throw 'CI Mesa digest mismatch'}
           foreach ($ver in 'baseline','candidate') {
             $cmd=(Resolve-Path "$ver/atomic-client/target/release/examples/motion_capture.exe").Path
+            $parent=Split-Path $cmd
+            7z e $archive "-o$parent" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+            if ($LASTEXITCODE -or !(Test-Path (Join-Path $parent 'opengl32.dll'))) {throw 'CI Mesa missing'}
             $p=Start-Process $cmd -ArgumentList 'results' -Wait -PassThru -NoNewWindow
             if ($p.ExitCode -ne 0) {throw "Capture failed: $ver $($p.ExitCode)"}
           }
@@ -64,6 +71,9 @@ jobs:
             results/keyframes/
             results/controls/
             results/**/frames.json
+            results/*/profile-walk/024.png
+            results/*/profile-walk/045.png
+            results/*/profile-walk/080.png
             results/*/view-wall/012.png
             results/*/bare-hit/007.png
             results/*/held-dig-switch/018.png
