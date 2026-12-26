@@ -52,9 +52,13 @@ jobs:
           python -m pip install pywin32==311 Pillow==12.0.0
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           $env:LIBGL_ALWAYS_SOFTWARE='true'
+      - name: Mark runner ready for independent real input routes
+        id: ready
+        shell: bash
+        run: echo "Native game, input and capture tooling are ready."
       - name: Ordinary native baseline route
         id: baseline
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -68,7 +72,7 @@ jobs:
           fi
       - name: Ordinary native air route
         id: air
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -82,7 +86,7 @@ jobs:
           fi
       - name: Ordinary native death route
         id: death
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -96,7 +100,7 @@ jobs:
           fi
       - name: Ordinary native armor route
         id: armor
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -110,7 +114,7 @@ jobs:
           fi
       - name: Ordinary native food route
         id: food
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         shell: bash
         env:
           GALLIUM_DRIVER: llvmpipe
