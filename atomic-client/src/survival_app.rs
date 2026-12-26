@@ -1542,6 +1542,8 @@ pub async fn play_with_profile(
             } else {
                 state.pickup_existing(player.position().to_array(), ticks, existing_drops)
             }
+        } else if !state.vitals_dead() && !practice {
+            state.advance_ground_drops(player.position().to_array(), ticks, existing_drops, false)
         } else {
             0
         };

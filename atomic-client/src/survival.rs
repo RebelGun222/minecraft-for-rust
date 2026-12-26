@@ -35,6 +35,7 @@ fn empty_storage(slots: &[Option<Stack>; STORAGE_COUNT]) -> bool {
     slots.iter().all(Option::is_none)
 }
 const PICKUP_DELAY: u16 = 10;
+const GROUND_ITEM_LIFETIME: u16 = 6_000;
 const PICKUP_RADIUS: f32 = 3.25; // Training scenario; not a measured Java distance.
 const MAX_DROPS: usize = 8192;
 const SAVE_LIMIT: u64 = 4 * 1024 * 1024;
@@ -1330,14 +1331,28 @@ impl Survival {
 
     // Frame ticks elapsed before the edit. New drops are appended and must
     // wait a full pickup delay, even if the frame consumed multiple ticks.
-    pub(crate) fn pickup_existing(&mut self, pos: [f32; 3], ticks: u16, mut existing: usize) -> u16 {
+    pub(crate) fn pickup_existing(&mut self, pos: [f32; 3], ticks: u16, existing: usize) -> u16 {
+        self.advance_ground_drops(pos, ticks, existing, true)
+    }
+
+    /// A world tick still elapses while a container is open. Do not transfer
+    /// items into the inventory under an editor's pending slot transaction.
+    pub(crate) fn advance_ground_drops(&mut self, pos: [f32; 3], ticks: u16, mut existing: usize, collect: bool) -> u16 {
+        let lifetime = self.has_death_lifecycle();
+        if !collect && !lifetime { return 0; }
         let mut taken = 0;
         self.drops.retain_mut(|d| {
             if existing == 0 {
                 return true;
             }
             existing -= 1;
-            d.age = d.age.saturating_add(ticks).min(PICKUP_DELAY);
+            let previous_age = d.age;
+            d.age = d.age.saturating_add(ticks).min(if lifetime { GROUND_ITEM_LIFETIME } else { PICKUP_DELAY });
+            // At a constant frame position a multi-tick call is equivalent
+            // to stepping each tick. Tick 5999 is live; 6000 cannot transfer.
+            let eligible = if lifetime {
+                ticks > 0 && previous_age < GROUND_ITEM_LIFETIME - 1 && d.age >= PICKUP_DELAY
+            } else { d.age >= PICKUP_DELAY };
             let d2 = d
                 .cell
                 .into_iter()
@@ -1349,13 +1364,19 @@ impl Survival {
             } else {
                 PICKUP_RADIUS
             };
-            if d.age >= PICKUP_DELAY && d2 <= radius.powi(2) {
+            if collect && eligible && d2 <= radius.powi(2) {
                 // Merge across the whole accessible inventory before
                 // occupying an empty slot. Practice has only the hotbar.
                 let storage = if self.practice { &mut [][..] } else { &mut self.storage[..] };
                 let left = Self::insert_across(&mut self.slots, storage, d.item, d.count);
                 taken += u16::from(d.count - left);
                 d.count = left;
+            }
+            if lifetime && d.age == GROUND_ITEM_LIFETIME && d.count > 0 {
+                if std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1") {
+                    eprintln!("Atomic ground drop expired: cell={:?} item={} age={GROUND_ITEM_LIFETIME}",d.cell,d.item.label());
+                }
+                return false;
             }
             d.count != 0
         });
@@ -1625,6 +1646,7 @@ impl Survival {
         let shared_format = matches!(d.version,12|13|14|15|16|17) && !practice;
         let shared_extended_format=matches!(d.version,13|14|15|16|17)&&!practice;
         let exploration=d.version==17&&!practice;
+        let drop_age_limit = if exploration && d.life.is_some() { GROUND_ITEM_LIFETIME - 1 } else { PICKUP_DELAY };
         let stochastic_ore_geology=matches!(d.version,16|17)&&!practice;
         let ore_geology=matches!(d.version,15|16)&&!practice;
         let geology=matches!(d.version,14|15|16|17)&&!practice;
@@ -1662,7 +1684,7 @@ impl Survival {
             || d.drops.iter().any(|d| {
                 (!registry_format && matches!(d.item, Item::Named(_)))
                     || !(if exploration{crate::exploration264::within(d.cell)}else{World::allowed_for(d.cell,geology,ore_geology)})
-                    || d.age > PICKUP_DELAY
+                    || d.age > drop_age_limit
                     || d.count == 0
                     || if d.item == Item::CobblestoneSlab {
                         !slab_format || d.count > 2
@@ -1774,6 +1796,10 @@ impl Survival {
 #[cfg(test)]
 #[path = "stochastic_ore_host_tests.rs"]
 mod stochastic_ore_host_tests;
+
+#[cfg(test)]
+#[path = "ground_drop_clock_tests.rs"]
+mod ground_drop_clock_tests;
 
 #[cfg(test)]
 mod tests {

@@ -6,7 +6,7 @@ use crate::{World, movement::Player};
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 
-const EXPIRY: u16 = 6000;
+use super::GROUND_ITEM_LIFETIME as EXPIRY;
 const STACK_DELAY: u16 = 40;
 
 #[derive(Clone, Serialize, Deserialize)]
