@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 95
     env:
       CARGO_INCREMENTAL: '0'
-      ATOMIC_RELEASE_BUILD: '2641703'
+      ATOMIC_RELEASE_BUILD: '2641704'
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
@@ -80,6 +80,9 @@ jobs:
           else
             xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/menu --menu
           fi
+      - name: Require a sourced control for every button actually rendered
+        if: matrix.suite == 'menu' && steps.menu.outcome == 'success'
+        run: python -B .github/atomic_menu_contract264.py --proofs evidence/menu/menu-outcomes.json --report evidence/menu/documented-controls-audit.json
       - name: Retain native screenshots taken at each major menu and the actual control labels
         if: ${{ !cancelled() && (steps.menu.outcome == 'success' || steps.menu.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
@@ -283,9 +286,37 @@ jobs:
           $e=Get-Item "playtest/Atomic-Preview-26.4-$short.exe"
           $hash=(Get-FileHash $e).Hash
           if ($hash -ne (Get-FileHash rebel-launcher/target/release/Atomic.exe).Hash){throw 'different game bytes'}
-          Write-Host "SOURCE=$sha BUILD=2641703 SHA256=$hash BYTES=$($e.Length)"
-      - name: Keep private Windows playtest for review after Linux gate too
+          [ordered]@{source=$sha; build=$env:ATOMIC_RELEASE_BUILD; sha256=$hash.ToLowerInvariant(); bytes=$e.Length; file=$e.Name} | ConvertTo-Json | Set-Content -Encoding utf8NoBOM playtest/binary-receipt.json
+          Write-Host "SOURCE=$sha BUILD=$env:ATOMIC_RELEASE_BUILD SHA256=$hash BYTES=$($e.Length)"
+      # Temporary internal handoff, not a release. A local Windows success
+      # cannot create the named playtest attachment while the Linux / menus
+      # / persistence matrix still has failed or pending entries.
+      - name: Stage exact game-tested bytes for the cross-platform gate
         if: success() && matrix.suite == 'survival' && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: internal-tested-input-${{ github.sha }}
+          path: playtest/
+          if-no-files-found: error
+          retention-days: 2
+
+  private-playtest:
+    name: Private playtest only after all six native jobs passed
+    needs: native
+    if: success() && needs.native.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: Recover the actual Windows executable, never rebuild it
+        uses: actions/download-artifact@v4
+        with:
+          name: internal-tested-input-${{ github.sha }}
+          path: playtest/
+      - name: Re-check artifact name, source, build, binary signature, hash and size
+        run: python3 -B .github/atomic_test_binary264.py playtest "$GITHUB_SHA" 2641704
+      - name: Keep only the single tested EXE for private user review
         uses: actions/upload-artifact@v4
         with:
           name: Atomic-private-Windows-x64-${{ github.sha }}

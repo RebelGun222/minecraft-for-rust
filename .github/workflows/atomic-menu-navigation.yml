@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: '0'
-      ATOMIC_RELEASE_BUILD: '2641703'
+      ATOMIC_RELEASE_BUILD: '2641704'
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
@@ -64,6 +64,9 @@ jobs:
           else
             xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/menu --menu
           fi
+      - name: Require a sourced control for every button actually rendered
+        if: steps.menu.outcome == 'success'
+        run: python -B .github/atomic_menu_contract264.py --proofs evidence/menu/menu-outcomes.json --report evidence/menu/documented-controls-audit.json
       - name: Retain native screenshots taken at each major menu and the actual control labels
         if: ${{ !cancelled() && (steps.menu.outcome == 'success' || steps.menu.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
