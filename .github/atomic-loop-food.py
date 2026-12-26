@@ -11,6 +11,52 @@ from atomic_sight264 import observations
 
 SEED=2792
 
+def inventory_panel_slots(path):
+    """Read actual NormalLayout backpack recess pixels, not an input log.
+
+    At this point the ordinary Hands overlay has been requested. Windows
+    may return a previous swap's world image before that overlay presents.
+    These fifteen spread-out corners lie outside the item picture/count.
+    Both normal and hovered recesses are opaque; require a coherent grid.
+    """
+    from PIL import Image
+    with Image.open(path) as raw: img=raw.convert('RGB')
+    w,h=img.size
+    scale=max(.01,min((w-14)/320,(h-14)/232,2))
+    x,y=(w-320*scale)/2,(h-232*scale)/2
+    colors=((54,58,77),(83,87,107))
+    return sum(any(max(abs(a-b) for a,b in zip(img.getpixel((
+        round(x+(29+29*col+2)*scale),round(y+(118+26*row+2)*scale))),color))<=2
+        for color in colors) for row in range(3) for col in (0,2,4,6,8))
+
+
+def capture_visible_inventory(nav, label, seconds=12):
+    """Wait on a real presented panel, then keep its original native PNG.
+
+    This is not a retry of input and does not accept a world frame on the
+    strength of a menu-open event. Keep stale captures for failure evidence.
+    """
+    attempt=0
+    scores=[]
+    last_at=0.
+    def presented():
+        nonlocal attempt,last_at
+        now=time.monotonic()
+        if now-last_at<.30:return None
+        last_at=now
+        attempt+=1
+        frame=nav.frame(f'{label}-presentation-{attempt:02d}')
+        score=inventory_panel_slots(frame)
+        scores.append(score)
+        if score>=13:
+            # Rename only; the real PNG bytes are never changed.
+            final=frame.with_name(label+'.png')
+            frame.rename(final)
+            return (final, scores)
+        return None
+    return nav.wait(presented,f'ordinary inventory was not actually presented after {label}',seconds)
+
+
 def stock_mushroom_crop(path, *, inventory=False):
     """Actual slot-zero pixels must sample the existing Atelier brown cutout.
     Use only fully opaque source interiors, away from the count overlay. The
@@ -155,7 +201,11 @@ def run(gui,win,log,out,win32,nav):
         click(output);event(s,n)
     # Hot0 two mushrooms, hot1 four logs. Four outputs consume all logs.
     open_hands()
-    mushroom_art["inventory"]=stock_mushroom_crop(nav.frame("food-earned-mushroom-inventory"),inventory=True)
+    visible, panel_scores = capture_visible_inventory(nav,"food-earned-mushroom-inventory")
+    # Once the panel really exists, require exactly the original source-pixel
+    # proof; a visible inventory with a missing mushroom still fails.
+    mushroom_art["inventory"]=stock_mushroom_crop(visible,inventory=True)
+    mushroom_art["inventory"]["panel_recess_scores"]=panel_scores
     click(hot(1));click(ing(0))
     for _ in range(4):craft_output("Planks",4)
     click(hot(1))
