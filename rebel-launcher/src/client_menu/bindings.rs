@@ -9,7 +9,7 @@ use macroquad::prelude::*;
 use std::path::Path;
 const PAGE: usize = 8;
 fn ordered() -> Vec<&'static ctl::Spec<'static>> {
-    let mut v: Vec<_> = ctl::reference().iter().collect();
+    let mut v: Vec<_> = ctl::reference().iter().filter(|s|Action::from_id(s.id).is_some()).collect();
     v.sort_by_key(|s| Action::from_id(s.id).map_or(128, |a| a as usize));
     v
 }
@@ -83,7 +83,7 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
                     a.label(false),
                     Some(Ui::KeyChange(a as usize)),
                     detail,
-                ))
+                ).id(format!("bindings.key.{}",a.id())))
             } else {
                 let description = s.id.strip_prefix("key.").unwrap_or(s.id);
                 let key = s
@@ -204,5 +204,6 @@ pub(super) async fn open(fonts: &Fonts, prefs: Options, path: &Path) {
             }
         }
         next_frame().await;
+        theme::publish_probe();
     }
 }

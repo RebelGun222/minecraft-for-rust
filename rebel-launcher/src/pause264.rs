@@ -5,7 +5,7 @@ use super::*;
 use serde_json::json;
 
 fn row(place:Rect,ru:&'static str,en:&'static str,action:Option<Action>)->Row {
-    Row{place,label:model::Label::new(ru,en),action,detail:String::new(),icon:None,enabled:action.is_some()}
+    Row{place,label:model::Label::new(ru,en),action,detail:String::new(),icon:None,enabled:action.is_some(),id:String::new(),selected:false,custom_label:None}
 }
 const PAUSE_IDS:[&str;7]=["pause.resume","pause.advancements","pause.statistics","pause.settings","pause.world_options","pause.save_quit","pause.friends"];
 fn pause_rows()->Vec<Row>{

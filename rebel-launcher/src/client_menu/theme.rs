@@ -1,6 +1,6 @@
 #[path="panorama.rs"]
 mod panorama;
-use super::model::{Lang, Layout, Page, Row, Symbol, heading};
+use super::model::{Lang, Layout, Page, Row, Symbol, heading, screen_id};
 use crate::{Fonts, area, shell_part, text};
 use macroquad::prelude::*;
 
@@ -113,18 +113,7 @@ fn brand(fonts: &Fonts, layout: &Layout) {
             col,
         );
     }
-    center(
-        &fonts.mono,
-        "R U S T   E D I T I O N",
-        layout.point(240., 126.),
-        14. * k,
-        305. * k,
-        Theme::MUTED,
-    );
-    for (a, b) in [(102., 160.), (320., 378.)] {
-        let (p, q) = (layout.point(a, 126.), layout.point(b, 126.));
-        draw_line(p.x, p.y, q.x, q.y, k, Color::from_hex(0x666072));
-    }
+
 }
 fn symbol(icon: Symbol, p: Vec2, k: f32, color: Color) {
     let radius = 7.6 * k;
@@ -168,7 +157,7 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
     let r = layout.rect(row.place);
     let k = layout.scale;
     let edge = (k * 1.35).max(0.75);
-    let usable_glow = row.enabled && glow;
+    let usable_glow = row.enabled && (glow || row.selected);
     let (top, bottom) = match (row.enabled, usable_glow, pressed) {
         (false, _, _) => (Theme::DISABLED, Theme::BEVEL_BOTTOM),
         (_, _, true) => (Theme::PRESSED, Theme::PRESSED),
@@ -207,30 +196,33 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
         edge,
         dark,
     );
+    if row.selected{
+        area(Rect::new(face.x+2.*k,face.y+3.*k,2.*k,face.h-6.*k),Theme::FOCUS);
+    }
     let c = face.center() + vec2(0., if pressed { 1.5 * k } else { 0. });
     let fg = if row.enabled { Theme::FG } else { Theme::MUTED };
     if let Some(icon) = row.icon {
         symbol(icon, c, k, fg);
         return;
     }
-    let label = row.label.get(l);
+    let label = row.visible_label(l);
     let detail = row.visible_status(l);
     if detail.is_empty() {
-        center(&fonts.title, label, c, 13.4 * k, r.w - 10. * k, fg);
+        center(&fonts.ui, label, c, 14.2 * k, r.w - 10. * k, fg);
     } else {
         center(
-            &fonts.title,
+            &fonts.ui,
             label,
-            c - vec2(0., 5.4 * k),
-            13. * k,
+            c - vec2(0., 6.0 * k),
+            13.6 * k,
             r.w - 10. * k,
             fg,
         );
         center(
             &fonts.ui,
             detail,
-            c + vec2(0., 7.0 * k),
-            9.2 * k,
+            c + vec2(0., 7.4 * k),
+            10.4 * k,
             r.w - 10. * k,
             Theme::MUTED,
         );
@@ -259,7 +251,7 @@ pub fn render(
     } else {
         center(
             &fonts.mono,
-            "A T O M I C   /   R U S T   E D I T I O N",
+            "ATOMIC",
             layout.point(240., 26.),
             10. * k,
             405. * k,
@@ -287,14 +279,11 @@ pub fn render(
             hover && state.armed == Some(i),
         );
     }
-    let tooltip = (!note.is_empty()).then_some(note).or_else(|| {
-        state
-            .hover
-            .or(state.focus)
-            .and_then(|i| rows.get(i))
-            .filter(|r| r.icon.is_some())
-            .map(|r| r.label.get(lang))
+    // Small standard icon buttons remain understandable even when disabled.
+    let icon_tip=rows.iter().find(|r|r.icon.is_some()&&layout.rect(r.place).contains(mouse_position().into())).map(|r|{
+        if r.enabled{r.visible_label(lang).to_owned()}else{format!("{} · {}",r.visible_label(lang),lang.unavailable())}
     });
+    let tooltip=(!note.is_empty()).then_some(note).or(icon_tip.as_deref());
     if let Some(s) = tooltip {
         let y = if page == Page::Title { 310. } else { 338. };
         center(
@@ -316,16 +305,40 @@ pub fn render(
             (10. * k).round().max(1.) as u16,
             Theme::MUTED,
         );
-        let p = layout.point(403., 333.);
-        center(
-            &fonts.mono,
-            "STANDALONE",
-            p,
-            10. * k,
-            113. * k,
-            Theme::MUTED,
-        );
+
     }
+    queue_probe(page,lang,layout,rows);
+}
+
+thread_local! {
+    static PENDING_PROBE:std::cell::RefCell<Option<String>>=const{std::cell::RefCell::new(None)};
+    static LAST_PROBE:std::cell::RefCell<Option<String>>=const{std::cell::RefCell::new(None)};
+}
+fn queue_probe(page:Page,lang:Lang,layout:&Layout,rows:&[Row]){
+    if std::env::var("ATOMIC_GUI_PROBE").as_deref()!=Ok("1"){return}
+    let controls:Vec<_>=rows.iter().map(|row|{
+        let r=layout.rect(row.place);
+        serde_json::json!({"id":row.id,"label":row.visible_label(lang),"detail":row.visible_status(lang),
+            "rect":[r.x,r.y,r.w,r.h],"enabled":row.enabled,"selected":row.selected})
+    }).collect();
+    let snapshot=serde_json::json!({"screen":screen_id(page),"controls":controls,"language":lang.text("ru","en")}).to_string();
+    PENDING_PROBE.with(|p|*p.borrow_mut()=Some(snapshot));
+}
+/// Observation-only: call immediately after the matching next_frame/present.
+pub(super) fn publish_probe(){
+    let pending=PENDING_PROBE.with(|p|p.borrow_mut().take());
+    if let Some(snapshot)=pending{
+        LAST_PROBE.with(|last|{
+            if last.borrow().as_ref()!=Some(&snapshot){
+                eprintln!("Atomic menu frame: {snapshot}");
+                *last.borrow_mut()=Some(snapshot);
+            }
+        });
+    }
+}
+pub(super) fn reset_probe(){
+    LAST_PROBE.with(|last|*last.borrow_mut()=None);
+    PENDING_PROBE.with(|last|*last.borrow_mut()=None);
 }
 
 pub fn pack_lines(fonts: &Fonts, layout: &Layout, lines: &[String; 4]) {

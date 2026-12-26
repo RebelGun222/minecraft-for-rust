@@ -106,6 +106,8 @@ pub struct NamedWorld {
     pub path: PathBuf,
     pub name: String,
     pub survival: bool,
+    /// Named-world metadata is managed; older standalone files are playable but not renamed/deleted.
+    pub managed: bool,
 }
 pub fn valid_name(name: &str) -> bool {
     let n = name.trim();
@@ -179,6 +181,7 @@ pub fn create_world_with_seed(worlds: &Path, name: &str, survival: bool, seed:i6
             path,
             name,
             survival,
+            managed:true,
         });
     }
     Err(io::Error::other("No free Atomic world ID"))
@@ -225,10 +228,58 @@ pub fn list_worlds(worlds: &Path) -> io::Result<Vec<NamedWorld>> {
             path: file,
             name: name.to_owned(),
             survival,
+            managed:true,
         });
     }
     found.sort_by(|a, b| b.path.cmp(&a.path));
     Ok(found)
+}
+
+/// Production Singleplayer lists actually present saves, including explicitly
+/// identified historical standalone files. It does not manufacture templates.
+pub fn playable_worlds(worlds:&Path)->io::Result<Vec<NamedWorld>>{
+    let mut found=list_worlds(worlds)?;
+    for (filename,survival,name) in [("default.json",false,"Legacy Creative"),("survival.json",true,"Legacy Survival")]{
+        let path=worlds.join(filename);
+        if !fs::symlink_metadata(&path).is_ok_and(|m|m.file_type().is_file()&&m.len()<=4*1024*1024){continue}
+        let mut bytes=Vec::new();
+        if File::open(&path).and_then(|f|f.take(4*1024*1024+1).read_to_end(&mut bytes)).is_err(){continue}
+        let Ok(v)=serde_json::from_slice::<Value>(&bytes)else{continue};
+        let doc=if survival{&v["world"]}else{&v};
+        if doc["version"].as_u64().is_none()||!doc["blocks"].is_array()||survival&&!v["slots"].is_array(){continue}
+        found.push(NamedWorld{path,name:name.into(),survival,managed:false});
+    }
+    Ok(found)
+}
+/// Revalidate selected identity against a fresh regular directory/meta
+/// traversal. A corrupted, replaced, or legacy world cannot be edited.
+fn checked_selected(worlds:&Path,selected:&NamedWorld)->io::Result<PathBuf>{
+    if !selected.managed{return Err(bad("Legacy world is not managed"))}
+    let current=list_worlds(worlds)?.into_iter().find(|w|w.path==selected.path)
+        .ok_or_else(||bad("Selected world no longer exists"))?;
+    if current.name!=selected.name||current.survival!=selected.survival{return Err(bad("Selected world identity changed"))}
+    current.path.parent().map(Path::to_path_buf).ok_or_else(||bad("No world directory"))
+}
+pub fn rename_world(worlds:&Path,selected:&NamedWorld,name:&str)->io::Result<()>{
+    if !valid_name(name){return Err(bad("Invalid world name"))}
+    let dir=checked_selected(worlds,selected)?;
+    write_document(&dir.join("meta.json"),&json!({"version":1,"name":name.trim(),"mode":if selected.survival{"survival"}else{"creative"}}),false)
+}
+/// Reversible logical deletion: quarantine ONLY the selected world's
+/// publication metadata. Existing world.json and all backups stay byte-for-byte
+/// unchanged. Save directory remains reserved from future allocation.
+pub fn retire_world(worlds:&Path,selected:&NamedWorld)->io::Result<()>{
+    let dir=checked_selected(worlds,selected)?;
+    let meta=dir.join("meta.json");
+    let retired=dir.join("retired-meta.json");
+    let doc=read_document(&meta)?.ok_or_else(||bad("Missing selected world metadata"))?;
+    match read_document(&retired)?{
+        Some(existing) if existing==doc=>{},
+        Some(_)=>return Err(bad("Retired-world marker already belongs to another identity")),
+        None=>write_document(&retired,&doc,true)?,
+    }
+    if read_document(&meta)?.as_ref()!=Some(&doc){return Err(bad("Selected metadata changed"))}
+    fs::remove_file(meta)
 }
 
 pub fn append_name_batch(name: &mut String, popped: impl Iterator<Item = char>) {

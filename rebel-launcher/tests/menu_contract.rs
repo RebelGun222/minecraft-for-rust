@@ -149,8 +149,8 @@ fn arms_a_single_button_until_release_and_keyboard_skips_unavailable() {
         release_action(&rows, &layout, row_at(&rows, &layout, start), start),
         Some(Action::Open(Page::Solo))
     );
-    assert_eq!(tab(&rows, Some(1), false), Some(3));
-    assert_eq!(directional(&rows, Some(0), 0., 1.), Some(1));
+    assert_eq!(tab(&rows, Some(0), false), Some(3));
+    assert_eq!(directional(&rows, Some(0), 0., 1.), Some(4));
 }
 
 #[test]
@@ -161,7 +161,12 @@ fn supported_pages_keep_buttons_inside_the_logical_canvas_and_off_the_footer() {
             let frame = Layout::new(w, h, scale);
             let mut menus = vec![
                 title(&opt),
-                solo(&opt, [true, false, true], &vec!["Мой мир".into(); 5], 0),
+                solo(&opt, &vec![WorldRow{name:"Мой мир".into(),detail:"Выживание".into(),managed:true};5], 0,Some(0)),
+                solo(&opt,&[],0,None),
+                create_seeded(&opt,"Мой мир",true,true,"42",CreateTab::World),
+                create_seeded(&opt,"Мой мир",true,true,"42",CreateTab::More),
+                edit_world(&opt,"Мой мир",true),
+                delete_confirm(&opt,"Мой мир"),
                 create(&opt, "Мой мир", false, true),
             ];
             for p in [
@@ -201,7 +206,7 @@ fn supported_pages_keep_buttons_inside_the_logical_canvas_and_off_the_footer() {
                     for l in [Lang::Ru, Lang::En] {
                         assert!(!r.label.get(l).is_empty());
                         if r.action.is_none() {
-                            assert_eq!(r.visible_status(l), l.unavailable());
+                            assert!(!r.visible_status(l).is_empty());
                             assert!(!r.enabled);
                         }
                     }
@@ -258,4 +263,76 @@ fn numeric_and_text_seed_inputs_preserve_signed_value_and_utf16() {
     assert_eq!(store::seed_value("0"), 0);
     assert_eq!(store::seed_value("Aa"), 2112);
     assert_eq!(store::seed_value("😀"), 1772899);
+}
+
+
+#[test]
+fn ordinary_menu_requires_selection_and_never_exposes_technical_rooms(){
+    let opt=Options::default();
+    let list=vec![WorldRow{name:"A".into(),detail:"Survival".into(),managed:true},
+        WorldRow{name:"Legacy".into(),detail:"Creative".into(),managed:false}];
+    for chosen in [None,Some(0),Some(1)]{
+        let rows=solo(&opt,&list,0,chosen);
+        let row=|id:&str|rows.iter().find(|r|r.id==id).unwrap();
+        assert_eq!(row("solo.play").enabled,chosen.is_some());
+        assert_eq!(row("solo.edit").enabled,chosen==Some(0));
+        assert_eq!(row("solo.delete").enabled,chosen==Some(0));
+        assert!(!row("solo.recreate").enabled);
+        assert_eq!(row("solo.world.0").action,Some(Action::Named(0)));
+        assert_eq!(row("solo.world.0").selected,chosen==Some(0));
+        assert!(!rows.iter().any(|r|matches!(r.action,Some(Action::Builtin(_)|Action::CratePractice|Action::SlabPractice|Action::StairPractice))));
+    }
+    let rows=title(&opt);
+    assert!(rows.iter().take(3).all(|r|r.place.center().x==240.));
+    assert_eq!(rows.iter().find(|r|r.id=="title.settings").unwrap().place.y,rows.iter().find(|r|r.id=="title.quit").unwrap().place.y);
+    assert!(!rows.iter().find(|r|r.id=="title.multiplayer").unwrap().enabled);
+}
+
+#[test]
+fn explicit_create_tabs_and_confirm_cancel_are_real_and_bounded(){
+    let opt=Options::default();
+    for tab in [CreateTab::Game,CreateTab::World,CreateTab::More]{
+        let rows=create_seeded(&opt,"My World",true,true,"-2026",tab);
+        let row=|id:&str|rows.iter().find(|r|r.id==id);
+        assert_eq!(row("create.commit").unwrap().action,Some(Action::Create));
+        assert_eq!(row("create.seed").is_some(),tab==CreateTab::World);
+        assert_eq!(row("create.mode").is_some(),tab==CreateTab::Game);
+        if let Some(difficulty)=row("create.difficulty"){assert!(!difficulty.enabled);}
+        assert_eq!(rows.iter().filter(|r|r.selected).count(),1);
+    }
+    let confirm=delete_confirm(&opt,"A");
+    let first=tab(&confirm,None,false).unwrap();
+    assert_eq!(confirm[first].action,Some(Action::Back));
+    assert_eq!(confirm.iter().find(|r|r.id=="delete.confirm").unwrap().action,Some(Action::ConfirmDelete));
+}
+
+#[test]
+fn selected_rename_and_delete_only_change_verified_metadata(){
+    let dir=tempfile::tempdir().unwrap();
+    let worlds=dir.path();
+    let a=store::create_world_with_seed(worlds,"A",false,42).unwrap();
+    let b=store::create_world_with_seed(worlds,"B",true,43).unwrap();
+    let a_saved=std::fs::read(&a.path).unwrap();
+    let b_saved=std::fs::read(&b.path).unwrap();
+    store::rename_world(worlds,&a,"A renamed").unwrap();
+    assert!(store::retire_world(worlds,&a).is_err()); // stale confirmation cannot delete
+    let renamed=store::list_worlds(worlds).unwrap().into_iter().find(|w|w.path==a.path).unwrap();
+    assert_eq!(renamed.name,"A renamed");
+    assert_eq!(std::fs::read(&a.path).unwrap(),a_saved);
+    store::retire_world(worlds,&renamed).unwrap();
+    let listed=store::list_worlds(worlds).unwrap();
+    assert_eq!(listed.len(),1);
+    assert_eq!(listed[0].path,b.path);
+    assert_eq!(std::fs::read(&a.path).unwrap(),a_saved);
+    assert_eq!(std::fs::read(&b.path).unwrap(),b_saved);
+    assert!(a.path.parent().unwrap().join("retired-meta.json").is_file());
+    assert!(!a.path.parent().unwrap().join("meta.json").exists());
+    assert!(store::retire_world(worlds,&renamed).is_err());
+    let legacy=worlds.join("default.json");
+    atomic_client::World::starter().save(&legacy).unwrap();
+    let listed=store::playable_worlds(worlds).unwrap();
+    let legacy_world=listed.iter().find(|w|w.path==legacy).unwrap();
+    assert!(!legacy_world.managed);
+    assert!(store::retire_world(worlds,legacy_world).is_err());
+    assert!(legacy.is_file());
 }

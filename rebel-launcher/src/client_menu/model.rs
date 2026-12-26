@@ -5,6 +5,8 @@ pub enum Page {
     Title,
     Solo,
     Create,
+    EditWorld,
+    DeleteConfirm,
     Settings,
     Graphics,
     Sounds,
@@ -37,6 +39,12 @@ pub enum Action {
     Leave,
     Builtin(usize),
     Named(usize),
+    PlaySelected,
+    EditSelected,
+    DeleteSelected,
+    ConfirmDelete,
+    CommitEdit,
+    Tab(CreateTab),
     ListPage(i8),
     SetLang(Lang),
     Fov,
@@ -52,6 +60,8 @@ pub enum Action {
     SlabPractice,
     StairPractice,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CreateTab { #[default] Game, World, More }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Lang {
     #[default]
@@ -96,6 +106,9 @@ pub struct Row {
     pub place: Rect,
     pub icon: Option<Symbol>,
     pub enabled: bool,
+    pub id: String,
+    pub selected: bool,
+    pub custom_label: Option<String>,
 }
 impl Row {
     fn new(place: Rect, ru: &'static str, en: &'static str, action: Option<Action>) -> Self {
@@ -106,12 +119,19 @@ impl Row {
             place,
             icon: None,
             enabled: action.is_some(),
+            id: String::new(),
+            selected: false,
+            custom_label: None,
         }
     }
     fn value(mut self, detail: impl Into<String>) -> Self {
         self.detail = detail.into();
         self
     }
+    pub fn id(mut self,id:impl Into<String>)->Self{self.id=id.into();self}
+    fn selected(mut self,selected:bool)->Self{self.selected=selected;self}
+    fn custom(mut self,label:impl Into<String>)->Self{self.custom_label=Some(label.into());self}
+    pub fn visible_label(&self,lang:Lang)->&str{self.custom_label.as_deref().unwrap_or_else(||self.label.get(lang))}
     fn icon(mut self, icon: Symbol) -> Self {
         self.icon = Some(icon);
         self
@@ -259,8 +279,11 @@ fn grid(i: usize) -> Rect {
 fn center(y: f32) -> Rect {
     rect(100., y, 280., 29.)
 }
-pub(super) fn binding_done()->Row{back()}
-pub(super) fn binding_row(i:usize,ru:&'static str,en:&'static str,a:Option<Action>,detail:String)->Row{Row::new(grid(i),ru,en,a).value(detail)}
+pub(super) fn binding_done()->Row{back().id("bindings.done")}
+pub(super) fn binding_row(i:usize,ru:&'static str,en:&'static str,a:Option<Action>,detail:String)->Row{
+    let id=match a{Some(Action::KeyChange(n))=>format!("bindings.key.{n}"),Some(Action::KeyPage(-1))=>"bindings.prev".into(),Some(Action::KeyPage(_))=>"bindings.next".into(),Some(Action::KeyReset)=>"bindings.reset".into(),_=>format!("bindings.disabled.{i}")};
+    Row::new(grid(i),ru,en,a).value(detail).id(id)
+}
 fn back() -> Row {
     Row::new(
         rect(166., 299., 148., 30.),
@@ -272,152 +295,103 @@ fn back() -> Row {
 pub fn title(_: &Options) -> Vec<Row> {
     use Action::*;
     vec![
-        Row::new(
-            center(149.),
-            "Одиночная игра",
-            "Singleplayer",
-            Some(Open(Page::Solo)),
-        ),
-        Row::new(
-            center(186.),
-            "Сетевая игра",
-            "Multiplayer",
-            Some(Open(Page::Multiplayer)),
-        ),
-        Row::new(center(223.), "Realms", "Realms", None),
-        Row::new(
-            rect(100., 265., 31., 30.),
-            "Язык",
-            "Language",
-            Some(Open(Page::Language)),
-        )
-        .icon(Symbol::Language),
-        Row::new(
-            rect(138., 265., 98., 30.),
-            "Настройки…",
-            "Options…",
-            Some(Open(Page::Settings)),
-        ),
-        Row::new(rect(244., 265., 98., 30.), "Выйти", "Quit Game", Some(Exit)),
-        Row::new(
-            rect(349., 265., 31., 30.),
-            "Доступность",
-            "Accessibility",
-            Some(Open(Page::Accessibility)),
-        )
-        .icon(Symbol::Access),
-        Row::new(rect(386., 149., 76., 29.), "Друзья", "Friends", None),
+        Row::new(center(149.),"Одиночная игра","Singleplayer",Some(Open(Page::Solo))).id("title.singleplayer"),
+        Row::new(center(186.),"Сетевая игра","Multiplayer",None).id("title.multiplayer"),
+        Row::new(center(223.),"Realms","Realms",None).id("title.realms"),
+        Row::new(rect(100.,265.,31.,30.),"Язык","Language",Some(Open(Page::Language))).icon(Symbol::Language).id("title.language"),
+        Row::new(rect(138.,265.,98.,30.),"Настройки…","Options…",Some(Open(Page::Settings))).id("title.settings"),
+        Row::new(rect(244.,265.,98.,30.),"Выйти","Quit Game",Some(Exit)).id("title.quit"),
+        Row::new(rect(349.,265.,31.,30.),"Доступность","Accessibility",None).icon(Symbol::Access).id("title.accessibility"),
+        Row::new(rect(386.,149.,76.,29.),"Друзья","Friends",None).id("title.friends"),
     ]
 }
 pub const NAMED_PAGE: usize = 4;
-pub fn solo(options: &Options, builtins: [bool; 3], named: &[String], list: usize) -> Vec<Row> {
+/// An actual existing save row. The UI controls never create a starter
+/// world implicitly or open a practice room in normal Singleplayer.
+#[derive(Clone,Debug)]
+pub struct WorldRow {pub name:String,pub detail:String,pub managed:bool}
+pub fn solo(options:&Options,named:&[WorldRow],list:usize,selected:Option<usize>)->Vec<Row>{
     use Action::*;
-    let l = options.lang;
-    let labels = [
-        ("Творческий", "Creative"),
-        ("Выживание", "Survival"),
-        ("Учебный Рудник", "Ore practice"),
-    ];
-    let mut rows: Vec<_> = labels
-        .into_iter()
-        .enumerate()
-        .map(|(i, (ru, en))| {
-            Row::new(grid(i), ru, en, Some(Builtin(i))).value(if builtins[i] {
-                l.text("Продолжить", "Continue")
-            } else {
-                l.text("Открыть шаблон", "Open starter world")
-            })
-        })
-        .collect();
-    rows.push(Row::new(
-        grid(3),
-        "Создать новый мир",
-        "Create New World",
-        Some(Open(Page::Create)),
-    ));
-    for (i, name) in named
-        .iter()
-        .skip(list * NAMED_PAGE)
-        .take(NAMED_PAGE)
-        .enumerate()
-    {
-        rows.push(
-            Row::new(
-                grid(i + 4),
-                "Открыть мир",
-                "Play World",
-                Some(Named(list * NAMED_PAGE + i)),
-            )
-            .value(name.as_str()),
-        );
+    let l=options.lang;
+    let mut rows=Vec::new();
+    if named.is_empty(){
+        rows.push(Row::new(rect(36.,92.,408.,62.),"Нет сохранённых миров","No saved worlds",None)
+            .value(l.text("Создайте новый мир, чтобы начать игру","Create a new world to start playing")).id("solo.empty"));
+    }else{
+        for (i,world) in named.iter().enumerate().skip(list*NAMED_PAGE).take(NAMED_PAGE){
+            rows.push(Row::new(rect(36.,77.+(i%NAMED_PAGE) as f32*36.,408.,32.),"Мир","World",Some(Named(i)))
+                .custom(world.name.as_str()).value(world.detail.as_str()).selected(selected==Some(i)).id(format!("solo.world.{i}")));
+        }
     }
-    if list > 0 {
-        rows.push(Row::new(
-            grid(8),
-            "Предыдущая страница",
-            "Previous page",
-            Some(ListPage(-1)),
-        ));
+    let mut prev=Row::new(rect(36.,224.,105.,22.),"Предыдущая","Previous",Some(ListPage(-1))).id("solo.prev");
+    let mut next=Row::new(rect(339.,224.,105.,22.),"Следующая","Next",Some(ListPage(1))).id("solo.next");
+    prev.enabled=list>0;
+    next.enabled=(list+1)*NAMED_PAGE<named.len();
+    if !named.is_empty(){
+        rows.push(prev);
+        rows.push(next);
     }
-    if (list + 1) * NAMED_PAGE < named.len() {
-        rows.push(Row::new(
-            grid(9),
-            "Следующая страница",
-            "Next page",
-            Some(ListPage(1)),
-        ));
-    }
-    rows.push(Row::new(
-        rect(12., 299., 148., 30.),
-        "Учебный сундук",
-        "Practice Chest",
-        Some(CratePractice),
-    ));
-    rows.push(Row::new(
-        center(256.),
-        "Ступени",
-        "Practice Stairs",
-        Some(StairPractice),
-    ));
-    rows.push(Row::new(
-        rect(320., 299., 148., 30.),
-        "Полублоки",
-        "Practice Slabs",
-        Some(SlabPractice),
-    ));
-    rows.push(back());
+    let chosen=selected.and_then(|i|named.get(i));
+    let managed=chosen.is_some_and(|w|w.managed);
+    let mut play=Row::new(rect(36.,251.,200.,30.),"Играть в выбранном мире","Play Selected World",Some(PlaySelected)).id("solo.play");
+    play.enabled=chosen.is_some();
+    rows.push(play);
+    rows.push(Row::new(rect(244.,251.,200.,30.),"Создать новый мир","Create New World",Some(Open(Page::Create))).id("solo.create"));
+    let mut edit=Row::new(rect(36.,288.,96.,30.),"Изменить","Edit",Some(EditSelected)).id("solo.edit");
+    let mut delete=Row::new(rect(140.,288.,96.,30.),"Удалить","Delete",Some(DeleteSelected)).id("solo.delete");
+    edit.enabled=managed;delete.enabled=managed;
+    rows.extend([edit,delete,
+        Row::new(rect(244.,288.,96.,30.),"Пересоздать","Re-create",None).id("solo.recreate"),
+        Row::new(rect(348.,288.,96.,30.),"Отмена","Cancel",Some(Back)).id("solo.back")]);
     rows
 }
-pub fn create(options:&Options,name:&str,survival:bool,valid:bool)->Vec<Row>{create_seeded(options,name,survival,valid,"")}
-pub fn create_seeded(options: &Options, name: &str, survival: bool, valid: bool,seed:&str) -> Vec<Row> {
+pub fn create_seeded(o:&Options,name:&str,survival:bool,valid:bool,seed:&str,tab:CreateTab)->Vec<Row>{
     use Action::*;
-    let l = options.lang;
-    let make = Row::new(grid(8), "Создать", "Create", Some(Create));
+    let l=o.lang;
+    let mut rows=vec![
+        Row::new(rect(36.,77.,132.,28.),"Игра","Game",Some(Tab(CreateTab::Game))).selected(tab==CreateTab::Game).id("create.tab.game"),
+        Row::new(rect(174.,77.,132.,28.),"Мир","World",Some(Tab(CreateTab::World))).selected(tab==CreateTab::World).id("create.tab.world"),
+        Row::new(rect(312.,77.,132.,28.),"Дополнительно","More",Some(Tab(CreateTab::More))).selected(tab==CreateTab::More).id("create.tab.more"),
+    ];
+    match tab{
+        CreateTab::Game=>rows.extend([
+            Row::new(rect(36.,119.,408.,38.),"Имя мира","World Name",Some(Name)).value(name).id("create.name"),
+            Row::new(rect(36.,168.,408.,38.),"Режим игры","Game Mode",Some(CycleMode)).value(if survival{l.text("Выживание","Survival")}else{l.text("Творческий","Creative")}).id("create.mode"),
+            Row::new(rect(36.,217.,408.,38.),"Сложность","Difficulty",None).value(l.text("Обычная · фиксирована","Normal · fixed")).id("create.difficulty"),
+        ]),
+        CreateTab::World=>rows.extend([
+            Row::new(rect(36.,119.,408.,42.),"Сид мира","World Seed",Some(Seed)).value(if seed.is_empty(){l.text("Случайно","Random")}else{seed}).id("create.seed"),
+            Row::new(rect(36.,172.,408.,38.),"Тип мира","World Type",None).value(l.text("Обычный · фиксирован","Default · fixed")).id("create.worldtype"),
+            Row::new(rect(36.,221.,408.,38.),"Генерировать структуры","Generate Structures",None).id("create.structures"),
+        ]),
+        CreateTab::More=>rows.extend([
+            Row::new(rect(36.,119.,408.,38.),"Игровые правила","Game Rules",None).id("create.gamerules"),
+            Row::new(rect(36.,168.,408.,38.),"Наборы данных","Data Packs",None).id("create.datapacks"),
+            Row::new(rect(36.,217.,408.,38.),"Разрешить команды","Allow Commands",None).id("create.commands"),
+        ]),
+    }
+    let make=Row::new(rect(36.,288.,200.,30.),"Создать новый мир","Create New World",Some(Create)).id("create.commit");
+    rows.push(if valid{make}else{make.disabled().value(l.text("Введите имя мира","Enter a world name"))});
+    rows.push(Row::new(rect(244.,288.,200.,30.),"Отмена","Cancel",Some(Back)).id("create.back"));
+    rows
+}
+pub fn create(o:&Options,name:&str,survival:bool,valid:bool)->Vec<Row>{create_seeded(o,name,survival,valid,"",CreateTab::Game)}
+pub fn edit_world(o:&Options,name:&str,valid:bool)->Vec<Row>{
+    let mut save=Row::new(rect(36.,288.,200.,30.),"Сохранить","Save",Some(Action::CommitEdit)).id("edit.save");
+    save.enabled=valid;
     vec![
-        Row::new(grid(0), "Имя мира", "World Name", Some(Name)).value(name),
-        Row::new(grid(1), "Режим игры", "Game Mode", Some(CycleMode)).value(if survival {
-            l.text("Выживание", "Survival")
-        } else {
-            l.text("Творческий", "Creative")
-        }),
-        Row::new(grid(2), "Сложность", "Difficulty", None),
-        Row::new(grid(3), "Зерно генератора", "World Seed", Some(Seed)).value(if seed.is_empty(){l.text("Случайно","Random")}else{seed}),
-        Row::new(grid(4), "Тип мира", "World Type", None),
-        Row::new(
-            grid(5),
-            "Генерировать структуры",
-            "Generate Structures",
-            None,
-        ),
-        Row::new(grid(6), "Разрешить команды", "Allow Commands", None),
-        Row::new(grid(7), "Наборы данных", "Data Packs", None),
-        if valid {
-            make
-        } else {
-            make.disabled()
-                .value(l.text("Укажи корректное имя", "Enter a valid world name"))
-        },
-        back(),
+        Row::new(rect(36.,118.,408.,42.),"Имя мира","World Name",Some(Action::Name)).value(name).id("edit.name"),
+        Row::new(rect(36.,182.,408.,38.),"Игра и данные мира сохраняются","Game and world data are preserved",None)
+            .value(o.lang.text("Изменяется только название","Only the display name changes")).id("edit.info"),
+        save,Row::new(rect(244.,288.,200.,30.),"Отмена","Cancel",Some(Action::Back)).id("edit.cancel")
+    ]
+}
+pub fn delete_confirm(o:&Options,name:&str)->Vec<Row>{
+    vec![
+        Row::new(rect(36.,104.,408.,54.),"Удалить выбранный мир?","Remove the selected world?",None)
+            .custom(name).value(o.lang.text("Мир исчезнет из списка; файлы сохранены для восстановления","Removed from list; files kept for recovery")).id("delete.info"),
+        Row::new(rect(36.,288.,200.,30.),"Отмена","Cancel",Some(Action::Back)).id("delete.cancel"),
+        Row::new(rect(244.,288.,200.,30.),"Удалить","Delete",Some(Action::ConfirmDelete)).id("delete.confirm"),
     ]
 }
 type Entry = (&'static str, &'static str, Option<Action>);
@@ -449,43 +423,21 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             ("Друзья", "Friends", None),
         ],
         Settings => &[
-            ("Графика…", "Video Settings…", Some(Open(Graphics))),
-            ("Звуки…", "Music & Sounds…", Some(Open(Sounds))),
-            ("Управление…", "Controls…", Some(Open(Controls))),
-            ("Язык…", "Language…", Some(Open(Language))),
-            (
-                "Доступность…",
-                "Accessibility Settings…",
-                Some(Open(Accessibility)),
-            ),
-            ("Наборы ресурсов…", "Resource Packs…", Some(Open(Packs))),
-            (
-                "Внешний вид…",
-                "Skin Customization…",
-                Some(Open(Appearance)),
-            ),
-            ("Настройки чата…", "Chat Settings…", Some(Open(Chat))),
-            ("Онлайн…", "Online…", Some(Open(Online))),
-            ("Телеметрия…", "Telemetry…", Some(Open(Telemetry))),
-            (
-                "Локальные правила Рудника…",
-                "Local practice rules…",
-                Some(Open(LocalRules)),
-            ),
+            ("Настройки графики…","Video Settings…",Some(Open(Graphics))),
+            ("Управление…","Controls…",Some(Open(Controls))),
+            ("Язык…","Language…",Some(Open(Language))),
+            ("Наборы ресурсов…","Resource Packs…",Some(Open(Packs))),
+            ("Звуки и музыка…","Music & Sounds…",None),
+            ("Доступность…","Accessibility Settings…",None),
+            ("Внешний вид…","Skin Customization…",None),
         ],
         Graphics => &[
-            ("Угол обзора", "Field of View", Some(Fov)),
-            ("Масштаб меню", "Menu Scale", Some(Scale)),
-            ("VSync", "VSync", None),
-            ("Дальность прорисовки", "Render Distance", None),
-            ("Дальность симуляции", "Simulation Distance", None),
-            ("Предел FPS", "Max Framerate", None),
-            ("Полноэкранный режим", "Fullscreen Mode", None),
-            ("Качество графики", "Graphics Quality", None),
-            ("Сглаживание", "Anti-aliasing", None),
-            ("Яркость", "Brightness", None),
-            ("Облака", "Clouds", None),
-            ("Частицы", "Particles", None),
+            ("Угол обзора","Field of View",Some(Fov)),
+            ("Масштаб интерфейса","GUI Scale",Some(Scale)),
+            ("Дальность прорисовки","Render Distance",None),
+            ("Частота кадров","Max Framerate",None),
+            ("VSync","VSync",None),
+            ("Полноэкранный режим","Fullscreen Mode",None),
         ],
         Sounds => &[
             ("Общая громкость", "Master Volume", None),
@@ -502,11 +454,9 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             ("Субтитры", "Subtitles", None),
         ],
         Controls => &[
-            ("Назначение клавиш…", "Key Binds…", Some(Open(Bindings))),
-            ("Мышь…", "Mouse Settings…", Some(Open(Mouse))),
-            ("Автопрыжок", "Auto-Jump", None),
-            ("Режим приседания", "Sneak Mode", None),
-            ("Режим бега", "Sprint Mode", None),
+            ("Назначение клавиш…","Key Binds…",Some(Open(Bindings))),
+            ("Мышь…","Mouse Settings…",None),
+            ("Автопрыжок","Auto-Jump",None),
         ],
         Language => &[
             (
@@ -644,13 +594,31 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
         result[usize::from(prefs.lang == Lang::En)].detail =
             prefs.lang.text("Выбрано", "Selected").into();
     }
+    for (i,row) in result.iter_mut().enumerate(){
+        row.id=match (page,row.action){
+            (Settings,Some(Open(Graphics)))=>"settings.graphics".into(),
+            (Settings,Some(Open(Controls)))=>"settings.controls".into(),
+            (Settings,Some(Open(Language)))=>"settings.language".into(),
+            (Settings,Some(Open(Packs)))=>"settings.packs".into(),
+            (Graphics,Some(Fov))=>"graphics.fov".into(),
+            (Graphics,Some(Scale))=>"graphics.scale".into(),
+            (Language,Some(SetLang(Lang::Ru)))=>"language.ru".into(),
+            (Language,Some(SetLang(Lang::En)))=>"language.en".into(),
+            (Controls,Some(Open(Bindings)))=>"controls.bindings".into(),
+            (Packs,Some(OpenPackFolder))=>"packs.folder".into(),
+            (_,Some(Back))=>format!("{}.done",screen_id(page)),
+            _=>format!("{}.option.{i}",screen_id(page)),
+        }
+    }
     result
 }
 pub fn heading(p: Page) -> Label {
     let (ru, en) = match p {
         Page::Title => ("Главное меню", "Main Menu"),
         Page::Solo => ("Одиночная игра", "Singleplayer"),
-        Page::Create => ("Создание мира", "Create New World"),
+        Page::Create => ("Создать новый мир", "Create New World"),
+        Page::EditWorld => ("Изменить мир","Edit World"),
+        Page::DeleteConfirm => ("Удаление мира","Delete World"),
         Page::Settings => ("Настройки", "Options"),
         Page::Graphics => ("Графика", "Video Settings"),
         Page::Sounds => ("Звуки и музыка", "Music & Sounds"),
@@ -674,30 +642,27 @@ pub fn heading(p: Page) -> Label {
     Label::new(ru, en)
 }
 
+pub fn screen_id(p:Page)->&'static str{
+    match p{
+        Page::Title=>"title",Page::Solo=>"solo",Page::Create=>"create",Page::EditWorld=>"editworld",Page::DeleteConfirm=>"deleteconfirm",
+        Page::Settings=>"settings",Page::Graphics=>"graphics",Page::Sounds=>"sounds",Page::Controls=>"controls",Page::Language=>"language",
+        Page::Accessibility=>"accessibility",Page::Packs=>"packs",Page::Appearance=>"appearance",Page::Chat=>"chat",Page::Online=>"online",
+        Page::Multiplayer=>"multiplayer",Page::Pause=>"pause",Page::WorldOptions=>"worldoptions",Page::WorldMultiplayer=>"worldmultiplayer",
+        Page::GameRules=>"gamerules",Page::Bindings=>"bindings",Page::Mouse=>"mouse",Page::Telemetry=>"telemetry",Page::LocalRules=>"localrules",
+    }
+}
 #[cfg(test)]
-mod crate_entry_tests {
+mod normal_menu_tests{
     use super::*;
-
-    #[test]
-    fn chest_lesson_is_reachable_without_displacing_worlds_or_done() {
-        let named = (0..5).map(|i| format!("Example {i}")).collect::<Vec<_>>();
-        for list in [0, 1] {
-            let rows = solo(&Options::default(), [false; 3], &named, list);
-            let demo = rows.iter().position(|row| row.label.ru == "Учебный сундук");
-            assert!(demo.is_some_and(|demo| rows[demo].enabled && rows[demo].action.is_some()));
-            let demo = demo.unwrap();
-            for i in 0..rows.len() {
-                if i != demo {
-                    assert!(rows[i].place.intersect(rows[demo].place).is_none());
-                }
-            }
-            for (w, h) in [(550., 420.), (1280., 720.), (1920., 1080.)] {
-                for scale in [85, 100, 115] {
-                    let layout = Layout::new(w, h, scale);
-                    let at = layout.rect(rows[demo].place).center();
-                    assert_eq!(row_at(&rows, &layout, at), Some(demo));
-                }
-            }
-        }
+    #[test]fn no_practice_and_selection_gates_actions(){
+        let opt=Options::default();
+        let worlds=vec![WorldRow{name:"Real save".into(),detail:"Survival".into(),managed:true}];
+        let rows=solo(&opt,&worlds,0,None);
+        assert!(!rows.iter().find(|r|r.id=="solo.play").unwrap().enabled);
+        assert!(!rows.iter().any(|r|matches!(r.action,Some(Action::Builtin(_)|Action::CratePractice|Action::SlabPractice|Action::StairPractice))));
+        let chosen=solo(&opt,&worlds,0,Some(0));
+        assert!(chosen.iter().find(|r|r.id=="solo.play").unwrap().enabled);
+        assert!(chosen.iter().find(|r|r.id=="solo.world.0").unwrap().selected);
+        assert!(!chosen.iter().find(|r|r.id=="solo.recreate").unwrap().enabled);
     }
 }
