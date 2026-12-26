@@ -337,7 +337,7 @@ pub fn render(
         let p = layout.point(20., 336.);
         text(
             &fonts.mono,
-            crate::distribution::TITLE,
+            crate::channel::TITLE,
             p.x,
             p.y,
             (10. * k).round().max(1.) as u16,
