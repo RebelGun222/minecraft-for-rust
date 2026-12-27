@@ -127,6 +127,8 @@ impl Player {
     pub fn position(&self) -> Vec3 {
         self.feet
     }
+    /// Read-only native fall diagnostics; existing velocity remains private to movement.
+    pub(crate) fn vertical_speed(&self)->f32 {self.speed_y}
 
     pub fn eye(&self) -> Vec3 {
         self.feet + Vec3::Y * EYE
@@ -813,6 +815,152 @@ mod controls_flight264_contract {
         println!("ceiling clipped held takeoffs {starts:?}");
     }
     #[test]
+    fn seed2_south_approach_corridor_from_native_obstruction_receipt(){
+        let w=World::for_exploration(2).unwrap();
+        // Exact observed obstruction: native Linux physical D input, many
+        // frames stopped at x=3.70 while y=3.6602,z=4.3885. Distinguish
+        // impassable leaf/body geometry from short input pulse handling.
+        let mut observed=Player::spawn(&w);
+        observed.feet=vec3(2.5031,3.6602201,4.3885226);
+        observed.flying=true;
+        for _ in 0..30{
+            observed.tick_creative_actions(&w,Vec3::X,ActionSample::default(),false,0.05);
+        }
+        assert!((observed.feet.x-3.7).abs()<0.002,"native obstacle {:?}",observed.feet);
+        let mut good=Vec::new();let mut blocked=Vec::new();
+        for y in [2.20f32,2.35,2.60,2.85,3.0,3.15] {
+            for z in [3.85f32,4.10,4.35,4.60,4.85,5.25,5.75,6.25] {
+                let mut p=Player::spawn(&w);
+                p.feet=vec3(2.5,y,z);p.flying=true;
+                for _ in 0..30 {
+                    if p.feet.x>=5.06 {break;}
+                    p.tick_creative_actions(&w,Vec3::X,ActionSample::default(),false,0.05);
+                }
+                let yy=3;
+                let eye=p.eye();
+                let lookout=vec3(0.,yy as f32+0.5-eye.y,3.0001-eye.z);
+                let ray=crate::survival_app::ordinary_target(&w,eye.to_array().map(f64::from),lookout.to_array().map(f64::from));
+                if p.flying&&(5.06..5.94).contains(&p.feet.x)&&ray.is_some_and(|r|r.cell==[5,yy,2]) {
+                    for _ in 0..30{
+                        p.tick_creative_actions(&w,-Vec3::Z,ActionSample::default(),false,0.05);
+                    }
+                    assert!(p.flying && (p.feet.z-3.30).abs()<0.002,"natural trunk contact from y={y}, z={z}: {:?}",p.feet);
+                    good.push((y,z));
+                } else {
+                    blocked.push((y,z,p.feet.to_array()));
+                }
+            }
+        }
+        println!("natural south corridor clear & actual ray: {good:?}");
+        println!("natural south corridor blocked (final feet): {blocked:?}");
+        assert_eq!(good.len(),48,"all natural safe-corridor sample positions must be clear");
+        assert!(blocked.is_empty());
+    }
+    #[test]
+    fn seed2_natural_south_trunk_wall_then_roof_geometry() {
+        // A production geometry/controls replay of the chosen route's
+        // observed approach regions. Not a native UI or earned-world proof.
+        let mut w=World::for_exploration(2).unwrap();
+        for y in 2..=4 {
+            assert_eq!(w.material([5,y,2]),Some(Material::Wood),"natural oak cell {y}");
+        }
+        assert!(w.collision_boxes([5,1,2]).into_iter().flatten().any(|b|b.endpoints()[1][1]==2.));
+        assert_eq!(w.material([6,1,2]),Some(Material::Grass));
+        for y in 2..=4 {assert!(w.collision_boxes([6,y,2]).into_iter().all(|b|b.is_none()));}
+        let mut supports=Vec::new();
+        for x in [5.08f32,5.50,5.92] {
+            for y in [2.30f32,2.55,2.80,3.05,3.20] {
+                for dt in [0.016f32,0.033,0.055,0.080,0.120] {
+                    let mut flight=Player::spawn(&w);
+                    // Set the starting pose only within this headless
+                    // geometry matrix; native acceptance never does so.
+                    flight.feet=vec3(x,y,4.35);
+                    flight.flying=true;
+                    for _ in 0..(1./dt) as usize {
+                        flight.tick_creative_actions(&w,-Vec3::Z,ActionSample::default(),false,dt);
+                    }
+                    assert!(flight.flying && (flight.feet.z-3.30).abs()<0.002,
+                            "actual wall collision at x={x},y={y},dt={dt}: {:?}",flight.feet);
+                    supports.push((x,y,dt,flight.feet));
+                }
+            }
+        }
+        for y in [2,3] {assert!(w.set([5,y,2],false));}
+        assert_eq!(supports.len(),75);
+        let mut contacts=0;
+        for x in [6.35f32,6.80,7.19] {
+            for z in [2.32f32,2.70,3.08] {
+                for dt in [0.016f32,0.033,0.055,0.080,0.120] {
+                    let mut flight=Player::spawn(&w);
+                    flight.feet=vec3(x,2.90,z);flight.flying=true;
+                    for _ in 0..(1./dt) as usize {
+                        flight.tick_creative_actions(&w,Vec3::ZERO,ActionSample::default(),true,dt);
+                        if !flight.flying{break;}
+                    }
+                    assert!(!flight.flying && (flight.feet.y-2.).abs()<0.02,
+                            "natural east support at x={x}, z={z}, dt={dt}: {:?}",flight.feet);
+                    for _ in 0..(2./dt) as usize {
+                        flight.tick_creative_actions(&w,-Vec3::X,ActionSample::default(),false,dt);
+                        if flight.feet.x<=5.90 {break;}
+                    }
+                    for _ in 0..(2./dt) as usize {
+                        if flight.feet.z<=2.90 {break;}
+                        flight.tick_creative_actions(&w,-Vec3::Z,ActionSample::default(),false,dt);
+                    }
+                    assert!((flight.feet.y-2.).abs()<0.02 && (5.0..6.0).contains(&flight.feet.x) && (2.0..3.0).contains(&flight.feet.z),
+                            "actual floor under roof at x={x},z={z},dt={dt}: {:?}",flight.feet);
+                    for (edge,down) in [(true,true),(false,false),(true,true)] {
+                        flight.tick_creative_actions(&w,Vec3::ZERO,ActionSample{pressed:edge,down},false,0.05);
+                    }
+                    assert!(flight.flying,"actual low-roof double edge at x={x},z={z},dt={dt}: {:?}",flight.feet);
+                    for _ in 0..10 {
+                        flight.tick_creative_actions(&w,Vec3::ZERO,ActionSample::default(),false,0.05);
+                    }
+                    for i in 0..12 {
+                        flight.tick_creative_actions(&w,Vec3::ZERO,ActionSample{pressed:i==0,down:true},false,0.05);
+                    }
+                    assert!(flight.flying && (flight.feet.y-2.20).abs()<0.002,
+                            "actual roof contact: {:?}",flight.feet);
+                    flight.tick_creative_actions(&w,Vec3::ZERO,ActionSample::default(),true,0.15);
+                    assert!(!flight.flying && (flight.feet.y-2.).abs()<0.002,"actual landing: {:?}",flight.feet);
+                    contacts+=1;
+                }
+            }
+        }
+        println!("natural oak geometry matrices: {contacts}");
+    }
+    #[test]
+    fn native_timed_edges_in_one_delayed_frame_are_not_collapsed_or_fabricated(){
+        use macroquad::miniquad::timed_button::{Batch,Transition};
+        let t=|timestamp_ms,down|Transition{timestamp_ms,down,repeat:false};
+        for (second_ms,expected) in [(1150,true),(1301,false),(1400,false)] {
+            let (w,mut p)=flat();
+            p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample::default(),false,0.05,
+                Batch{epoch_ms:1000,reset:true,transitions:vec![]});
+            // Both complete physical taps were actually delivered in one
+            // delayed frame. Macroquad only exposes ONE pressed bit and no
+            // held bit; the native queue distinguishes them.
+            p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample{pressed:true,down:false},false,0.5,
+                Batch{epoch_ms:1000,reset:false,transitions:vec![t(1000,true),t(1040,false),t(second_ms,true),t(second_ms+40,false)]});
+            assert_eq!(p.flying,expected,"native timestamp second={second_ms}");
+            if expected {
+                let fly=p.position();
+                assert!(fly.y>101.0);
+                p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample::default(),true,0.25,
+                    Batch{epoch_ms:1000,reset:false,transitions:vec![]});
+                assert!(!p.flying && (p.position().y-101.).abs()<0.002);
+                assert_eq!(p.position().x,fly.x);
+                assert_eq!(p.position().z,fly.z);
+            }
+        }
+        let (w,mut p)=flat();
+        p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample::default(),false,0.05,
+            Batch{epoch_ms:1000,reset:true,transitions:vec![]});
+        p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample{pressed:true,down:true},false,0.5,
+            Batch{epoch_ms:1000,reset:false,transitions:vec![t(1000,true),Transition{timestamp_ms:1100,down:true,repeat:true}]});
+        assert!(!p.flying,"hold and repeat must not generate a second rising edge");
+    }
+    #[test]
     fn creative_double_jump_is_an_action_not_the_legacy_f_key(){
         let (w,mut p)=flat();assert!(!p.flying);
         for tick in 0..4{let edge=tick==0||tick==3;p.tick_creative_actions(&w,Vec3::ZERO,ActionSample{pressed:edge,down:edge},false,0.05);}
@@ -906,4 +1054,112 @@ mod controls_flight264_contract {
         let (mut creative,mut q)=flat();q.flying=true;q.remember(&mut creative,0.,0.);
         let file=temp.path().join("creative.json");creative.save_creative(&file).unwrap();let loaded=World::open_creative(&file).unwrap();assert!(Player::for_opened_world(&loaded).flying);
     }
+}
+
+#[cfg(test)]
+mod v2_food_fall264_contract {
+    use super::*;
+    use crate::{Material,controls264::ActionSample,survival::Survival,survival_app::dry_grounded};
+
+    #[test]
+    fn unpowered_v2_drop_nine_matches_legacy_sweep_for_equal_physical_time(){
+        let (mut w,mut legacy_state)=Survival::for_exploration(2792).unwrap();
+        assert!(w.is_streaming());
+        // Seed and coordinates from the failing ordinary Windows food route:
+        // the player earned the adjacent nine planks at x3/y17..25/z12.
+        // Reconstruct only this explicit headless collision fixture; the
+        // native gate independently proves they were genuinely earned.
+        for y in 17..26{assert!(w.place([3,y,12],Material::Planks));}
+        let airborne=||{
+            let mut p=Player::at_world_spawn(&w,vec3(2.3509,17.,12.4758)).expect("recorded dry natural landing support");
+            p.feet.y=26.;assert!(!dry_grounded(&p,&w));assert!(!p.touches_liquid(&w));p
+        };
+        let mut old=airborne();
+        // Direct witness of the hypothesized numeric boundary, independent
+        // of the V2 adapter. Unchanged collision resolver rejects sub-EPS
+        // requested displacement and the old tick then clears speed_y.
+        let mut witness=airborne();
+        witness.tick_ordinary(&w,Vec3::ZERO,false,0.05);
+        witness.tick_ordinary(&w,Vec3::ZERO,false,0.05);
+        let before=witness.position();let vin=witness.speed_y;
+        let artificial=f64::from(0.1f32)-2.*0.05f64;
+        witness.tick_ordinary(&w,Vec3::ZERO,false,artificial as f32);
+        eprintln!("fall old micro-tail witness dt={artificial:.15e} requested_y={:.15e} velocity={vin:.9}->{:.9} y={:.9}->{:.9}",vin as f64*artificial,witness.speed_y,before.y,witness.position().y);
+        assert!(vin < -2.3&&artificial>0.&&witness.speed_y==0.&&witness.position()==before);
+        let mut cases:Vec<_>=[(0.05f32,2usize),(0.1,1),(0.2,1)].into_iter().map(|(dt,n)|{
+            let (_,s)=Survival::for_exploration(2792).unwrap();(dt,n,airborne(),s,Vec::new())
+        }).collect();
+        let mut reference=Vec::new();
+        // All rows simulate 0.1s of movement, though an unpowered .2s render
+        // frame deliberately retains the prior .1s physical catch-up cap.
+        // A nine-block drop should land after about 0.9s, not hover for seconds.
+        for frame in 0..12 {
+            let before=old.position();let vin=old.speed_y;
+            for _ in 0..2{legacy_state.advance_vitals_player(&mut old,&w,Vec3::ZERO,false,0.05);}
+            let old_row=(old.position(),old.speed_y,legacy_state.vitals().unwrap().health,dry_grounded(&old,&w));
+            eprintln!("fall legacy frame={frame} physical=0.1 y={:.6}->{:.6} vel={vin:.6}->{:.6} hp={} grounded={}",before.y,old_row.0.y,old_row.1,old_row.2,old_row.3);
+            reference.push(old_row);
+            for (dt,n,p,s,rows) in &mut cases {
+                let before=p.position();let vin=p.speed_y;
+                for _ in 0..*n{s.advance_vitals_player_actions(p,&w,Vec3::ZERO,ActionSample::default(),*dt);}
+                let row=(p.position(),p.speed_y,s.vitals().unwrap().health,dry_grounded(p,&w));
+                eprintln!("fall V2 frame={frame} dt={dt} calls={n} y={:.6}->{:.6} vel={vin:.6}->{:.6} hp={} grounded={}",before.y,row.0.y,row.1,row.2,row.3);
+                rows.push(row);
+            }
+        }
+        assert!((reference[0].1 + 2.4).abs()<1e-5); // actual old 12 gravity substeps
+        assert!(reference[1].1<reference[0].1&&reference[1].0.y-reference[2].0.y>reference[0].0.y-reference[1].0.y);
+        let landing=*reference.last().unwrap();
+        assert!(landing.3&&landing.0.y==17.&&landing.1==0.);
+        assert_eq!(landing.2,14.,"nine-block dry fall causes actual six points of damage");
+        for (dt,_,p,state,rows) in cases{
+            assert_eq!(rows,reference,"V2 unpowered frame partition {dt} changed the legacy physical fall");
+            assert!(dry_grounded(&p,&w)&&!p.flying&&p.position()==landing.0);
+            assert_eq!(state.vitals().unwrap().health,14.);
+        }
+    }
+
+    #[test]
+    fn v2_unpowered_column_wall_and_ground_contact_keep_the_old_sweep(){
+        let (mut w,mut old_state)=Survival::for_exploration(2792).unwrap();
+        let (_,mut live_state)=Survival::for_exploration(2792).unwrap();
+        for y in 17..26{assert!(w.place([3,y,12],Material::Planks));}
+        let start=||{let mut p=Player::at_world_spawn(&w,vec3(2.3509,17.,12.4758)).unwrap();p.feet.y=20.;p};
+        let (mut old,mut live)=(start(),start());
+        for frame in 0..10{
+            for _ in 0..2{old_state.advance_vitals_player(&mut old,&w,Vec3::X,false,0.05);}
+            live_state.advance_vitals_player_actions(&mut live,&w,Vec3::X,ActionSample::default(),0.2);
+            assert_eq!((live.feet,live.speed_y,live_state.vitals()),(old.feet,old.speed_y,old_state.vitals()),"wall+floor sweep frame {frame}");
+            assert!(live.feet.x<=2.7001);
+        }
+        assert!(dry_grounded(&live,&w)&&!live.flying&&live.feet.y==17.&&live.speed_y==0.);
+        let before=live.feet;let vitals=live_state.vitals();
+        live_state.advance_vitals_player_actions(&mut live,&w,Vec3::X,ActionSample::default(),0.);
+        assert_eq!((live.feet,live.speed_y,live_state.vitals()),(before,0.,vitals));
+    }
+
+    #[test]
+    fn v2_unpowered_natural_water_keeps_existing_wet_motion_and_vitals(){
+        use atomic_voxelgen::block::WATER;
+        let (w,mut old_state)=Survival::for_exploration(42).unwrap();
+        let (_,mut live_state)=Survival::for_exploration(42).unwrap();
+        let water=|x,y,z|matches!(w.block_at([x,y,z]),Some(crate::BlockAt::Native(WATER,_)));
+        // Real generated water, not an injected fluid or a new swim model.
+        let mut pos=None;
+        'search:for x in -60..60{for z in -60..60{for y in (-32..=12).rev(){
+            if (-2..=2).all(|dy|water(x,y+dy,z)){pos=Some(vec3(x as f32+0.5,y as f32,z as f32+0.5));break 'search;}
+        }}}
+        let pos=pos.expect("seed42 contains a natural water column");
+        let start=||{let mut p=Player::spawn(&w);p.feet=pos;p.flying=false;assert!(p.touches_liquid(&w)&&!dry_grounded(&p,&w));p};
+        let (mut old,mut live)=(start(),start());
+        for frame in 0..10{
+            for _ in 0..2{old_state.advance_vitals_player(&mut old,&w,Vec3::ZERO,false,0.05);old_state.tick_air(&w,&old,1);}
+            // Same elapsed physical slices; clock for air is independently 20Hz.
+            live_state.advance_vitals_player_actions(&mut live,&w,Vec3::ZERO,ActionSample::default(),0.1);
+            live_state.tick_air(&w,&live,2);
+            assert_eq!((live.feet,live.speed_y,live_state.vitals(),live_state.air_supply()),(old.feet,old.speed_y,old_state.vitals(),old_state.air_supply()),"natural wet baseline frame {frame}");
+        }
+        assert!(live.feet.y<pos.y&&live_state.vitals().unwrap().health==20.&&!live.flying);
+    }
+
 }

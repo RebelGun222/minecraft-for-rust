@@ -72,3 +72,78 @@ The same exact compiled candidate binary passed `movement::` 27/27
 (including the eight new action tests and historical one-shot candidate),
 `controls264::tests` 4/4, death/respawn 4/4, and signed V2 interaction
 4/4. These are headless checks, not the native gate.
+
+
+## Native timestamp candidate: known phase, not physical-execution or Java phase
+
+RED evidence on the exact prior Linux fcd0b0d preview (SHA256
+0f6d297631e781afe01fe7d0c0c2a663b03f1432eb41abf75683492175f11a5e):
+normal Creative seed 2 remapped J/V through actual Russian menu. Independent
+held control one edge; expired pair two edges 85/99, no toggle. Four complete
+XTEST J down/up/down/up calls dispatched at a measured down-gap bounded
+128.48–179.88ms while the verified unique game child, not launcher, was
+SIGSTOP'd for 228.95ms. Actual rendered gap 305.65ms. Macroquad reported
+only one physical action sample (pressed=true, down=false, tick137) and
+one edge tick138, no toggle. This is a native product input-queue failure,
+distinct from an earlier driver late gap (two observed edges 170/179).
+
+The candidate preserves the existing vendored Miniquad 0.4.8 (registry
+edition git cc6f8d1f5056eef6c4abb34b2bec376e0e262a9d; licenses retained
+in LICENSE-MIT / LICENSE-APACHE). New narrow adapter
+`third_party/miniquad-0.4.8/src/timed_button.rs` is activated only for the
+current ordinary Creative world's remapped Jump (keyboard or mouse) in
+its own focused window; no global hook or other inputs are recorded.
+Win32 `GetMessageTime` / `GetTickCount` use the native uptime-ms clock.
+X11 records XKeyEvent/XButtonEvent timestamps and an explicit
+PropertyNotify timestamp on this own window as epoch (no assumption that
+X server time equals host/process monotonic). X11 without detectable
+auto-repeat, and backends without this timestamp source, retain the
+earlier frame-sampled path; parity is not claimed there. Queue overflow,
+focus/menu/world/selection changes disarm/reset gesture state; repeat and
+already-held inputs cannot generate new edges.
+
+The native **input clock** has explicit stable 20Hz phase at that window
+epoch; `event_tick = ceil(extended_elapsed_ms / 50)`. It is not the
+physics execution tick and not a statement about underlying Java phase.
+Unsigned native milliseconds are extended across rollover; out-of-order
+or ambiguous half-range discontinuities fail closed. Donor FlightTap
+receives one actual edge per input tick, with ordered coincident events
+scheduled on successive input ticks, preserving original seven-tick
+decrement-before-edge test. Exact examples at epoch=1000:
+1000→1300 maps ticks0→6 (accept), 1000→1301 maps 0→7 (reject),
+1001→1350 maps 1→7 (accept), 1001→1351 maps 1→8 (reject). No universal
+350ms cut-off; the phase-dependent boundary is deliberately tested.
+Receipts retain actual native ms, phase-derived event/input ticks,
+ordinal and independent actual execution tick. Motion is applied when the
+real game consumes the queue, never backdated. Held movement, geometry,
+sweep/landing/ground impulse, old world schema, offhand, Survival and V1
+remain separate. Native keyboard/mouse proof, Windows and Linux gates,
+regression, focused/menu/stale-key and physical save/reopen are still
+required before any integrated release or parity assertion.
+
+### Actual Linux delayed-frame before/after (private local renderer)
+
+Exact candidate 90ef779 integration-preview Linux binary SHA256
+59a18a972386fe9d93cb549f02c04fa789852fbdecf86439db688554184c46af.
+Same ordinary remapped J/V seed2 physical probe, one independently verified
+game process stopped (State T) 248.73ms, actual presented frame 492.75ms.
+Driver inter-down dispatch bound 100.37–190.81ms. Native X11 own-window
+timestamp sequence down/up/down/up: 11201631,11201670,11201784,11201820
+(153ms down interval; epoch 11164520). One macroquad sampled pressed=true,
+down=false at execution tick182, just as the earlier RED. New ordered native
+queue produces two real donor edges input ticks743 and746, ordinals4 and5,
+both actual physics execution tick182; window7 then0, toggle true. The
+independent .85s held control had five actual native autorepeat events but
+only one logical edge and no toggle; expired pair input ticks679→693,
+gap14, no toggle. Actual physical save/reopen restored flight in ordinary
+seed2 (native process exit0). This proves the specific Linux delayed-frame
+correction, not Windows parity or general Java equivalence.
+
+The independent Linux opt-in gate is
+`python -B .github/atomic_flight_subframe264.py <exact-preview-Atomic>
+<evidence-directory> --accept-linux-stall` inside a disposable authorized X11
+display. It requires actual own-game-process identity and stopped state,
+real native timestamp/epoch/ordinal/input-tick/execution receipts, physical
+held/expired/stalled controls, and normal save/reopen pose. It fails closed
+when the intended delay or process/traces cannot be established. Ordinary
+native path is a separate gate; deliberate Windows stall remains open.

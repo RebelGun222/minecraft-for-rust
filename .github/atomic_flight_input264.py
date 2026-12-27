@@ -6,6 +6,9 @@ from pathlib import Path
 
 FLIGHT = "Atomic stream flight: "
 STREAM = "Atomic stream frame: "
+JUMP = "Atomic stream jump sample: "
+NATIVE = "Atomic stream native jump: "
+ARM = "Atomic stream native jump arm: "
 
 def rows(s,prefix):
     return [json.loads(l[len(prefix):]) for l in s.splitlines(keepends=True) if l.endswith("\n") and l.startswith(prefix)]
@@ -16,38 +19,113 @@ def wanted(row, before, after, *, edge=False, ground=False):
     assert len(row["feet"])==3 and all(math.isfinite(x) for x in row["feet"])
     return row["flying_before"]==before and row["flying_after"]==after and (not edge or row["edge"]) and (not ground or row["ground_contact"])
 
-def pressed_edge(nav, key, expect=None, last=-1):
-    at=len(nav.log())
+class Tail:
+    # Read the existing native stdout/stderr log incrementally, not by
+    # re-decoding/scanning its entire history during a human double-tap.
+    prefixes=(JUMP,NATIVE,ARM,FLIGHT,STREAM)
+    def __init__(self,fp):
+        self.fp=fp;self.pending=b"";self.events=[]
+    def poll(self):
+        incoming=self.fp.read()
+        if not incoming:return
+        lines=(self.pending+incoming).split(b"\n")
+        self.pending=lines.pop()
+        for row in lines:
+            for prefix in self.prefixes:
+                raw=prefix.encode("ascii")
+                if row.startswith(raw):
+                    self.events.append((prefix,json.loads(row[len(raw):])))
+                    break
+    def wait(self,after,kind,predicate,reason,seconds=5):
+        stop=time.monotonic()+seconds
+        while time.monotonic()<stop:
+            self.poll()
+            for index,(prefix,row) in enumerate(self.events[after:],after):
+                if prefix==kind and predicate(row):return index,row
+            time.sleep(.005)
+        raise AssertionError((reason,self.events[after:]))
+
+def actual_tap(nav,key,tail,after,was_flying,expected):
+    t0=time.monotonic()
     nav.key(key,True)
     try:
-        def receipt():
-            es=[e for e in rows(nav.log()[at:],FLIGHT) if e["edge"] and e["tick"]>last]
-            assert len(es)<=1,("held physical key repeated a flight toggle edge",es)
-            return es[0] if es else None
-        e=nav.wait(receipt,"bound physical rising edge not received by Creative",5)
-        if expect is not None:
-            assert wanted(e,*expect,edge=True),("unexpected actual bound-edge state",e,expect)
-        return e
-    finally:nav.key(key,False)
+        down_i,down=tail.wait(after,JUMP,
+                             lambda r:r["down"] is True and r["pressed"] is True,
+                             "real remapped Jump down was not sampled")
+        edge_i,edge=tail.wait(down_i+1,FLIGHT,lambda r:r["edge"],"bound physical rising edge not received by Creative")
+    finally:
+        nav.key(key,False)
+    released_i,released=tail.wait(edge_i+1,JUMP,
+                                  lambda r:r["down"] is False and r["pressed"] is False,
+                                  "real remapped Jump release was not sampled")
+    after_state=edge["flying_after"] if expected is None else expected
+    assert wanted(edge,was_flying,after_state,edge=True),("unexpected actual bound-edge state",edge,(was_flying,expected))
+    assert down["tick"]<=edge["tick"]<=released["tick"],(down,edge,released)
+    span=tail.events[after:released_i+1]
+    assert [r for k,r in span if k==JUMP]==[down,released],("extra physical Jump samples in tap",span)
+    assert sum(1 for k,r in span if k==FLIGHT and r["edge"])==1
+    return released_i+1,{"down":down,"edge":edge,"release":released,"sent_monotonic":t0}
 
 def fresh(nav,mark):
     return nav.wait(lambda:(xs:=rows(nav.log()[mark:],STREAM)) and xs[-1],"no new real presented frame",10)
 
 def logical_gap(first,second):
-    gap=second["tick"]-first["tick"]
+    if "input_tick" in first or "input_tick" in second:
+        assert "input_tick" in first and "input_tick" in second and second["ordinal"]==first["ordinal"]+1
+        gap=second["input_tick"]-first["input_tick"] # explicit native phase; not render execution tick
+    else:gap=second["tick"]-first["tick"]
     assert 1<=gap<7,("double input did not land within decrement-before-edge donor window",first,second)
     return gap
 
+def native_toggle(nav,key,was_flying):
+    # Two complete physical OS taps at human cadence. No waiting through
+    # four rendered samples: the timestamped selected-button backend is
+    # the independent release/rising evidence even if frames coalesce.
+    with nav.log_path.open("rb",buffering=0) as fp:
+        fp.seek(0,2);tail=Tail(fp);t0=time.monotonic();calls=[]
+        try:
+            for offset,down in ((0.,True),(.045,False),(.150,True),(.195,False)):
+                time.sleep(max(0.,t0+offset-time.monotonic()))
+                before=time.monotonic();nav.key(key,down);after=time.monotonic()
+                calls.append({"down":down,"start_ms":(before-t0)*1000,"return_ms":(after-t0)*1000})
+        finally:
+            if key in nav.pressed:nav.key(key,False)
+        # Real raw transition ordering and timestamps, then donor edge
+        # receipts. For an intentionally stalled frame all four raw events
+        # can precede both actual edge executions in one physics frame.
+        def collect():
+            tail.poll()
+            raw=[(i,r) for i,(k,r) in enumerate(tail.events) if k==NATIVE]
+            es=[(i,r) for i,(k,r) in enumerate(tail.events) if k==FLIGHT and r["edge"]]
+            return raw,es
+        stop=time.monotonic()+5.
+        while time.monotonic()<stop:
+            raw,es=collect()
+            if len(raw)>=4 and len(es)>=2:break
+            time.sleep(.005)
+        else:raise AssertionError(("two physical complete timestamped taps not received",calls,raw,es))
+        assert len(raw)==4 and len(es)==2,(calls,raw,es)
+        rr=[r for _,r in raw];first,second=[r for _,r in es]
+        assert [r["down"] for r in rr]==[True,False,True,False] and all(not r["repeat"] and not r["reset"] for r in rr)
+        assert len({r["epoch_ms"] for r in rr})==1
+        deltas=[(b["timestamp_ms"]-a["timestamp_ms"])%(1<<32) for a,b in zip(rr,rr[1:])]
+        assert all(d<1<<31 for d in deltas)
+        assert first["native_timestamp_ms"]==rr[0]["timestamp_ms"] and second["native_timestamp_ms"]==rr[2]["timestamp_ms"]
+        gap=logical_gap(first,second)
+        assert wanted(first,was_flying,was_flying,edge=True) and first["window"]==7 and first["toggled"] is False
+        assert wanted(second,was_flying,not was_flying,edge=True) and second["window"]==0 and second["toggled"] is True
+        after=max(raw[-1][0],es[-1][0])+1
+        _,shown=tail.wait(after,STREAM,lambda r:r["flying"] is (not was_flying),
+                           "toggle was never actually presented after physical release",10)
+    return {"first":first,"second":second,"logical_gap":gap,"presented":shown,
+            "native_transitions":rr,"native_down_gap_ms":sum(deltas[:2]),"dispatch":calls,
+            "sampled_actions":[r for k,r in tail.events if k==JUMP]}
+
 def toggle(nav,key,was_flying):
-    # Each keydown stays until the live game sees its rising edge. Keyup
-    # must be seen in a subsequent render frame before the next keydown.
-    first=pressed_edge(nav,key,(was_flying,was_flying))
-    fresh(nav,len(nav.log()))
-    second=pressed_edge(nav,key,(was_flying,not was_flying),first["tick"])
-    gap=logical_gap(first,second)
-    marked=len(nav.log())
-    shown=nav.wait(lambda:(xs:=rows(nav.log()[marked:],STREAM)) and xs[-1]["flying"]== (not was_flying) and xs[-1],"toggle was never actually presented",10)
-    return {"first":first,"second":second,"logical_gap":gap,"presented":shown}
+    # Native Windows / X11 acceptance requires the selected-button
+    # timestamp subscription; don't silently bless a fallback backend.
+    if rows(nav.log(),ARM):return native_toggle(nav,key,was_flying)
+    raise AssertionError("native timed input clock did not arm in the normal game window")
 
 def nonflight(nav,action,keys,hold=.85):
     # A no-op is not inferred from silence: require subsequent live frames.
@@ -114,36 +192,69 @@ def held_after_remap(nav,key,changes):
     assert all(r["flying"] for r in s)
     return {"edges":rr,"feet_begin_y":changes,"feet_end":s[-1]["feet"],"presented":len(s)}
 
-def position(nav,axis,target,keys,tolerance=.16):
-    # Physical neutral-facing steering. Each step reads actual post-keyup
-    # feet; no teleport / save or simulation state injection. Keep distinct
-    # corrective Jump presses outside the flight-toggle window.
-    for _ in range(10):
-        ft=fresh(nav,len(nav.log()))["feet"];d=target-ft[axis]
-        if abs(d)<=tolerance:return ft
-        k=keys[0] if d>0 else keys[1]
-        nav.key(k,True);stop=time.monotonic()+min(4.,max(.15,abs(d)/2.))
-        try:
-            start=len(nav.log())
-            while time.monotonic()<stop:
-                rr=rows(nav.log()[start:],STREAM)
-                if rr:
-                    assert rr[-1]["flying"],("flight ended during alignment",rr[-1],axis,target)
-                    if (rr[-1]["feet"][axis]-target)*(1 if d>0 else -1)>=-tolerance:break
-                time.sleep(.025)
-        finally:nav.key(k,False)
-        time.sleep(.48 if k=='j' else .18)
-    raise AssertionError(("actual physical alignment not reached",axis,target,ft))
+def in_band(feet,axis,band):
+    return band[0]<=feet[axis]<=band[1]
+
+def settled(nav,mark,flying):
+    # Require two actually presented neutral frames after keyup. A
+    # keyup sent to the OS isn't itself evidence that the game consumed it.
+    def still():
+        rr=rows(nav.log()[mark:],STREAM)
+        if len(rr)>=2 and math.dist(rr[-2]["feet"],rr[-1]["feet"])<.002:
+            assert rr[-1]["flying"]==flying,("unexpected flight state during steering",rr[-1])
+            return rr[-1]
+    return nav.wait(still,"physical steering did not settle",5)["feet"]
+
+def position_band(nav,axis,band,keys,*,flying=True):
+    # One bounded real steering pulse is down -> first observed actual
+    # movement -> up, NOT hold until target crossing. A short fixed pulse
+    # can vanish between 240ms software-rendered samples. Sampling the
+    # first displacement minimizes extra held frames without guessing.
+    # Ten corrections, and importantly evaluate the final settled pose.
+    for attempt in range(11):
+        ft=settled(nav,len(nav.log()),flying)
+        if in_band(ft,axis,band):return ft
+        if attempt==10:break
+        k=keys[0] if ft[axis]<band[0] else keys[1]
+        with nav.log_path.open("rb",buffering=0) as fp:
+            fp.seek(0,2);tail=Tail(fp)
+            nav.key(k,True)
+            try:
+                stop=time.monotonic()+4.
+                while time.monotonic()<stop:
+                    tail.poll()
+                    rr=[r for event,r in tail.events if event==STREAM]
+                    assert all(r["flying"]==flying for r in rr),("flight state changed during steering",axis,band,rr[-1])
+                    if any(abs(r["feet"][axis]-ft[axis])>.002 for r in rr):break
+                    if len(rr)>=3:break # real stationary blocked/missed frames, not blind repeated holding
+                    time.sleep(.005)
+            finally:nav.key(k,False)
+        if k=="j":time.sleep(.48) # expire the physical double-tap window before corrective J
+    raise AssertionError(("actual physical alignment region not reached",axis,band,ft))
 
 def body_contacts(nav,report):
     # Seed 2 ordinary tree independently exercised in the existing seed-2
     # Survival gate: actual logs [5,2,2],[5,3,2],[5,4,2]. Confirm all
     # necessary anchors with the native ray; do not query/set world cells.
     stream=__import__('atomic_stream_gate264')
-    nav.aim(0.,0.)
-    position(nav,2,4.30,("s","w"));position(nav,0,5.50,("d","a"));position(nav,1,2.36,("j","v"),.12)
-    nav.aim(0.,0.);p=fresh(nav,len(nav.log()))["feet"];at=len(nav.log())
-    actual=nav.pose();assert tuple(actual[5:]) in ((5,3,2),(5,4,2)),("expected directly visible natural wall",actual)
+    report["wall_approach_aim"]=nav.aim(0.,0.)
+    position_band(nav,2,(3.85,5.75),("s","w"))
+    # The actual X=3.70 obstacle at y3.6602 is natural foliage; the
+    # independently tested seed2 south corridor is clear below head y5.
+    # Short real pulses reach this whole proven region without chasing a
+    # specific airborne height or passing through the foliage.
+    position_band(nav,1,(2.20,3.15),("j","v"))
+    position_band(nav,0,(5.06,5.94),("d","a"))
+    p=settled(nav,len(nav.log()),True)
+    report["wall_approach_pose"]=p
+    assert 2.19<=p[1]<=3.16,("body outside natural trunk contact region",p)
+    # Keep planar yaw along -Z for exact south-face collision. Use
+    # actual pitch to ray-confirm the exposed oak instead of forcing a
+    # narrow airborne y from a horizontal-only sight line.
+    yy=3
+    actual=nav.aim(0.,math.atan2(yy+.5-p[1]-1.62,p[2]-3.0001),(5,yy,2))
+    assert tuple(actual[5:])==(5,yy,2),("expected directly visible natural wall",actual)
+    at=len(nav.log())
     nav.key("w",True)
     try:
         nav.wait(lambda:(rr:=rows(nav.log()[at:],STREAM)) and abs(rr[-1]["feet"][2]-3.30)<.015,
@@ -158,19 +269,50 @@ def body_contacts(nav,report):
     nav.frame("creative-flying-tree-wall")
     # Remove only the lower two logs using the actual attack. The third log
     # remains overhead. This is a route through existing terrain, not a fixture.
+    report["natural_log_edits"]=[]
     for yy in (2,3):
-        xyz=(5,yy,2);p=nav.pose();dx,dz=5.5-p[0],2.5-p[2]
+        xyz=(5,yy,2);p=nav.pose()
+        # At the measured z=3.30 stop, a ray aimed into a lower
+        # log center can first cross an upper log at z=3. Aim at the
+        # actually exposed south face, not through the trunk's center.
+        dx,dz=5.5-p[0],3.0001-p[2]
         aiming=nav.aim(math.atan2(dx,-dz),math.atan2(yy+.5-p[1]-1.62,math.hypot(dx,dz)),xyz)
         assert tuple(aiming[5:])==xyz
         at=len(nav.log());nav.mouse("left",True)
-        try:nav.wait(lambda:any(tuple(r["cell"])==xyz for r in rows(nav.log()[at:],stream.EDIT)),"failed to mine real lower tree log",12)
+        try:
+            edit=nav.wait(lambda:next((r for r in rows(nav.log()[at:],stream.EDIT) if tuple(r["cell"])==xyz),None),
+                          "failed to mine real lower tree log",12)
         finally:nav.mouse("left",False)
+        report["natural_log_edits"].append({"ray":aiming,"edit":edit})
         time.sleep(.35)
+    assert [tuple(e["edit"]["cell"]) for e in report["natural_log_edits"]]==[(5,2,2),(5,3,2)]
     nav.aim(0.,0.)
-    # Enter the 2-block gap above support top 2, below roof bottom 4.
-    position(nav,1,2.08,("j","v"),.065)
-    position(nav,2,2.50,("s","w"),.17)
-    p=nav.aim(0.,1.50);assert tuple(p[5:])==(5,4,2),("remaining natural roof not hit by actual ray",p)
+    # The lower logs are gone. South outside ground is one block lower
+    # than the trunk support; the seed's *east* adjacent grass [6,1,2]
+    # has the very same top y=2 and no overhead block. Go around the
+    # trunk, then Sneak-land on that real ledge. This avoids a narrow
+    # airborne height chase and makes the subsequent natural gap earned
+    # by ordinary walking, still with the original roof intact.
+    position_band(nav,0,(6.34,7.20),("d","a"))
+    position_band(nav,2,(2.32,3.08),("s","w"))
+    p=settled(nav,len(nav.log()),True);at=len(nav.log())
+    nav.key("v",True)
+    try:
+        landed=nav.wait(lambda:next((e for e in rows(nav.log()[at:],FLIGHT) if wanted(e,True,False,ground=True)),None),
+                        "did not physically land on natural east support",8)
+    finally:nav.key("v",False)
+    outside=settled(nav,len(nav.log()),False)
+    assert abs(outside[1]-2.)<.02 and 6.30<outside[0]<7.30 and 2.30<outside[2]<3.20,("wrong natural east support",outside)
+    position_band(nav,0,(5.10,5.90),("d","a"),flying=False)
+    position_band(nav,2,(2.10,2.90),("s","w"),flying=False)
+    p=settled(nav,len(nav.log()),False)
+    assert abs(p[1]-2.)<.02 and 5.0<p[0]<6.0 and 2.0<p[2]<3.0
+    assert math.hypot(p[0]-outside[0],p[2]-outside[2])>.4
+    sight=nav.aim(0.,1.50,(5,4,2))
+    # Two new physical J rising edges under the roof must toggle; the
+    # grounded ray and real y=2 floor are independent of the squeeze test.
+    roof_toggle=toggle(nav,"j",False)
+    time.sleep(.7) # not a second half of the activation double-tap
     at=len(nav.log());nav.key("j",True)
     try:
         nav.wait(lambda:(rr:=rows(nav.log()[at:],STREAM)) and abs(rr[-1]["feet"][1]-2.20)<.012,
@@ -178,8 +320,11 @@ def body_contacts(nav,report):
         time.sleep(.65)
     finally:nav.key("j",False)
     rr=rows(nav.log()[at:],STREAM);hits=[r for r in rr if abs(r["feet"][1]-2.20)<.012]
-    assert len(hits)>=3 and all(r["flying"] and r["feet"][1]<=2.202 for r in rr) and hits[-1]["feet"][1]-p[1]>.04
-    report["natural_ceiling"]={"before_sight":p,"capped":hits[-1],"held_contact_frames":len(hits)}
+    assert len(hits)>=3 and all(r["flying"] and r["feet"][1]<=2.202 for r in rr) and hits[-1]["feet"][1]-p[1]>.15
+    assert all(math.hypot(r["feet"][0]-p[0],r["feet"][2]-p[2])<.05 for r in rr)
+    assert all(r["flying_before"] and r["flying_after"] for r in rows(nav.log()[at:],FLIGHT))
+    report["natural_ceiling"]={"before_sight":sight,"grounded_before":p,"outside_contact":landed,"outside_pose":outside,
+                               "enable_under_roof":roof_toggle,"capped":hits[-1],"held_contact_frames":len(hits)}
     nav.frame("creative-flying-tree-ceiling")
     return hits[-1]["feet"]
 
@@ -204,6 +349,7 @@ def physical_input(gui,win,log,out,win32,nav):
         begin=fresh(nav,len(log()))["feet"]
         report["ascend"]=held_after_remap(nav,"j",begin[1]);record()
         nav.frame("physical-creative-ascend")
+        report["ascend_actual_pose"]=nav.pose()
         standing=fresh(nav,len(log()))["feet"]
         at=len(log());nav.press("shift",.75);last=fresh(nav,len(log()))
         assert last["flying"] and abs(last["feet"][1]-standing[1])<.09,("old Shift still descends",last)
@@ -225,7 +371,7 @@ def physical_input(gui,win,log,out,win32,nav):
         assert not fresh(nav,len(log()))["flying"]
     finally:
         nav.release();record()
-        (out/'physical-flight-raw.txt').write_text(''.join(line for line in log().splitlines(keepends=True) if line.startswith((STREAM,FLIGHT))))
+        (out/'physical-flight-raw.txt').write_text(''.join(line for line in log().splitlines(keepends=True) if line.startswith((STREAM,FLIGHT,JUMP,NATIVE,ARM))))
     assert nav.reopens==1
     return report
 
@@ -240,7 +386,80 @@ def self_test():
     assert logical_gap(dict(t,tick=8),t)==6
     rejects(lambda:logical_gap(dict(t,tick=7),t));rejects(lambda:logical_gap(t,t))
     assert rows(FLIGHT+"{",FLIGHT)==[] and len(rows(FLIGHT+json.dumps(t)+"\n",FLIGHT))==1
-    print("Physical-flight parser negative controls passed; not a native test.")
+    # Exact native Windows stream 52153028040 capture: this was not a
+    # product toggle defect. Two real edges landed 8 ticks apart, so the
+    # second correctly opened a fresh window without toggling.
+    late_first={"edge":True,"feet":[-2.5,15.249186515808105,5.5],"flying_after":False,
+                "flying_before":False,"ground_contact":False,"tick":128,"toggled":False,"window":7}
+    late_second={"edge":True,"feet":[-2.5,14.420000076293945,5.5],"flying_after":False,
+                "flying_before":False,"ground_contact":False,"tick":136,"toggled":False,"window":7}
+    assert wanted(late_first,False,False,edge=True) and wanted(late_second,False,False,edge=True)
+    assert not wanted(late_second,False,True,edge=True)
+    rejects(lambda:logical_gap(late_first,late_second))
+    # A delayed execution frame does not rewrite genuine input ticks.
+    native_first=dict(late_first,input_tick=70,ordinal=1,native_timestamp_ms=3500,tick=179)
+    native_second=dict(late_second,input_tick=73,ordinal=2,native_timestamp_ms=3650,tick=179)
+    assert logical_gap(native_first,native_second)==3
+    rejects(lambda:logical_gap(native_first,dict(native_second,input_tick=77)))
+    rejects(lambda:logical_gap(native_first,dict(native_second,ordinal=3)))
+
+    # Unit-test incremental framing (partials/CRLF) and ordered complete
+    # rising/release witnesses. No real input or native run is claimed.
+    import io
+    fp=io.BytesIO()
+    tail=Tail(fp)
+    def append(data):
+        cursor=fp.tell();fp.seek(0,2);fp.write(data);fp.seek(cursor)
+    def receipt(kind,row):
+        append((kind+json.dumps(row)+"\r\n").encode("ascii"))
+    append(b"diagnostics unrelated to input\r\n"+JUMP.encode("ascii")+b'{"tick":12')
+    tail.poll();assert tail.events==[]
+    append(b',"down":true,"pressed":true}\r\n')
+    tail.poll();tail.poll();assert tail.events==[(JUMP,{"tick":12,"down":True,"pressed":True})]
+    receipt(FLIGHT,dict(t,tick=13,flying_after=False,toggled=False))
+    receipt(JUMP,{"tick":13,"down":False,"pressed":False})
+    receipt(STREAM,{"flying":False})
+    assert tail.wait(1,FLIGHT,lambda r:r["edge"],"test edge")[0]==1
+    assert tail.wait(2,JUMP,lambda r:not r["down"],"test release")[0]==2
+    assert tail.wait(3,STREAM,lambda r:not r["flying"],"test present")[0]==3
+
+    class InputReplay:
+        def __init__(self,late=False):
+            self.late=late;self.presses=0;self.events=[]
+        def key(self,key,down):
+            assert key=="j"
+            self.events.append(down)
+            if down:
+                self.presses+=1
+                tick=128 if self.presses==1 else (136 if self.late else 131)
+                self.tick=tick
+                receipt(JUMP,{"tick":tick-1,"down":True,"pressed":True})
+                receipt(FLIGHT,dict(late_first,tick=tick,flying_after=self.presses==2 and not self.late,
+                                    toggled=self.presses==2 and not self.late))
+            else:receipt(JUMP,{"tick":self.tick,"down":False,"pressed":False})
+    for late in (False,True):
+        fp=io.BytesIO();tail=Tail(fp);nav=InputReplay(late)
+        i,a=actual_tap(nav,"j",tail,0,False,False)
+        i,b=actual_tap(nav,"j",tail,i,False,None)
+        if late:
+            rejects(lambda:logical_gap(a["edge"],b["edge"]))
+            assert not wanted(b["edge"],False,True,edge=True)
+        else:
+            assert logical_gap(a["edge"],b["edge"])==3
+            assert wanted(b["edge"],False,True,edge=True)
+            assert b["down"]["tick"]>=a["release"]["tick"]
+        assert nav.events==[True,False,True,False]
+    # Original Linux 52153028040 presented z trace: the real held input
+    # repeatedly skipped the old exact target 4.30 ± .16 *after* keyup.
+    observed_neutral_z=[3.851912498474121,4.502818584442139,3.851912498474121]
+    old=(4.14,4.46);new=(3.85,4.85)
+    assert not any(in_band([2.5,4.445,z],2,old) for z in observed_neutral_z)
+    assert all(in_band([2.5,4.445,z],2,new) for z in observed_neutral_z)
+    assert not in_band([5.5,2.95,3.30],2,new) # actual wall contact isn't a pre-contact region
+    assert not in_band([4.99,2.95,4.35],0,(5.06,5.94))
+    assert not in_band([5.5,1.91,4.35],1,(2.20,3.15))
+    assert not in_band([5.5,3.6602,4.3885],1,(2.20,3.15))
+    print("Physical-flight incremental parser, ordered physical-sample replay, captured late-gap and overshoot negative controls passed; not a native test.")
 
 if __name__=="__main__":
     import argparse,importlib.util,os

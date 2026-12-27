@@ -2757,3 +2757,41 @@ mod contact_tests;
 #[cfg(test)]
 #[path = "ordinary_scope_tests.rs"]
 mod ordinary_scope_tests;
+
+// Qualification of the ordinary seed-42 native baseline dry-fall route.
+#[cfg(test)]
+#[test]
+fn seeded_vitals_v2_north_cliff_braking_qualifies_native_dry_route() {
+    use macroquad::prelude::{Vec3,vec3};
+    use crate::movement::Player;
+    use crate::controls264::ActionSample;
+    let (w,mut s)=Survival::for_exploration(42).unwrap();
+    let fresh_vitals=s.vitals;
+    for angle in [-0.022f32,0.,0.022] {
+      for dt in [0.01667f32,0.049,0.05,0.051,0.07,0.1,0.18,0.32] {
+        for linger in [0,1] {
+          s.vitals=fresh_vitals;
+          let mut p=Player::spawn_survival(&w);
+          let dir=vec3(angle.sin(),0.,-angle.cos());
+          for _ in 0..500 {
+              if p.position().z<=1.4{break;}
+              s.advance_vitals_player_actions(&mut p,&w,dir,ActionSample::default(),dt);
+          }
+          for _ in 0..linger {s.advance_vitals_player_actions(&mut p,&w,dir,ActionSample::default(),dt);}
+          let stopped=p.position();
+          let mut ticks=0;
+          for _ in 0..1000 {
+             s.advance_vitals_player_actions(&mut p,&w,Vec3::ZERO,ActionSample::default(),dt);
+             ticks+=1;
+             if crate::survival_app::dry_grounded(&p,&w){break;}
+          }
+          let hp=s.vitals().unwrap().health;
+          eprintln!("fall angle={angle} dt={dt} linger={linger} stop={stopped:?} land={:?} hp={hp} steps={ticks}",p.position());
+          assert!(hp>0.&&hp<=14., "actual fall must meet old exact health threshold");
+          assert!(crate::survival_app::dry_grounded(&p,&w));
+          assert!((-2.75..=-2.25).contains(&p.position().x) && (0.35..=1.65).contains(&p.position().z)
+              && (0.999..=4.001).contains(&p.position().y));
+        }
+      }
+    }
+}

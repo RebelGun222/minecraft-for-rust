@@ -15,8 +15,8 @@ FOOTER="https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19
 with (ROOT/'docs/menus/binding-labels-v2-264.tsv').open(encoding='utf8') as f:
     LABELS={r['id']:r for r in csv.DictReader(f,delimiter='\t')}
 REGISTERED=[f'key.{name}' for name in re.findall(r'\w+\s*:\s*"([^"]+)"',
-    re.search(r'actions!\s*\{(.*?)\}',(ROOT/'atomic-client/src/controls264.rs').read_text(),re.S).group(1))]
-DEFAULTS={r['id']:r['default'] for r in json.loads((ROOT/'atomic-client/data/controls-java-26.4.json').read_text())['bindings']}
+    re.search(r'actions!\s*\{(.*?)\}',(ROOT/'atomic-client/src/controls264.rs').read_text(encoding='utf-8'),re.S).group(1))]
+DEFAULTS={r['id']:r['default'] for r in json.loads((ROOT/'atomic-client/data/controls-java-26.4.json').read_text(encoding='utf-8'))['bindings']}
 assert REGISTERED and len(REGISTERED)==len(set(REGISTERED))
 assert all(k in LABELS and LABELS[k]['category'] in CATEGORIES for k in REGISTERED)
 

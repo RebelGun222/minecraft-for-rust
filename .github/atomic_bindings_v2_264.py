@@ -79,7 +79,7 @@ def run(exe,out):
         def file():
             paths=list(data.rglob('client-bindings.json'))
             assert len(paths)<=1,('ambiguous disposable input file',paths)
-            return json.loads(paths[0].read_text()) if paths else None
+            return json.loads(paths[0].read_text(encoding='utf-8')) if paths else None
         def assert_file(label,expect):
             actual=file()
             assert actual=={'version':1,'bindings':expect},(label,actual,expect)

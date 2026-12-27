@@ -47,6 +47,8 @@ pub struct X11Display {
     root: Window,
     window: Window,
     repeated_keycodes: [bool; 256],
+    timed_epoch_atom: Atom,
+    timed_detectable_repeat: bool,
     empty_cursor: libx11::Cursor,
     cursor_cache: HashMap<CursorIcon, libx11::Cursor>,
     update_requested: bool,
@@ -80,6 +82,15 @@ fn ctrl_a_text_only_matches_the_win32_control_character() {
 }
 
 impl X11Display {
+    // An explicit PropertyNotify timestamp on this own window establishes
+    // the X server's input-clock epoch. It is not assumed equal to the host
+    // process monotonic clock or any later world physics tick.
+    unsafe fn request_timed_epoch(&mut self) {
+        if !self.timed_detectable_repeat{return;}
+        self.timed_epoch_atom=(self.libx11.XInternAtom)(self.display,b"_ATOMIC_TIMED_BUTTON_EPOCH\0".as_ptr().cast(),0);
+        let value=0u8;
+        (self.libx11.XChangeProperty)(self.display,self.window,self.timed_epoch_atom,self.timed_epoch_atom,8,0,&value,1);
+    }
     unsafe fn process_event(&mut self, event: &mut XEvent, event_handler: &mut dyn EventHandler) {
         match event.type_0 {
             2 => {
@@ -100,6 +111,7 @@ impl X11Display {
                 if let Some(chr) = text_character(key, mods, chr) {
                     event_handler.char_event(chr, mods, repeat);
                 }
+                crate::timed_button::record(crate::timed_button::Button::Key(key),true,repeat,event.xkey.time as u32);
                 event_handler.key_down_event(key, mods, repeat);
             }
             3 => {
@@ -107,6 +119,7 @@ impl X11Display {
                 let key = keycodes::translate_key(&mut self.libx11, self.display, keycode as _);
                 self.repeated_keycodes[(keycode & 0xff) as usize] = false;
                 let mods = keycodes::translate_mod(event.xkey.state as libc::c_int);
+                crate::timed_button::record(crate::timed_button::Button::Key(key),false,false,event.xkey.time as u32);
                 event_handler.key_up_event(key, mods);
             }
             4 => {
@@ -115,6 +128,7 @@ impl X11Display {
                 let y = event.xmotion.y as libc::c_float;
 
                 if btn != crate::event::MouseButton::Unknown {
+                    crate::timed_button::record(crate::timed_button::Button::Mouse(btn),true,false,event.xbutton.time as u32);
                     event_handler.mouse_button_down_event(btn, x, y);
                 } else {
                     match event.xbutton.button {
@@ -140,6 +154,7 @@ impl X11Display {
                 let y = event.xmotion.y as libc::c_float;
 
                 if btn != crate::event::MouseButton::Unknown {
+                    crate::timed_button::record(crate::timed_button::Button::Mouse(btn),false,false,event.xbutton.time as u32);
                     event_handler.mouse_button_up_event(btn, x, y);
                 }
             }
@@ -155,10 +170,15 @@ impl X11Display {
                 event_handler.mouse_motion_event(x, y);
             }
             9 => {
+                crate::timed_button::backend_focus(true);
                 event_handler.window_restored_event();
             }
             10 => {
+                crate::timed_button::backend_focus(false);
                 event_handler.window_minimized_event();
+            }
+            28 if event.xproperty.window==self.window && event.xproperty.atom==self.timed_epoch_atom => {
+                crate::timed_button::backend_epoch(event.xproperty.time as u32);
             }
             22 => {
                 let mut d = crate::native_display().try_lock().unwrap();
@@ -479,6 +499,7 @@ where
     gl::load_gl_funcs(|proc| glx.libgl.get_procaddr(proc));
 
     display.init_drag_n_drop();
+    display.request_timed_epoch();
     display.libx11.show_window(display.display, display.window);
 
     (display.libx11.XFlush)(display.display);
@@ -592,6 +613,7 @@ where
     });
 
     display.init_drag_n_drop();
+    display.request_timed_epoch();
     display.libx11.show_window(display.display, display.window);
     let (w, h) = display
         .libx11
@@ -683,7 +705,8 @@ where
         // released. If DetectableAutoRepeat is not supported or has not been
         // requested, the server synthesizes a KeyRelease event for each
         // repeating KeyPress event it generates.
-        (libx11.XkbSetDetectableAutoRepeat)(x11_display, true as _, std::ptr::null_mut());
+        let mut detectable_repeat=0;
+        (libx11.XkbSetDetectableAutoRepeat)(x11_display, true as _, &mut detectable_repeat);
 
         libx11.load_extensions(x11_display);
         let mut display = X11Display {
@@ -695,6 +718,8 @@ where
             libxkbcommon,
             libxi,
             repeated_keycodes: [false; 256],
+            timed_epoch_atom: 0,
+            timed_detectable_repeat: detectable_repeat!=0,
             cursor_cache: HashMap::new(),
             update_requested: true,
             drag_n_drop: Default::default(),

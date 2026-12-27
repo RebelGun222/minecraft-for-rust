@@ -19,6 +19,7 @@ use winapi::{
         libloaderapi::{GetModuleHandleW, GetProcAddress},
         shellapi::{DragAcceptFiles, DragQueryFileW, HDROP},
         shellscalingapi::*,
+        sysinfoapi::GetTickCount,
         wingdi::*,
         winuser::*,
     },
@@ -321,36 +322,42 @@ unsafe extern "system" fn win32_wndproc(
         WM_LBUTTONDOWN => {
             let mouse_x = payload.mouse_x;
             let mouse_y = payload.mouse_y;
+            crate::timed_button::record(crate::timed_button::Button::Mouse(MouseButton::Left),true,false,GetMessageTime() as u32);
             event_handler.mouse_button_down_event(MouseButton::Left, mouse_x, mouse_y);
         }
         WM_RBUTTONDOWN => {
             let mouse_x = payload.mouse_x;
             let mouse_y = payload.mouse_y;
 
+            crate::timed_button::record(crate::timed_button::Button::Mouse(MouseButton::Right),true,false,GetMessageTime() as u32);
             event_handler.mouse_button_down_event(MouseButton::Right, mouse_x, mouse_y);
         }
         WM_MBUTTONDOWN => {
             let mouse_x = payload.mouse_x;
             let mouse_y = payload.mouse_y;
 
+            crate::timed_button::record(crate::timed_button::Button::Mouse(MouseButton::Middle),true,false,GetMessageTime() as u32);
             event_handler.mouse_button_down_event(MouseButton::Middle, mouse_x, mouse_y);
         }
         WM_LBUTTONUP => {
             let mouse_x = payload.mouse_x;
             let mouse_y = payload.mouse_y;
 
+            crate::timed_button::record(crate::timed_button::Button::Mouse(MouseButton::Left),false,false,GetMessageTime() as u32);
             event_handler.mouse_button_up_event(MouseButton::Left, mouse_x, mouse_y);
         }
         WM_RBUTTONUP => {
             let mouse_x = payload.mouse_x;
             let mouse_y = payload.mouse_y;
 
+            crate::timed_button::record(crate::timed_button::Button::Mouse(MouseButton::Right),false,false,GetMessageTime() as u32);
             event_handler.mouse_button_up_event(MouseButton::Right, mouse_x, mouse_y);
         }
         WM_MBUTTONUP => {
             let mouse_x = payload.mouse_x;
             let mouse_y = payload.mouse_y;
 
+            crate::timed_button::record(crate::timed_button::Button::Mouse(MouseButton::Middle),false,false,GetMessageTime() as u32);
             event_handler.mouse_button_up_event(MouseButton::Middle, mouse_x, mouse_y);
         }
 
@@ -380,16 +387,20 @@ unsafe extern "system" fn win32_wndproc(
         }
 
         WM_MOVE | WM_SETFOCUS => {
+            crate::timed_button::backend_focus(GetFocus()==hwnd);
             payload.cursor_clip.invalidate();
             payload.cursor_clip.refresh(hwnd as _, payload.cursor_grabbed, payload.cursor_inset);
         }
         WM_KILLFOCUS | WM_CANCELMODE | WM_DESTROY | WM_NCDESTROY => {
+            crate::timed_button::backend_focus(false);
             payload.cursor_clip.release();
         }
         WM_ACTIVATEAPP if wparam == 0 => {
+            crate::timed_button::backend_focus(false);
             payload.cursor_clip.release();
         }
         WM_ACTIVATE if LOWORD(wparam as _) == WA_INACTIVE as _ => {
+            crate::timed_button::backend_focus(false);
             payload.cursor_clip.release();
         }
 
@@ -455,12 +466,14 @@ unsafe extern "system" fn win32_wndproc(
             let keycode = keycodes::translate_keycode(keycode);
             let mods = key_mods();
             let repeat = !!(lparam & 0x40000000) != 0;
+            crate::timed_button::record(crate::timed_button::Button::Key(keycode),true,repeat,GetMessageTime() as u32);
             event_handler.key_down_event(keycode, mods, repeat);
         }
         WM_KEYUP | WM_SYSKEYUP => {
             let keycode = HIWORD(lparam as _) as u32 & 0x1FF;
             let keycode = keycodes::translate_keycode(keycode);
             let mods = key_mods();
+            crate::timed_button::record(crate::timed_button::Button::Key(keycode),false,false,GetMessageTime() as u32);
             event_handler.key_up_event(keycode, mods);
         }
         WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
@@ -876,6 +889,8 @@ where
             conf.window_width as _,
             conf.window_height as _,
         );
+        crate::timed_button::backend_epoch(GetTickCount());
+        crate::timed_button::backend_focus(GetFocus()==wnd);
         if let Some(icon) = &conf.icon {
             set_icon(wnd, icon);
         }

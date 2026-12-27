@@ -31,6 +31,22 @@ pub(super) struct Vitals {
     fall_distance: f64,
 }
 
+// The frame clock and the existing ordinary sweep both use f32 seconds.
+// Do not split an exact f32 50/100ms frame at the different f64 literal
+// 0.05: the apparent nanosecond remainder is not another physical step.
+const V2_PHYSICAL_STEP:f32=0.05;
+fn v2_physical_slices(physical:f32)->(usize,f32){
+    let total=f64::from(physical);let quantum=f64::from(V2_PHYSICAL_STEP);
+    // A multiple can round just above OR below its exact f64 product.
+    // If that product rounds back to the actual f32 input, keep precisely
+    // that many full existing 50ms sweeps. Otherwise preserve the genuine
+    // fractional duration (not a global epsilon or shortened time cap).
+    let nearest=(total/quantum).round() as usize;
+    if (nearest as f64*quantum) as f32==physical{return (nearest,0.)}
+    let full=(total/quantum).floor() as usize;
+    (full,(total-full as f64*quantum) as f32)
+}
+
 impl Default for Vitals {
     fn default() -> Self {
         let f = FoodData::default();
@@ -93,14 +109,25 @@ impl Vitals {
         if !dt.is_finite()||!(0. ..=2.).contains(&dt){player.suspend_v2_input();return;}
         let physical=if jump.pressed||jump.down||player.v2_jump_in_progress(){dt}else{dt.min(0.1)};
         if dt>physical{player.advance_v2_idle_clock(dt-physical);}
-        let mut remaining=f64::from(physical);let mut first=true;let mut starts=0u8;
-        if remaining==0. {player.tick_survival_actions(world,dir,jump,0.);}
-        while remaining>0. {
-            let slice=remaining.min(0.05);remaining=(remaining-slice).max(0.);
+        let (full,tail)=v2_physical_slices(physical);let mut starts=0u8;
+        if physical==0. {player.tick_survival_actions(world,dir,jump,0.);}
+        let trace=std::env::var_os("ATOMIC_TEST_FALL_SLICES").is_some()&&!jump.pressed&&!jump.down&&!player.v2_jump_in_progress();
+        for (index,slice) in std::iter::repeat_n(V2_PHYSICAL_STEP,full).chain((tail>0.).then_some(tail)).enumerate(){
             let before=player.position();
-            let jumped=player.tick_survival_actions(world,dir,if first{jump}else{jump.without_edge()},slice as f32);
-            starts=starts.saturating_add(jumped);first=false;
+            let witness=trace.then(||(player.vertical_speed(),dry_grounded(player,world)));
+            let jumped=player.tick_survival_actions(world,dir,if index==0{jump}else{jump.without_edge()},slice);
+            starts=starts.saturating_add(jumped);
             self.observe_player_motion(player,world,before,jumped);
+            if let Some((velocity_in,grounded_before))=witness{
+                let after=player.position();let velocity_out=player.vertical_speed();
+                if before.y!=after.y||velocity_in!=0.||velocity_out!=0.{
+                    eprintln!("Atomic stream fall slice: {}",serde_json::json!({
+                        "frame_dt":dt,"physical_dt":physical,"slice_index":index,"slice_dt":slice,
+                        "before":before.to_array(),"after":after.to_array(),"velocity_in":velocity_in,"velocity_out":velocity_out,
+                        "grounded_before":grounded_before,"grounded_after":dry_grounded(player,world),"health":self.health
+                    }));
+                }
+            }
         }
         player.set_v2_frame_jump_receipt(starts>0);
     }
@@ -149,4 +176,19 @@ impl FoodWorld for HealthAdapter<'_> {
     fn heal(&mut self,_:&mut FoodData, amount:f32)->Result<(),Infallible>{*self.0=(*self.0+amount).min(20.);Ok(())}
     fn health(&mut self,_:&mut FoodData)->Result<f32,Infallible>{Ok(*self.0)}
     fn hurt_starvation(&mut self,_:(),_:&mut FoodData,amount:f32)->Result<(),Infallible>{*self.0=(*self.0-amount).max(0.);Ok(())}
+}
+
+#[cfg(test)]
+#[test]
+fn v2_physical_slice_count_preserves_rounded_full_ticks_and_real_remainders(){
+    let q=f64::from(V2_PHYSICAL_STEP);
+    for n in 0..=40 {
+        let input=(f64::from(n)*q) as f32;
+        assert_eq!(v2_physical_slices(input),(n as usize,0.),"rounded tick {n}, input {input}");
+    }
+    for input in [0.016,0.033,0.075,0.099,0.123,1.999,f32::from_bits(V2_PHYSICAL_STEP.to_bits()+1)]{
+        let (full,tail)=v2_physical_slices(input);
+        assert!(tail>0.&&tail<V2_PHYSICAL_STEP,"genuine positive remainder {input} -> {full}, {tail}");
+        assert_eq!((full as f64*q+f64::from(tail)) as f32,input);
+    }
 }

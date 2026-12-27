@@ -1,0 +1,326 @@
+{
+  "physics_commit": "935b633e87bb17280f07260b0ab8c7959147c762",
+  "linux_executable_sha256": "cfb627c2eba83c64f958b8928d23a37ed98b6c02b74f715bba0fb1bf13e22cf0",
+  "source_driver_sha256": {
+    ".github/atomic-loop-food.py": "0a0fb006ded6726b551514c7e4e9fbbdc23dca772e1ff32d0466622ee89a2ad5",
+    ".github/atomic-seeded-window.py": "0e5dd18e094f76760fb26dac38fdb8eb9e5c711a539518190797997235039c02"
+  },
+  "windows_original_red": {
+    "run": 52153028040,
+    "artifact": 17994826548,
+    "sha256": "54ceabe8168ec506b892cd639e893ad313ab0d3cc865a4b68b9d970ec41f327e",
+    "seed": 2792,
+    "stationary_xz": [
+      2.3509,
+      12.4758
+    ],
+    "pillar_top": 26,
+    "expected_floor": 17,
+    "last_observed_y": 18.5598
+  },
+  "linux_original_driver_red": {
+    "log_sha256": "0d391ca02da2cc3c526fbee6fc4afc684463643c23d21516d356a6d8faf513c5",
+    "relevant_zero_based_lines": [
+      1336,
+      1344
+    ],
+    "requests": [
+      "expected false",
+      "expected true",
+      "foreign false"
+    ],
+    "gate": "unexpected placement contact"
+  },
+  "linux_unchanged_stock_isolation_pass": {
+    "outcomes_sha256": "6120cd118bf6962d0d5c3b492b705d95d8b2ebbe4e5d189c804fc3181d28face",
+    "full_log_sha256": "8b00312a3e2772dcb92e255965f28c58c09c6c7957010ffd41d771ce3173fd29",
+    "owned_pillar_blocks": 9,
+    "hurt_hp": 14
+  },
+  "corrected_native_linux": {
+    "outcomes_sha256": "8ff528eac4838fea83dad9b85e01a5ce06debd55fd1790d6f8b569397abff01c",
+    "full_log_sha256": "23570ff37086e7b779eab3a8f5a085b3d7412a74d2539768edd2b27e7f791e87",
+    "placement_receipts_sha256": "d67135c0e389dbfb71b32099f2fa1e2507162c361ce5150a2fb2cb6179566feb",
+    "requests": 15,
+    "positive": 10,
+    "non_mutating_rejects": 5,
+    "separate_press_release": true,
+    "placements": [
+      {
+        "label": "earned-table",
+        "target": [
+          4,
+          19,
+          15
+        ],
+        "changed": true,
+        "count_before": 1,
+        "count_after": 0
+      },
+      {
+        "label": "pillar-17",
+        "target": [
+          3,
+          17,
+          12
+        ],
+        "changed": false,
+        "count_before": 9,
+        "count_after": 9
+      },
+      {
+        "label": "pillar-17",
+        "target": [
+          3,
+          17,
+          12
+        ],
+        "changed": true,
+        "count_before": 9,
+        "count_after": 8
+      },
+      {
+        "label": "pillar-18",
+        "target": [
+          3,
+          18,
+          12
+        ],
+        "changed": true,
+        "count_before": 8,
+        "count_after": 7
+      },
+      {
+        "label": "pillar-19",
+        "target": [
+          3,
+          19,
+          12
+        ],
+        "changed": true,
+        "count_before": 7,
+        "count_after": 6
+      },
+      {
+        "label": "pillar-20",
+        "target": [
+          3,
+          20,
+          12
+        ],
+        "changed": false,
+        "count_before": 6,
+        "count_after": 6
+      },
+      {
+        "label": "pillar-20",
+        "target": [
+          3,
+          20,
+          12
+        ],
+        "changed": false,
+        "count_before": 6,
+        "count_after": 6
+      },
+      {
+        "label": "pillar-20",
+        "target": [
+          3,
+          20,
+          12
+        ],
+        "changed": true,
+        "count_before": 6,
+        "count_after": 5
+      },
+      {
+        "label": "pillar-21",
+        "target": [
+          3,
+          21,
+          12
+        ],
+        "changed": true,
+        "count_before": 5,
+        "count_after": 4
+      },
+      {
+        "label": "pillar-22",
+        "target": [
+          3,
+          22,
+          12
+        ],
+        "changed": true,
+        "count_before": 4,
+        "count_after": 3
+      },
+      {
+        "label": "pillar-23",
+        "target": [
+          3,
+          23,
+          12
+        ],
+        "changed": false,
+        "count_before": 3,
+        "count_after": 3
+      },
+      {
+        "label": "pillar-23",
+        "target": [
+          3,
+          23,
+          12
+        ],
+        "changed": true,
+        "count_before": 3,
+        "count_after": 2
+      },
+      {
+        "label": "pillar-24",
+        "target": [
+          3,
+          24,
+          12
+        ],
+        "changed": false,
+        "count_before": 2,
+        "count_after": 2
+      },
+      {
+        "label": "pillar-24",
+        "target": [
+          3,
+          24,
+          12
+        ],
+        "changed": true,
+        "count_before": 2,
+        "count_after": 1
+      },
+      {
+        "label": "pillar-25",
+        "target": [
+          3,
+          25,
+          12
+        ],
+        "changed": true,
+        "count_before": 1,
+        "count_after": 0
+      }
+    ],
+    "persisted_cells": [
+      [
+        3,
+        17,
+        12
+      ],
+      [
+        3,
+        18,
+        12
+      ],
+      [
+        3,
+        19,
+        12
+      ],
+      [
+        3,
+        20,
+        12
+      ],
+      [
+        3,
+        21,
+        12
+      ],
+      [
+        3,
+        22,
+        12
+      ],
+      [
+        3,
+        23,
+        12
+      ],
+      [
+        3,
+        24,
+        12
+      ],
+      [
+        3,
+        25,
+        12
+      ]
+    ],
+    "actual_contact": {
+      "after": [
+        2.3730108737945557,
+        17.0,
+        12.482198715209961
+      ],
+      "before": [
+        2.3730108737945557,
+        17.735137939453125,
+        12.482198715209961
+      ],
+      "frame_dt": 0.07353901863098145,
+      "grounded_after": true,
+      "grounded_before": false,
+      "health": 14.0,
+      "physical_dt": 0.07353901863098145,
+      "slice_dt": 0.05000000074505806,
+      "slice_index": 0,
+      "velocity_in": -19.82050132751465,
+      "velocity_out": 0.0
+    },
+    "native_trace_rows": 41,
+    "food_transaction": {
+      "before": [
+        19.166666,
+        17.0,
+        0.0,
+        0.18
+      ],
+      "after": [
+        19.166666,
+        20.0,
+        7.2,
+        0.18
+      ]
+    },
+    "saved_vitals": {
+      "health": 20.0,
+      "food": 20,
+      "saturation": 6.2000003,
+      "exhaustion": 2.1800003,
+      "timer": 0,
+      "fall_distance": 0.0
+    },
+    "food_pose": {
+      "before": "food-pose-before-use.png",
+      "mid": "food-pose-mid-use.png",
+      "after": "food-pose-after-use.png",
+      "remaining_at_mid_receipt": 26,
+      "before_to_mid_pixels": 13861,
+      "mid_to_after_pixels": 13861
+    },
+    "bowls": 4,
+    "native_reopens": 2
+  },
+  "headless": {
+    "candidate_passed": 461,
+    "default_passed": 446,
+    "failed": 0,
+    "ignored_per_suite": 1,
+    "placement_receipt_red": 4,
+    "placement_receipt_green": 4
+  },
+  "limits": "Independent native Linux software renderer only. Windows corrected route requires actual CI; no Java runtime or user GPU claim."
+}

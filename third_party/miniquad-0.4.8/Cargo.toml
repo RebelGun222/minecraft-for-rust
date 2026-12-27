@@ -76,6 +76,7 @@ features = [
     "errhandlingapi",
     "windowsx",
     "winbase",
+    "sysinfoapi",
     "hidusage",
     "shellapi",
 ]

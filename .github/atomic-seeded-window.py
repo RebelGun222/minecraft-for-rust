@@ -91,7 +91,9 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 skin.save(profile/'skin.png')
             (profile/'settings.json').write_text(json.dumps({'Nickname':'AuditSkin','Skin':str(profile/'skin.png')}))
         log=home/'events.log'
-        if mode=='survival' and (seed==2 or extension):env['ATOMIC_TEST_SIGHT']='1'
+        if mode=='survival' and (seed in (2,42) or extension):env['ATOMIC_TEST_SIGHT']='1'
+        if mode=='survival' and seed==42 and extension is None:env['ATOMIC_TEST_STREAM']='1'
+        if mode=='survival' and seed==2792 and extension is not None:env['ATOMIC_TEST_HOTBAR']='1'
         def lines():return log.read_text(encoding='utf8',errors='replace')
         def event(s,count=1):return gui.wait_for(lambda:lines().count(s)>=count,f'missing #{count} {s}',125)
         with log.open('wb') as fp:child=subprocess.Popen([exe],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not WIN)
@@ -251,12 +253,27 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert len(docs)==1,('real key binding file not persisted',docs)
                 return json.loads(docs[0].read_bytes())
             binding_wheel_proved=False
+            binding_top_receipts=set()
             def open_bindings():
                 nonlocal binding_wheel_proved
                 panel.open('settings','settings.controls','controls')
                 if menu_only:menu_picture('controls',settings_origin+'-controls-'+str(len(panel.proofs)),('controls.bindings','controls.done'))
                 m=panel.open('controls','controls.bindings','bindings')
                 def keys(m):return tuple(c.id for c in m.controls if c.id.startswith('bindings.key.'))
+                # The selected inventory row is now near the bottom. A real
+                # return from Pause may preserve the scroll position. Show
+                # each origin's top physically rather than mislabelling a
+                # bottom screenshot as offset=0 or dropping the contract.
+                if menu_only and settings_origin not in binding_top_receipts:
+                    from atomic_bindings_contract264 import context as binding_context
+                    for _ in range(14):
+                        off=binding_context(m)['offset']
+                        if off==0:break
+                        rows=keys(m);at=panel.mark();wheel_over(m,rows[len(rows)//2],1)
+                        m=panel.wait('bindings',after=at,predicate=lambda q:binding_context(q)['offset']<off)
+                    assert binding_context(m)['offset']==0,(settings_origin,keys(m))
+                    menu_picture('bindings',settings_origin+'-bindings-at-top',('bindings.reset','bindings.done'))
+                    binding_top_receipts.add(settings_origin)
                 for attempt in range(14):
                     assert not m.control('bindings.prev') and not m.control('bindings.next'),('obsolete pagination surfaced',m.controls)
                     assert m.control('bindings.reset') and m.control('bindings.done')
@@ -519,6 +536,9 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 container_evidence.capture('inventory',label+'-inventory-remapped-i',at,require_armor=True)
                 before=lines().count(closed);gui.press('i');event(closed,before+1)
             nav=nm.Nav(gui,win,lines,out,WIN,data,panel,seed,name,mode,capture_menus=menu_only or bobbing_only)
+            nav.launcher_process=child;nav.launcher_window=launch
+            nav.log_path=log  # append-only native evidence
+            nav.launcher_pid=child.pid  # scope physical input probe to this launcher
             # Existing food/armor routes remain untouched. If their own
             # ordinary frame capture shows an earned workbench or furnace,
             # associate that exact unchanged PNG with the matching receipt.
@@ -848,25 +868,21 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 return
             fall_receipt=None
             if mode=='survival' and seed==42:
-                # Actual slope next to this seed's default spawn. Digital input only; no teleport,
-                # fabricated mound, forced vy, damage command, manipulated state or fixture save.
-                def observed():
-                    return [(float(h),int(f),float(s),float(e)) for h,f,s,e in re.findall(r'Atomic survival vitals: health=([0-9.]+) food=(\d+) saturation=([0-9.]+) exhaustion=([0-9.]+)',lines())]
-                def d(down):
-                    if WIN:api.keybd_event(ord('D'),api.MapVirtualKey(ord('D'),0),0 if down else k.KEYEVENTF_KEYUP,0)
-                    else:gui.xdo('keydown' if down else 'keyup','d')
-                d(True)
-                try: hurt=gui.wait_for(lambda:next((v for v in observed() if 0<v[0]<=14),None),'no natural grounded dry fall damage',30)
-                finally:d(False)
+                # Physical frame-coordinate braking at the same real
+                # north cliff; do not keep D held into the wet lake.
+                from atomic_baseline_fall264 import run as dry_fall, vitals as fall_vitals
+                fall_mark=len(lines())
+                def observed():return fall_vitals(lines()[fall_mark:])
                 # Game log is emitted before present. Record only a real, already-displayed frame.
                 def visible_hurt():
                     gui.frame(out,win,'witness-42-after-fall')
                     try:vis=hud_witness.read_meters(out/'witness-42-after-fall.png')
                     except AssertionError:return False
                     return vis if 0<vis['heart_normal']<19 and any(int(math.ceil(v[0]))==vis['heart_normal'] for v in observed()) else False
-                damaged=gui.wait_for(visible_hurt,'damaged B3 hearts not physically visible',4)
+                hurt,movement_proof,damaged=dry_fall(nav,lines,lambda:gui.wait_for(
+                    visible_hurt,'damaged B3 hearts not physically visible',4))
                 recovered=gui.wait_for(lambda:next((v for v in observed() if hurt[0]<v[0]<20),None),'no natural recovery',12)
-                fall_receipt={'physical_key':'D','hurt':hurt,'rendered':damaged,'later_recovered':recovered}
+                fall_receipt={'physical_key':'D','hurt':hurt,'rendered':damaged,'later_recovered':recovered,'actual_dry_route':movement_proof}
             if '--skin-abc' in sys.argv[3:] or isinstance(custom,Path):
                 source="original diagnostic skin PNG" if isinstance(custom,Path) else "synthetic asymmetric profile PNG" if custom else "fresh profile, no skin override"
                 (out/'profile-linked.json').write_text(json.dumps({'source':source,'track':track or 'default'}))
@@ -979,10 +995,13 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 # Preserve gameplay exceptions; retain a partial recording if possible.
                 try: finish_clip()
                 except Exception as e:print('Incomplete clip:',e,flush=True)
+            if seed==42 and mode=='survival' and extension is None:
+                (out/'baseline-42-events.log').write_text(lines(),encoding='utf-8')
             if extension is not None:
                 (out/'events-tail.txt').write_text('\n'.join(lines().splitlines()[-1800:]),encoding='utf-8')
             print(lines()[-2500:].encode('ascii','backslashreplace').decode('ascii'),flush=True)
-            if WIN:subprocess.run(['taskkill','/F','/T','/PID',str(child.pid)],stdout=subprocess.DEVNULL)
+            if child.poll() is not None:pass  # cold-restart route closed its own original launcher already
+            elif WIN:subprocess.run(['taskkill','/F','/T','/PID',str(child.pid)],stdout=subprocess.DEVNULL)
             else:
                 try:os.killpg(child.pid,signal.SIGTERM)
                 except ProcessLookupError:pass

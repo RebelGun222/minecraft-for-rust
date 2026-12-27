@@ -250,6 +250,25 @@ jobs:
           else
             xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_flight_input264.py rebel-launcher/target/release/Atomic evidence/physical-flight
           fi
+      - name: Retain two human-speed native presses in a verified delayed frame (Linux own temporary game only)
+        id: flight_subframe
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.suite == 'drop-clock' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 12
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_flight_subframe264.py rebel-launcher/target/release/Atomic evidence/physical-flight-stall --accept-linux-stall
+      - name: Keep Linux event times, held/late controls, real window identity and restored flight
+        if: ${{ !cancelled() && (steps.flight_subframe.outcome == 'success' || steps.flight_subframe.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Physical-Creative-subframe-Linux-${{ steps.flight_subframe.outcome }}-${{ github.sha }}
+          path: evidence/physical-flight-stall/
+          if-no-files-found: error
+          retention-days: 7
       - name: Preserve flight key edges, presented bodies, collisions and user-level snapshots
         if: ${{ !cancelled() && (steps.physical_flight.outcome == 'success' || steps.physical_flight.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
@@ -382,6 +401,7 @@ jobs:
         shell: bash
         run: |
           test "${{ steps.physical_flight.outcome }}" = success
+          if [[ "$RUNNER_OS" == Linux ]]; then test "${{ steps.flight_subframe.outcome }}" = success; fi
           test "${{ steps.hotbar_creative.outcome }}" = success
           test "${{ steps.hotbar_legacy.outcome }}" = success
           test "${{ steps.drop.outcome }}" = success
@@ -458,10 +478,13 @@ jobs:
         env:
           ATOMIC_POINTER_VERIFY_ONLY: '1'
           ATOMIC_CAPTURE_FOOD_POSE: '1'
+          ATOMIC_TEST_FALL_SLICES: '1'
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: 'true'
         run: |
           set -euo pipefail
+          python -B .github/test-atomic-food-placement.py
+          python -B .github/test-atomic-food-waypoint.py
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/food --loop food
           else
@@ -564,6 +587,10 @@ jobs:
           path: evidence/baseline/
           if-no-files-found: error
           retention-days: 10
+      - name: Reject wet landing as evidence of dry fall damage
+        if: ${{ !cancelled() && matrix.suite == 'survival' }}
+        shell: bash
+        run: python -B .github/test-atomic-baseline-fall264.py
       - name: Require an actual pass for every declared route
         if: always() && matrix.suite == 'survival'
         shell: bash

@@ -3,6 +3,16 @@ import copy
 import unittest
 from atomic_bindings_contract264 import visible,expected_controls,DEFAULTS,key_label,verify_pairs
 class BindingsContractTests(unittest.TestCase):
+    def test_source_registry_has_explicit_utf8_on_a_cp1252_windows_host(self):
+        import pathlib,runpy
+        from unittest.mock import patch
+        read=pathlib.Path.read_text
+        def windows_default(path,encoding=None,**kwargs):
+            return read(path,encoding=encoding or 'cp1252',**kwargs)
+        script=pathlib.Path(__file__).with_name('atomic_bindings_contract264.py')
+        with patch.object(pathlib.Path,'read_text',windows_default):
+            state=runpy.run_path(str(script))
+        self.assertIn('key.sneak',state['REGISTERED'])
     def frame(self,lang,offset):
         rows=[]
         for i,(ident,labels,enabled,_) in enumerate(expected_controls(lang,offset)):

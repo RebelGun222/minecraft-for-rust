@@ -158,6 +158,51 @@ def exit_client(nav):
     return pid
 
 
+def choose_owned_window(windows,pid):
+    # EnumWindows order is Z order, not process identity. Never send a click
+    # to another game/launcher even on a disposable Windows CI desktop.
+    matches=[hwnd for hwnd,owner,visible,title in windows
+             if owner==pid and visible and title.startswith("Atomic Preview")]
+    if len(matches)>1:raise RuntimeError("ambiguous windows for owned launcher process")
+    return matches[0] if matches else None
+
+
+def owned_launcher_window(driver,child):
+    if not driver.WIN:return driver.gui.find("^Atomic Preview")
+    import win32gui as g,win32con as c,win32process as proc
+    def find():
+        wins=[]
+        def visit(h,_):
+            wins.append((h,proc.GetWindowThreadProcessId(h)[1],g.IsWindowVisible(h),g.GetWindowText(h)))
+            return True
+        g.EnumWindows(visit,None)
+        return choose_owned_window(wins,child.pid)
+    h=driver.gui.wait_for(find,"owned Atomic launcher absent")
+    g.ShowWindow(h,c.SW_RESTORE)
+    try:g.SetForegroundWindow(h)
+    except Exception:pass
+    driver.gui.wait_for(lambda:g.GetForegroundWindow()==h,"owned launcher did not receive foreground",10)
+    return h
+
+
+def close_own_launcher(nav):
+    child=nav.launcher_process;h=nav.launcher_window
+    assert child.poll() is None and child.pid>0
+    if nav.windows:
+        import win32gui as g,win32con as c,win32process as proc
+        assert proc.GetWindowThreadProcessId(h)[1]==child.pid and g.GetWindowText(h).startswith("Atomic Preview")
+        g.PostMessage(h,c.WM_CLOSE,0,0)
+        method="ordinary WM_CLOSE on exact original launcher window"
+    else:
+        # There may be no window manager in a bare Xvfb. The actual game
+        # already quit via its own Title button. Stop only its identified
+        # disposable launcher and require complete exit, not a second copy.
+        child.terminate();method="terminate owned CI launcher after ordinary game exit"
+    child.wait(timeout=15)
+    assert child.poll() is not None
+    return {"old_launcher_pid":child.pid,"old_launcher_exited":True,"method":method}
+
+
 def spawn(exe,data,out,seed,mode,name):
     driver=sibling("atomic-seeded-window")
     from atomic_menu_receipts import MenuInput
@@ -170,10 +215,12 @@ def spawn(exe,data,out,seed,mode,name):
     with log.open("wb") as fp:
         child=subprocess.Popen([str(exe)],cwd=td,env=env,stdout=fp,stderr=fp,start_new_session=not driver.WIN)
     try:
-        launch=driver.gui.find("^Atomic Preview");driver.gui.click(launch,314,337)
+        launch=owned_launcher_window(driver,child)
+        driver.gui.click(launch,314,337)
         win=driver.gui.find("^Atomic Client")
         panel=MenuInput(driver.gui,win,lines,out)
         nav=driver.nm.Nav(driver.gui,win,lines,out,driver.WIN,data,panel,seed,name,mode,capture_menus=True)
+        nav.launcher_process=child;nav.launcher_window=launch
         panel.wait("title")
         return child,nav
     except BaseException:
@@ -191,9 +238,11 @@ def stop(child,windows):
 
 def cold_reopen(exe,nav,saved,expected,out,v2=True):
     old_pid=exit_client(nav)
+    old_launcher=close_own_launcher(nav)
     child,new=spawn(exe,nav.data,out,nav.seed,nav.mode,nav.name)
     try:
         new_pid=pid_of(new)
+        assert child.pid!=old_launcher["old_launcher_pid"]
         assert new_pid!=old_pid,("new client process not independent",old_pid,new_pid)
         disk=new.reopen();assert disk==saved
         label_receipt=None
@@ -212,7 +261,7 @@ def cold_reopen(exe,nav,saved,expected,out,v2=True):
         else:
             restored=wait_hotbar(new,lambda r:r["selected"]==0 and r["slots"]==DEFAULT)
             new.frame("cold-reopen-legacy-defaults")
-        proof={"old_client_pid":old_pid,"old_process_exited":True,"new_client_pid":new_pid,
+        proof={**old_launcher,"new_launcher_pid":child.pid,"old_client_pid":old_pid,"old_process_exited":True,"new_client_pid":new_pid,
                "new_process_selected_world":True,"actual_post_present_before_any_input":restored,
                "actual_label_receipt":label_receipt,"ordinary_menu_frames":new.menu.proofs}
         # Quit through the real UI; never modify the selected world externally.
@@ -300,6 +349,8 @@ def legacy_route(exe,out):
 
 
 def self_test():
+    assert choose_owned_window([(70,7,True,"Atomic Preview"),(80,8,True,"Atomic Preview"),(60,7,False,"Atomic Preview")],8)==80
+    assert choose_owned_window([(70,7,True,"Atomic Preview"),(80,8,True,"Atomic Client")],8) is None
     base={"mode":"creative","selected":3,"slots":DEFAULT,"held":"minecraft:oak_log","label":"Дубовое бревно","tooltip_visible":True,"language":"ru"}
     assert validate(base)==base and latest(PREFIX+json.dumps(base)+"\n")==base
     assert latest(PREFIX+json.dumps(base)) is None

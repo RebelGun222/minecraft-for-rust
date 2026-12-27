@@ -532,6 +532,11 @@ pub async fn play_with_profile(
         palette.slots=slots;selected=index;
     }
     let mut icon = hotbar::icon_mesh();
+    // Scope the native timed button subscription to this ordinary Creative
+    // world. Every return/error/save path drops it before another menu/world.
+    struct TimedJumpGuard;
+    impl Drop for TimedJumpGuard {fn drop(&mut self){macroquad::miniquad::timed_button::disarm();}}
+    let _timed_jump_guard=TimedJumpGuard;
     let mut player = crate::movement::Player::for_opened_world(&world);
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
     let mut avatar = crate::motion::Avatar::new(skin);
@@ -614,6 +619,8 @@ pub async fn play_with_profile(
         let pause_requested = world_input && view.pause_menu.is_some() && is_key_pressed(KeyCode::Escape);
         let world_input = world_input && !pause_requested;
         if world_input && !captured && is_key_pressed(KeyCode::Escape) {
+            macroquad::miniquad::timed_button::disarm();
+            player.suspend_v2_input();
             gameplay_pointer.set(false);
             match crate::client_nav::ask_return(view).await {
                 crate::client_nav::ReturnChoice::Stay => {}
@@ -669,16 +676,38 @@ pub async fn play_with_profile(
             let dir = planar * binds.axis(Bind::Forward, Bind::Back)
                 + right * binds.axis(Bind::Right, Bind::Left);
             if world.is_streaming(){
-                if !just_grabbed{player.tick_creative_actions(&world,dir,binds.sample(Bind::Jump),binds.down(Bind::Sneak),get_frame_time());}
-                else{player.suspend_v2_input();}
+                if !just_grabbed{
+                    use crate::controls264::Button;
+                    use macroquad::miniquad::timed_button::{self,Button as NativeButton};
+                    let watched=match binds.get(Bind::Jump){
+                        Button::Key(k)=>Some(NativeButton::Key(k)),
+                        Button::Mouse(k)=>Some(NativeButton::Mouse(k)),
+                        Button::None=>None,
+                    };
+                    let jump=binds.sample(Bind::Jump);
+                    if let Some(batch)=timed_button::take(watched) {
+                        player.tick_creative_native_actions(&world,dir,jump,binds.down(Bind::Sneak),get_frame_time(),batch);
+                    } else {
+                        // Backends without compatible timestamp source retain
+                        // their existing frame-sampled path; no parity claim.
+                        player.tick_creative_actions(&world,dir,jump,binds.down(Bind::Sneak),get_frame_time());
+                    }
+                } else {
+                    macroquad::miniquad::timed_button::disarm();
+                    player.suspend_v2_input();
+                }
             }else{
+                macroquad::miniquad::timed_button::disarm();
                 // V1 and isolated historical Creative retain their existing
                 // behavior, including the old recovery/flight key.
                 let dir=dir+Vec3::Y*(i32::from(binds.down(Bind::Jump))-i32::from(is_key_down(KeyCode::LeftShift)))as f32;
                 if is_key_pressed(KeyCode::F){player.toggle(&world);}
                 player.tick(&world,dir,binds.pressed(Bind::Jump),get_frame_time());
             }
-        }else if world.is_streaming(){player.suspend_v2_input();}
+        }else if world.is_streaming(){
+            macroquad::miniquad::timed_button::disarm();
+            player.suspend_v2_input();
+        }
         geometry.poll(&mut world,&textures,player.position().to_array());
         let pos = player.eye();
         let active = world_input && captured && !just_grabbed;

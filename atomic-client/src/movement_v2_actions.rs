@@ -6,6 +6,10 @@ use macroquad::prelude::{Vec3, vec3};
 #[path = "../../third_party/horizon-vitals/action_controls.rs"]
 mod donor;
 use donor::{DryRepeat, FlightTap};
+#[path="movement_native_gesture264.rs"]
+mod native_gesture;
+use native_gesture::NativeGesture;
+use macroquad::miniquad::timed_button::Batch as NativeButtonBatch;
 const TICK: f64 = 0.05;
 const MAX_CONTINUOUS: f32 = 2.;
 #[derive(Default)]
@@ -47,6 +51,9 @@ struct Flight {
     clock: Clock,
     tap: FlightTap,
     edges: u8,
+    // Read-only native QA witness, never consulted for movement/toggle.
+    sampled_jump_down: bool,
+    native: NativeGesture,
 }
 #[derive(Default)]
 pub(super) struct State {
@@ -71,6 +78,7 @@ impl Player {
     pub(crate) fn suspend_v2_input(&mut self) {
         self.v2_actions.flight.tap.reset();
         self.v2_actions.flight.edges = 0;
+        self.v2_actions.flight.native.clear();
         self.v2_actions.dry.pressed = false;
         self.v2_actions.dry.repeat.release();
     }
@@ -221,20 +229,96 @@ impl Player {
     /// flight. A held key is vertical movement, not a second press. The
     /// logical toggle clock is real frame time bounded at suspension (2s).
     pub(crate) fn tick_creative_actions(
-        &mut self,
-        world: &World,
-        dir: Vec3,
-        jump: ActionSample,
-        sneak: bool,
-        dt: f32,
+        &mut self, world: &World, dir: Vec3, jump: ActionSample, sneak: bool, dt: f32,
+    ) {
+        self.tick_creative_inner(world,dir,jump,sneak,dt,None);
+    }
+
+    pub(crate) fn tick_creative_native_actions(
+        &mut self, world: &World, dir: Vec3, jump: ActionSample, sneak: bool, dt: f32,
+        batch:NativeButtonBatch,
+    ) {
+        self.tick_creative_inner(world,dir,jump,sneak,dt,Some(batch));
+    }
+
+    fn apply_flight_toggle(&mut self,world:&World){
+        self.flying=!self.flying;
+        self.speed_y=0.;
+        self.v2_actions.dry.powered=false;
+        self.v2_actions.dry.repeat.release();
+        self.v2_actions.dry.velocity=0.;
+        self.v2_actions.dry.pressed=false;
+        if self.flying && crate::survival_app::dry_grounded_flying(self,world){
+            // Donor ground activation jumps first; actual sweep preserves
+            // the remaining low ceiling, not a teleport.
+            self.resolve(world,Vec3::Y*dry_jump_scalar::jump_from_ground(0.) as f32,0.);
+        }
+    }
+
+    fn tick_creative_inner(
+        &mut self, world:&World, dir:Vec3, jump:ActionSample, sneak:bool, dt:f32,
+        native_batch:Option<NativeButtonBatch>,
     ) {
         debug_assert!(world.is_streaming());
         let Some(dt) = elapsed(dt) else {
             self.suspend_v2_input();
             return;
         };
-        if jump.pressed {
-            self.v2_actions.flight.edges = self.v2_actions.flight.edges.saturating_add(1).min(2);
+        // Report the exact remapped action sample consumed by this frame.
+        // A diagnostic down->up is stronger than guessing release merely
+        // from a later presented frame under load. It cannot create edges.
+        if std::env::var_os("ATOMIC_TEST_STREAM").is_some()
+            && (jump.pressed || jump.down != self.v2_actions.flight.sampled_jump_down) {
+            eprintln!("Atomic stream jump sample: {}",serde_json::json!({
+                "tick":self.v2_actions.flight.clock.tick,
+                "down":jump.down,"pressed":jump.pressed,
+            }));
+            self.v2_actions.flight.sampled_jump_down=jump.down;
+        }
+        let native=native_batch.is_some();
+        let mut native_toggled=false;
+        if let Some(batch)=native_batch {
+            // The physical sampled held bit still controls ascent. The
+            // ordered native FIFO alone controls the double-tap gesture;
+            // never also count the render-sampled boolean as a second edge.
+            self.v2_actions.flight.tap.reset();
+            self.v2_actions.flight.edges=0;
+            let trace=std::env::var_os("ATOMIC_TEST_STREAM").is_some();
+            if trace {
+                if batch.reset {
+                    eprintln!("Atomic stream native jump arm: {}",serde_json::json!({
+                        "epoch_ms":batch.epoch_ms,"execution_tick":self.v2_actions.flight.clock.tick,
+                    }));
+                }
+                for t in &batch.transitions {
+                    eprintln!("Atomic stream native jump: {}",serde_json::json!({
+                        "epoch_ms":batch.epoch_ms,"timestamp_ms":t.timestamp_ms,"down":t.down,
+                        "repeat":t.repeat,"reset":batch.reset,
+                        "execution_tick":self.v2_actions.flight.clock.tick,
+                    }));
+                }
+            }
+            let decisions=self.v2_actions.flight.native.consume(batch,jump.down);
+            for decision in decisions{
+                let before=self.flying;
+                if decision.toggled {
+                    self.apply_flight_toggle(world);native_toggled=true;
+                }
+                if trace {
+                    eprintln!("Atomic stream flight: {}",serde_json::json!({
+                        "tick":self.v2_actions.flight.clock.tick,"edge":true,"toggled":decision.toggled,
+                        "flying_before":before,"flying_after":self.flying,"feet":self.feet.to_array(),
+                        "ground_contact":false,"window":decision.window,
+                        "native_timestamp_ms":decision.timestamp_ms,"event_tick":decision.event_tick,
+                        "input_tick":decision.input_tick,"ordinal":decision.ordinal,
+                    }));
+                }
+            }
+        } else {
+            self.v2_actions.flight.native.clear();
+            if jump.pressed {
+                self.v2_actions.flight.edges = self.v2_actions.flight.edges.saturating_add(1).min(2);
+            }
         }
         let mut remaining = f64::from(dt);
         let mut first = true;
@@ -247,24 +331,8 @@ impl Player {
             if edge {
                 self.v2_actions.flight.edges -= 1;
             }
-            let toggled = tick && self.v2_actions.flight.tap.tick(edge);
-            if toggled {
-                self.flying = !self.flying;
-                self.speed_y = 0.;
-                self.v2_actions.dry.powered = false;
-                self.v2_actions.dry.repeat.release();
-                self.v2_actions.dry.velocity = 0.;
-                self.v2_actions.dry.pressed = false;
-                if self.flying && crate::survival_app::dry_grounded_flying(self, world) {
-                    // Donor ground activation jumps first. Keep actual collision
-                    // response instead of teleporting out of low ceilings.
-                    self.resolve(
-                        world,
-                        Vec3::Y * dry_jump_scalar::jump_from_ground(0.) as f32,
-                        0.,
-                    );
-                }
-            }
+            let toggled = !native && tick && self.v2_actions.flight.tap.tick(edge);
+            if toggled {self.apply_flight_toggle(world);}
             let mut contact = false;
             if self.flying {
                 let requested = (vec3(dir.x, 0., dir.z)
@@ -281,11 +349,12 @@ impl Player {
                     self.flying = false;
                     self.speed_y = 0.;
                     self.v2_actions.flight.tap.reset();
+                    self.v2_actions.flight.native.land(jump.down);
                 }
             } else {
                 // On a second press that turns flight off, do not turn that
                 // same edge into a fresh ground jump. Landing is a real sweep.
-                let grounded_jump = if toggled {
+                let grounded_jump = if toggled || (native_toggled && first) {
                     ActionSample::default()
                 } else {
                     ActionSample {
