@@ -332,6 +332,15 @@ def verify_removed_sight(p, cell):
     return interior,returned
 
 
+def far_hole_inspection_y(feet, cell):
+    # Physically move to a vantage inside genuine interaction reach, not
+    # merely within return_near's allowed per-axis positioning tolerance.
+    # The far hole was mined looking down from outside the body. A foot
+    # height 2.5 above its lower face keeps us above the empty cube.
+    assert len(feet)==3 and len(cell)==3 and all(math.isfinite(n) for n in (*feet,*cell))
+    return min(feet[1],cell[1]+2.5)
+
+
 def check_ray_misses_original(nav, cell, label="creative-evicted-edit-returned"):
     p=nav.pose(); eye=(p[0],p[1]+1.62,p[2])
     delta=tuple(c+.5-e for c,e in zip(cell,eye))
@@ -481,6 +490,12 @@ def creative(gui,win,log,out,win32,nav):
     assert tile(placed) in columns(far_returned) and tile(placed) in columns(far_returned,"mesh_ready")
     placed_ray=check_placed_ray(nav,placed)
     return_near(nav,far_removed_pose)
+    # Actual Windows observation (e27d4d80) returned to (101.8985,26.3,4.9029)
+    # above [101,22,4]; the original strict 5.4-center test correctly refused
+    # this as too far. Descend by real input for a closer independent look.
+    # Do NOT enlarge reach, ray inset, wall-clock timeout or gate tolerance.
+    return_y=far_hole_inspection_y(frame(nav)["feet"],far_removed)
+    move_axis(nav,1,return_y,.25,30)
     far_removed_return_frame=settle(nav)
     assert tile(far_removed) in columns(far_removed_return_frame) and tile(far_removed) in columns(far_removed_return_frame,"mesh_ready")
     far_removed_ray=check_ray_misses_original(nav,far_removed,"creative-far-natural-evicted-returned")
@@ -543,6 +558,33 @@ def creative(gui,win,log,out,win32,nav):
     assert requested_generations and requested_generations[0] in stale_generations and requested_generations[0] not in committed_generations,("reversal did not demonstrably reject its first requested generation",reversal_events)
     return report
 
+
+def _roof_entry_cue(feet):
+    # Braking/wait cue only, never final acceptance. A high jump outside
+    # the pocket (e.g. z=3.3) must not stop the forward key prematurely.
+    x,y,z=feet
+    return math.floor(x)==5 and math.floor(z)==2 and y>=1.9
+
+def _roof_jump_feedback(text,jump):
+    # Pre-present collision ticks and post-present feet are independent
+    # receipts; require the latest actual view before deciding to release.
+    shown=latest(text)
+    if not shown:return None
+    if _roof_entry_cue(shown["feet"]):return "entered"
+    rows=jump.read_rows(text,jump.TICK)
+    if rows and rows[-1]["landed"] and math.dist(rows[-1]["after"],shown["feet"])<.03:
+        return "landed_outside"
+    return None
+
+def _test_survival_roof_feedback():
+    # Real full Windows 52142248777 red (SHA e2f9faca…fbd8):
+    # even at the crest it never entered z<3, then landed outside.
+    # Real focused Win/Linux 52140978105 green: both entered this very
+    # same generated pocket. These are observed feet, not injected state.
+    assert not _roof_entry_cue((5.6923,1.0,3.3))
+    assert not _roof_entry_cue((5.679593086242676,2.2522032260894775,3.299999952316284))
+    assert _roof_entry_cue((5.300000190734863,2.0,2.8457882404327393))
+    assert _roof_entry_cue((5.519136905670166,2.166109085083008,2.80814790725708))
 
 def survival(gui,win,log,out,win32,nav):
     out=Path(out);nav.capture_menus=True
@@ -610,19 +652,44 @@ def survival(gui,win,log,out,win32,nav):
     nav.aim(0.,0.)
     # Native jump onto the actual one-block raised support and settle under
     # the remaining log. Slow software rendering may require short corrections.
+    approach=[]
     for _ in range(18):
         p=nav.pose()
         if abs(p[2]-2.5)<=.19 and abs(p[0]-5.5)<=.19 and abs(p[1]-2.)<.08:break
         axis=0 if abs(p[0]-5.5)>.19 else 2
         delta=(5.5 if axis==0 else 2.5)-p[axis]
         key=("d" if delta>0 else "a") if axis==0 else ("s" if delta>0 else "w")
-        if p[1]<1.9:
+        if p[1]<1.9 and axis==2:
+            # Windows full 52142248777: 0.13–0.38s W taps ended
+            # while the body was still below the one-block support. Actual
+            # ticks then had requested Z=0 at the useful crest. Keep W
+            # physically held throughout that upward clearance window.
+            # Release only when the presented feet enter the same pocket
+            # or the actual arc has demonstrably landed outside; retries
+            # are fresh ordinary inputs, never pose or state overrides.
+            approach_mark=len(log())
             nav.key("space",True);nav.key(key,True)
-            try:time.sleep(min(.38,max(.13,abs(delta)/4.5)))
-            finally:nav.release()
+            try:
+                try:
+                    outcome=nav.wait(lambda:_roof_jump_feedback(log()[approach_mark:],jump),
+                                     "natural pocket approach produced no entered or landed frame",8)
+                except RuntimeError:
+                    # A completely unobserved physical jump may be retried;
+                    # once its start is witnessed, require its actual result.
+                    rows=jump.read_rows(log()[approach_mark:],jump.TICK)
+                    if any(r["started"] for r in rows):
+                        raise
+                    outcome="no_start"
+            finally:
+                nav.release()
             time.sleep(.75)
+            approach.append({"before":p[:3],"after":nav.pose()[:3],"actual_feedback":outcome})
         else:
+            # A/D centering on the approach is ordinary level movement,
+            # not another unnecessary jump. Once on the raised floor,
+            # retain the previous exact centering correction/tolerances.
             nav.press(key,min(.18,max(.04,abs(delta)/4.5)));time.sleep(.28)
+    report["pocket_approach"]=approach
     ceiling_pose=nav.aim(0.,1.50)
     ceiling=tuple(ceiling_pose[5:])
     report["ceiling_candidate"]={"feet":ceiling_pose[:3],"native_ray":ceiling}
@@ -645,6 +712,7 @@ def survival(gui,win,log,out,win32,nav):
 
 
 def self_test():
+    _test_survival_roof_feedback()
     # Parser-only controlled fixtures. Explicitly NOT native game evidence.
     def row(x,low,dt):
         cs=[[a,b] for a in range(low,low+4) for b in range(-2,2)]
@@ -685,6 +753,12 @@ def self_test():
     # Fixture checks for the independent far edits, not evidence that the
     # proposed mining route has executed. The original wood coordinate is
     # an actually recorded Windows location; far removed is a test fixture.
+    old_windows_feet=(101.8985,26.3,4.9029); observed_hole=(101,22,4)
+    center=lambda feet:math.dist((feet[0],feet[1]+1.62,feet[2]),tuple(float(c)+.5 for c in observed_hole))
+    assert center(old_windows_feet)>5.4  # genuine triggering position, keep rejecting
+    assert far_hole_inspection_y(old_windows_feet,observed_hole)==24.5
+    assert center((old_windows_feet[0],24.5,old_windows_feet[2]))<4.0
+    assert far_hole_inspection_y((101.9,24.,4.9),observed_hole)==24.
     far_wood=(97,21,4); far_hole=(101,20,4)
     good={"terrain":{"removed":[[-4,14,6],list(far_hole)]},
           "blocks":[list(far_wood)],"materials":[[list(far_wood),"wood"]]}

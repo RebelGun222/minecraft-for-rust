@@ -107,7 +107,7 @@ pub(crate) fn select(
     direction: [f64; 3],
     reach: f64,
 ) -> Option<Selected> {
-    if !origin.iter().all(|v| v.is_finite() && v.abs() < 1024.) || !(0. ..=32.).contains(&reach) {
+    if !world.ray_origin_valid(origin) || !(0. ..=32.).contains(&reach) {
         return None;
     }
     let magnitude = direction[0].hypot(direction[1]).hypot(direction[2]);
@@ -128,7 +128,7 @@ pub(crate) fn select(
         }
     }
     for _ in 0..128 {
-        if let Some(hit) = world.shape(c).and_then(|b| b.clip(origin, d, reach)) {
+        if world.resident_action_cell(c) && let Some(hit) = world.shape(c).and_then(|b| b.clip(origin, d, reach)) {
             return Some(Selected { cell: c, hit });
         }
         let axis = (0..3).min_by(|&a, &b| at[a].total_cmp(&at[b]))?;
@@ -143,6 +143,7 @@ pub(crate) fn select(
 
 pub(crate) fn plan(world: &World, select: Selected) -> Option<(Cell, SlabKind)> {
     let c = select.cell;
+    if world.is_streaming() && (!world.resident_action_cell(c) || world.shape(c).is_none()) {return None;}
     let Face { axis, positive } = select.hit.face?;
     if axis == 1
         && matches!(
@@ -154,7 +155,7 @@ pub(crate) fn plan(world: &World, select: Selected) -> Option<(Cell, SlabKind)> 
     }
     let mut dest = c;
     dest[axis] += if positive { 1 } else { -1 };
-    if !allowed(dest) || dest[1] < 1 {
+    if if world.is_streaming() { !world.resident_action_cell(dest) } else { !allowed(dest) || dest[1] < 1 } {
         return None;
     }
     let above_midpoint = select.hit.point[1] - f64::from(c[1]) > 0.5;

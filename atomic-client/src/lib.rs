@@ -513,6 +513,23 @@ impl World {
         self.allowed(cell) && self.terrain.as_ref().is_none_or(|t| t.resident_contains(cell))
     }
     pub(crate) fn is_streaming(&self) -> bool { self.terrain.as_ref().is_some_and(|t|t.version()==2) }
+    /// Shared origin validation for both ordinary outline and Creative voxel rays.
+    /// The V2 origin must be inside the committed signed horizontal window; the
+    /// immutable one-cell seam is collision/mesh data, never actionable space.
+    pub(crate) fn ray_origin_valid(&self, origin:[f64;3])->bool {
+        if !origin.iter().all(|x|x.is_finite()) { return false; }
+        if self.is_streaming() {
+            let [xmin,zmin,xmax,zmax]=self.terrain.as_ref().expect("streaming terrain").resident_bounds();
+            origin[1].abs()<1024. && (f64::from(xmin)..f64::from(xmax)).contains(&origin[0])
+                && (f64::from(zmin)..f64::from(zmax)).contains(&origin[2])
+        } else {origin.iter().all(|x|x.abs()<1024.)}
+    }
+    /// V1 and isolated practice keep their original selection rules; V2 action
+    /// targets/anchors must be resident and valid, not merely visible in a halo
+    /// or present in the persistent placed-block map after eviction.
+    pub(crate) fn resident_action_cell(&self, cell:Cell)->bool {
+        !self.is_streaming() || self.editable(cell)
+    }
     pub(crate) fn poll_stream_window(&mut self, feet:[f32;3]) -> Option<exploration264::WindowDelta> {
         self.terrain.as_mut()?.poll_stream_window(feet)
     }
@@ -591,6 +608,8 @@ impl World {
 
     fn place_mineral_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
         kind.is_mineral_cube()
+            && self.resident_action_cell(against)
+            && self.resident_action_cell(cell)
             && Axis::from_hit(against, cell).is_some()
             && self.solid(against)
             && self.place_base(cell, kind)
@@ -598,11 +617,14 @@ impl World {
 
     fn place_station_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
         kind.fast_station()
+            && self.resident_action_cell(against)
+            && self.resident_action_cell(cell)
             && Axis::from_hit(against, cell).is_some()
             && self.solid(against)
             && self.place_base(cell, kind)
     }
     pub fn place_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
+        if !self.resident_action_cell(cell) || !self.resident_action_cell(against) { return false; }
         let Some(axis) = Axis::from_hit(against, cell) else {
             return false;
         };
@@ -638,6 +660,7 @@ impl World {
     }
 
     pub(crate) fn use_gate(&mut self, cell: Cell, actor: Option<Aabb>) -> Option<bool> {
+        if !self.resident_action_cell(cell) { return None; }
         let new = self.gate(cell)?.toggled(cell, actor)?;
         self.gates.insert(cell, new);
         Some(new.open)
@@ -864,15 +887,7 @@ fn write_save_bytes(path:&Path,bytes:&[u8])->Result<(),Failure>{
 
 pub fn hit(world: &World, origin: [f32; 3], direction: [f32; 3], reach: f32) -> Option<Target> {
     let magnitude = direction.iter().map(|d| d * d).sum::<f32>().sqrt();
-    // V1's fixed test/practice worlds retain their exact finite-coordinate contract.
-    // V2 selection originates in resident signed space; mesh halo is not extra edit reach.
-    let origin_ok = if world.is_streaming() {
-        let [xmin,zmin,xmax,zmax]=world.terrain.as_ref().expect("streaming terrain").resident_bounds();
-        origin.iter().all(|x|x.is_finite()) && origin[1].abs()<1024.
-            && (xmin as f32..xmax as f32).contains(&origin[0])
-            && (zmin as f32..zmax as f32).contains(&origin[2])
-    } else {origin.iter().all(|x| x.is_finite() && x.abs() < 1024.)};
-    if !origin_ok
+    if !world.ray_origin_valid(origin.map(f64::from))
         || !magnitude.is_finite()
         || magnitude <= 0.
         || !reach.is_finite()
@@ -894,27 +909,29 @@ pub fn hit(world: &World, origin: [f32; 3], direction: [f32; 3], reach: f32) -> 
         delta[i] = d.abs().recip();
     }
     for _ in 0..4096 {
-        if let Some(gate) = world.gate(cell) {
-            // Select a thin gate in its local coordinate system in V2. Only the face,
-            // not the local intersection point, is used below to return a world cell.
-            let (shape_cell,shape_origin)=if world.is_streaming() {
-                ([0;3],std::array::from_fn(|i| f64::from(origin[i])-f64::from(cell[i])))
-            }else{(cell,origin.map(f64::from))};
-            if let Some(hit) = gate.shape().select(
-                shape_cell,
-                shape_origin,
-                direction.map(f64::from),
-                f64::from(reach),
-            ) {
-                let neighbor = hit.face.map(|f| {
-                    let mut b = cell;
-                    b[f.axis] += if f.positive { 1 } else { -1 };
-                    b
-                });
-                return Some((cell, neighbor));
+        if world.resident_action_cell(cell) {
+            if let Some(gate) = world.gate(cell) {
+                // Select a thin gate in its local coordinate system in V2. Only the face,
+                // not the local intersection point, is used below to return a world cell.
+                let (shape_cell,shape_origin)=if world.is_streaming() {
+                    ([0;3],std::array::from_fn(|i| f64::from(origin[i])-f64::from(cell[i])))
+                }else{(cell,origin.map(f64::from))};
+                if let Some(hit) = gate.shape().select(
+                    shape_cell,
+                    shape_origin,
+                    direction.map(f64::from),
+                    f64::from(reach),
+                ) {
+                    let neighbor = hit.face.map(|f| {
+                        let mut b = cell;
+                        b[f.axis] += if f.positive { 1 } else { -1 };
+                        b
+                    });
+                    return Some((cell, neighbor.filter(|&c|world.resident_action_cell(c))));
+                }
+            } else if world.solid(cell) {
+                return Some((cell, previous.filter(|&c|world.resident_action_cell(c))));
             }
-        } else if world.solid(cell) {
-            return Some((cell, previous));
         }
         let axis = (0..3).min_by(|&a, &b| next[a].total_cmp(&next[b]))?;
         if next[axis] > reach || !next[axis].is_finite() {

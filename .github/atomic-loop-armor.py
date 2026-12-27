@@ -503,7 +503,39 @@ def run(gui, win, log, out, win32, nav):
             (out/'armor-smelt-loaded.json').write_text(json.dumps({"slots":loaded["slots"],"thermal":loaded["thermal"]},indent=2))
             smelt_receipt=_smelt_loaded(loaded,c,transfers,stock_counts)
             selected=None;select(old_slot)
-            nav.wait(lambda:sum(map(int,re.findall(r'Atomic normal furnace: produced (\d+)',log())))>=4,'four ingots from natural copper',100)
+            wait_mark=len(log());wait_started=time.monotonic()
+            def wait_receipt(success):
+                duration=time.monotonic()-wait_started
+                text=_complete(log()[wait_mark:])
+                samples=[json.loads(line.removeprefix("Atomic world clock: "))
+                         for line in text.splitlines() if line.startswith("Atomic world clock: ")]
+                receipt={"success":success,"wall_seconds":duration,"deadline_seconds":100,
+                         "actual_produced_total":sum(map(int,re.findall(r'Atomic normal furnace: produced (\d+)',log()))),
+                         "actual_aggregates":samples,
+                         "aggregate_ticks":sum(x["ticks"] for x in samples),
+                         "aggregate_elapsed_ms":sum(x["elapsed_ms"] for x in samples),
+                         "boundary_note":"First complete 1s aggregate can start before the wait; final incomplete aggregate is not reported. These sums are not exact boundary-aligned counts."}
+                (out/'armor-smelt-wait.json').write_text(json.dumps(receipt,indent=2))
+                return receipt
+            try:
+                nav.wait(lambda:sum(map(int,re.findall(r'Atomic normal furnace: produced (\d+)',log())))>=4,'four ingots from natural copper',100)
+            except RuntimeError:
+                wait_receipt(False)
+                # Do not extend or turn the failed wait into a success.
+                # Ordinary save/quit in this disposable QA profile gives
+                # the actual terminal input/fuel/cook/output clocks.
+                try:
+                    produced=sum(map(int,re.findall(r'Atomic normal furnace: produced (\d+)',log())))
+                    terminal=nav.save_and_quit()
+                    (out/'armor-smelt-timeout-readonly.json').write_text(json.dumps({
+                        "produced_at_timeout":produced,"thermal_after_diagnostic_save":terminal["thermal"],
+                        "clock_receipts":[line for line in log().splitlines()
+                                          if line.startswith("Atomic world clock: ")][-130:],
+                    },indent=2))
+                except Exception as diagnostic_error:
+                    (out/'armor-smelt-timeout-diagnostic-error.txt').write_text(repr(diagnostic_error))
+                raise
+            smelt_wait=wait_receipt(True)
             open_panel(c,True);smelt_click(215,67);close()
         elif kind=='equip':
             before=nav.save_and_reopen();assert_gear(before,False)
@@ -527,7 +559,7 @@ def run(gui, win, log, out, win32, nav):
             assert read_armor(out/'armor-05-returned-to-bag.png')==[0]*10
         else:raise AssertionError(('unknown action',event))
     assert broken==96 and events[-1][0]=='equip'
-    return {'seed':2,'os_input_digs':broken,'armor_points':[0,1,1,0],'slot':'feet','earned_item':BOOTS,'hover_receipt':hover_receipt,'smelt_loaded':smelt_receipt,'route':'empty spawn -> tree -> picks -> copper -> furnace -> boots -> equip -> reopen -> unequip -> reopen'}
+    return {'seed':2,'os_input_digs':broken,'armor_points':[0,1,1,0],'slot':'feet','earned_item':BOOTS,'hover_receipt':hover_receipt,'smelt_loaded':smelt_receipt,'smelt_wait':smelt_wait,'route':'empty spawn -> tree -> picks -> copper -> furnace -> boots -> equip -> reopen -> unequip -> reopen'}
 
 
 def replay_smelt_evidence(windows_zip, linux_zip):

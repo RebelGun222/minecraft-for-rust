@@ -731,6 +731,7 @@ impl Survival {
         against: Cell,
         selected: usize,
     ) -> bool {
+        if !world.resident_action_cell(cell) || !world.resident_action_cell(against) { return false; }
         let Some(slot) = self.slots.get_mut(selected) else {
             return false;
         };
@@ -886,6 +887,7 @@ impl Survival {
         &mut self,world:&mut World,target:Option<Cell>,held:bool,
         slot:usize,ticks:u16,grounded:bool,
     )->Mining {
+        let target=target.filter(|&cell|world.resident_action_cell(cell));
         if held && target.is_some() && slot >= SLOT_COUNT {
             self.progress = None;
             return Mining::Failed("Invalid mining slot".into());

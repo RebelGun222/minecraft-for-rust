@@ -29,9 +29,15 @@ jobs:
       - name: Source and pinned raw-chunk regressions (no skip on seeded candidate)
         if: matrix.suite == 'survival'
         run: cargo test --locked --release --manifest-path third_party/atomic-voxelgen/Cargo.toml
-      - name: Test ordinary gameplay and legacy saves
+      - name: Test ordinary gameplay and legacy saves; reproduce both far Survival fixture bytes
         if: matrix.suite == 'survival'
-        run: cargo test --locked --release --manifest-path atomic-client/Cargo.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/fixture-recheck
+          export ATOMIC_TEST_FAR_FIXTURE_DIR="$(python -c 'from pathlib import Path; print(Path("evidence/fixture-recheck").resolve())')"
+          cargo test --locked --release --manifest-path atomic-client/Cargo.toml
+          python -c 'from pathlib import Path; src=Path(".github/fixtures/far-survival264"); out=Path("evidence/fixture-recheck"); assert all((src/(s+"-world.json")).read_bytes()==(out/(s+"-world.json")).read_bytes() for s in ("positive","negative")); print("Canonical signed Survival fixture bytes independently reproduced")'
       - name: Full headless regression in the actual candidate movement configuration
         if: matrix.suite == 'survival'
         run: cargo test --locked --release --features candidate-dry-jump264 --manifest-path atomic-client/Cargo.toml
@@ -184,6 +190,61 @@ jobs:
           path: evidence/ground-drop/
           if-no-files-found: error
           retention-days: 10
+      - name: Actual ordinary Survival walk from positive fixture across +1024, earn and place dirt, reopen
+        id: positive
+        if: ${{ !cancelled() && matrix.suite == 'drop-clock' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 10
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic.exe evidence/positive --sign positive
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic evidence/positive --sign positive
+          fi
+      - name: Archive real positive fixture and native results (including errors)
+        if: ${{ !cancelled() && (steps.positive.outcome == 'success' || steps.positive.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Required-Far-Survival-positive-${{ runner.os }}-${{ steps.positive.outcome }}-${{ github.sha }}
+          path: evidence/positive/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Actual ordinary Survival walk from negative fixture across -1024, earn and place dirt, reopen
+        id: negative
+        if: ${{ !cancelled() && matrix.suite == 'drop-clock' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 10
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic.exe evidence/negative --sign negative
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic evidence/negative --sign negative
+          fi
+      - name: Archive real negative fixture and native results (including errors)
+        if: ${{ !cancelled() && (steps.negative.outcome == 'success' || steps.negative.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Required-Far-Survival-negative-${{ runner.os }}-${{ steps.negative.outcome }}-${{ github.sha }}
+          path: evidence/negative/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Require both strict native results
+        if: ${{ !cancelled() && matrix.suite == 'drop-clock' }}
+        shell: bash
+        run: |
+          test "${{ steps.positive.outcome }}" = success
+          test "${{ steps.negative.outcome }}" = success
+
       - name: Verify independent physical dry jump through ordinary input in the exact preview
         id: dry_jump
         if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}

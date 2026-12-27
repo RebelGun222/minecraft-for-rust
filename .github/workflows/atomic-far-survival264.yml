@@ -1,0 +1,117 @@
+name: Atomic signed near-boundary Survival fixtures (diagnostics only)
+on:
+  push:
+    branches: [atomic/next-movement-stream264]
+    paths: ['.github/far-survival-checkpoint264']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  far-survival:
+    if: github.ref == 'refs/heads/atomic/next-movement-stream264'
+    name: ${{ matrix.os }} · physical near-boundary Survival
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: {os: [ubuntu-24.04, windows-2025]}
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '2641706'
+      GALLIUM_DRIVER: llvmpipe
+      LIBGL_ALWAYS_SOFTWARE: 'true'
+      ATOMIC_POINTER_VERIFY_ONLY: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: rustup override set 1.101.0
+      - name: Validate fixture and physical receipt negative controls
+        run: python -B .github/atomic_far_survival264.py --self-test
+      - name: Reproduce canonical fixture bytes and actual grounded signed route from pinned game source
+        id: fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/fixture-recheck
+          export ATOMIC_TEST_FAR_FIXTURE_DIR="$(python -c 'from pathlib import Path; print(Path("evidence/fixture-recheck").resolve())')"
+          cargo test --release --locked --manifest-path atomic-client/Cargo.toml --lib survival_app::v2_far_interaction_contract::v2_far_ordinary_survival_signed_walk_mine_pick_place_and_reopen -- --exact --nocapture --test-threads=1 2>&1 | tee evidence/fixture-recheck/headless-route.log
+          python -c 'from pathlib import Path; src=Path(".github/fixtures/far-survival264"); out=Path("evidence/fixture-recheck"); assert all((src/(s+"-world.json")).read_bytes()==(out/(s+"-world.json")).read_bytes() for s in ("positive","negative")); print("Both real game-generated fixture bytes match pinned source files")'
+      - name: Archive independently regenerated starts and headless route results
+        if: ${{ !cancelled() && (steps.fixtures.outcome == 'success' || steps.fixtures.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Far-Survival-source-fixtures-${{ runner.os }}-${{ steps.fixtures.outcome }}-${{ github.sha }}
+          path: evidence/fixture-recheck/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build candidate locally for native evidence only
+        run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Native runtime on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash .github/atomic-native-linux-deps264.sh
+      - name: Native runtime on Windows (CI-only Mesa, no redistribution)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir=Resolve-Path rebel-launcher/target/release
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-seeded-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive "-o$dir" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path "$dir/opengl32.dll")){throw 'CI Mesa unavailable'}
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Mark native input ready
+        id: runtime
+        shell: bash
+        run: echo "Near-boundary fixtures are disclosed and not origin traversal."
+      - name: Actual ordinary Survival walk from positive fixture across +1024, earn and place dirt, reopen
+        id: positive
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic.exe evidence/positive --sign positive
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic evidence/positive --sign positive
+          fi
+      - name: Archive real positive fixture and native results (including errors)
+        if: ${{ !cancelled() && (steps.positive.outcome == 'success' || steps.positive.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Far-Survival-positive-${{ runner.os }}-${{ steps.positive.outcome }}-${{ github.sha }}
+          path: evidence/positive/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Actual ordinary Survival walk from negative fixture across -1024, earn and place dirt, reopen
+        id: negative
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic.exe evidence/negative --sign negative
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_far_survival264.py rebel-launcher/target/release/Atomic evidence/negative --sign negative
+          fi
+      - name: Archive real negative fixture and native results (including errors)
+        if: ${{ !cancelled() && (steps.negative.outcome == 'success' || steps.negative.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Far-Survival-negative-${{ runner.os }}-${{ steps.negative.outcome }}-${{ github.sha }}
+          path: evidence/negative/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Require both strict native results
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          test "${{ steps.positive.outcome }}" = success
+          test "${{ steps.negative.outcome }}" = success

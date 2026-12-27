@@ -1,0 +1,119 @@
+{
+  "scope": "pre-existing near-boundary survival fixture; no origin crossing",
+  "donor_commit": "4ac206015d13bf7475ecbd3648a648ca767d7bae",
+  "donor_license": "MIT",
+  "source": "Pinned natural voxel generator + actual ordinary Survival constructor/save with an offline near-boundary pose; no blocks, no inventory, no in-game commands or state changes after launch. Each fixture is a separate world.",
+  "routes": {
+    "positive": {
+      "file": "positive-world.json",
+      "sha256": "a2baccb9510f2d43721f1b5eda838abd67932a09a077ab4b1d590770156b7fd9",
+      "sign": 1,
+      "seed": 11,
+      "start": [
+        1018.5,
+        6.0,
+        188.5
+      ],
+      "goal": [
+        1028.5,
+        6.0,
+        188.5
+      ],
+      "yaw": 1.5707964,
+      "mine_cell": [
+        1028,
+        5,
+        189
+      ],
+      "break_key": "atomic:grass",
+      "place_anchor": [
+        1028,
+        5,
+        187
+      ],
+      "place_cell": [
+        1028,
+        6,
+        187
+      ],
+      "natural_strip": {
+        "x": [
+          1018,
+          1028
+        ],
+        "support_y": 5,
+        "z": 188,
+        "grass_support": true,
+        "air_clearance_blocks": 3
+      },
+      "headless_reference": {
+        "grounded_steps": 44,
+        "dt_s": 0.05,
+        "observed_feet": [
+          1028.3936,
+          6.0,
+          188.5
+        ],
+        "mining_ticks": 18,
+        "pickup_ticks": 10,
+        "ordinary_save_reopen": true
+      }
+    },
+    "negative": {
+      "file": "negative-world.json",
+      "sha256": "c5995e6a2d3e2b243c68d310ef0aff062801415af4fe3b93b01bcb0496688d83",
+      "sign": -1,
+      "seed": 2792,
+      "start": [
+        -1017.5,
+        20.0,
+        -39.5
+      ],
+      "goal": [
+        -1027.5,
+        20.0,
+        -39.5
+      ],
+      "yaw": -1.5707964,
+      "mine_cell": [
+        -1028,
+        19,
+        -39
+      ],
+      "break_key": "atomic:grass",
+      "place_anchor": [
+        -1028,
+        19,
+        -41
+      ],
+      "place_cell": [
+        -1028,
+        20,
+        -41
+      ],
+      "natural_strip": {
+        "x": [
+          -1028,
+          -1018
+        ],
+        "support_y": 19,
+        "z": -40,
+        "grass_support": true,
+        "air_clearance_blocks": 3
+      },
+      "headless_reference": {
+        "grounded_steps": 44,
+        "dt_s": 0.05,
+        "observed_feet": [
+          -1027.3936,
+          20.0,
+          -39.5
+        ],
+        "mining_ticks": 18,
+        "pickup_ticks": 10,
+        "ordinary_save_reopen": true
+      }
+    }
+  },
+  "headless_source_test": "atomic-client/src/survival_app.rs::v2_far_interaction_contract::v2_far_ordinary_survival_signed_walk_mine_pick_place_and_reopen"
+}

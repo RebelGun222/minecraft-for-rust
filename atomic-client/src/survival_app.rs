@@ -17,7 +17,10 @@ use crate::{
     survival::{Mining, Stack, Station, Survival},
 };
 use macroquad::prelude::*;
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::{Duration,Instant}};
+#[path="world_clock264.rs"]
+mod world_clock264;
+use world_clock264::WorldClock;
 
 #[path = "normal_furnace_view.rs"]
 mod normal_furnace_view;
@@ -1175,6 +1178,14 @@ pub async fn play_with_profile(
     let mut dead_since=None::<f64>;
     let mut clear_input=false;
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
+    // The collision/render delta remains bounded. Ordinary streamed worlds
+    // use a separate 20Hz elapsed service clock for actual world ticks.
+    let mut world_clock=WorldClock::default();
+    let mut sampled=Instant::now();
+    let mut clock_trace_elapsed=Duration::ZERO;
+    let mut clock_trace_ticks=0u64;
+    let mut clock_trace_frames=0u64;
+    let mut clock_trace_discarded=0u64;
     loop {
         if state.awaiting_respawn() {
             geometry.poll(&mut world,&textures,player.position().to_array());
@@ -1210,7 +1221,7 @@ pub async fn play_with_profile(
                 if let Some((p,y,a))=state.respawn(&mut world) {
                     match state.save(&world,&path) {
                         Ok(())=>{
-                            player=p; yaw=y; pitch=a; selected=0; tick_carry=0.; message.clear();
+                            player=p; yaw=y; pitch=a; selected=0; tick_carry=0.; world_clock=WorldClock::default(); message.clear();
                             last_selection=None; motion.reset(player.position(),yaw,pitch,in_hand(&state,selected));
                             clear_input=true; captured=true; gameplay_pointer.set(true);
                             previous_vitals=state.vitals();dead_since=None;
@@ -1223,6 +1234,8 @@ pub async fn play_with_profile(
             // If respawn (or its rollback) explicitly recentered the world,
             // consume that delta before any subsequent death or gameplay view.
             if go {geometry.poll(&mut world,&textures,player.position().to_array());}
+            // Modal death and synchronous respawn relocation never accrue debt.
+            sampled=Instant::now();
             continue;
         }
         previous_death_frame=None;
@@ -1257,14 +1270,34 @@ pub async fn play_with_profile(
             gameplay_pointer.set(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
             if !practice {
+                sampled=Instant::now();
                 continue;
             }
         }
         let mut switched = clear_input || pause_requested;
         let dt = if pause_requested {0.} else {get_frame_time().clamp(0., 0.1)};
         tick_carry += f64::from(dt) * 20.;
-        let ticks = tick_carry as u16;
-        tick_carry -= f64::from(ticks);
+        let motion_ticks = tick_carry as u16;
+        tick_carry -= f64::from(motion_ticks);
+        let now=Instant::now();
+        let elapsed=now.saturating_duration_since(sampled);
+        sampled=now;
+        let stream_clock=!practice && world.is_streaming();
+        let ticks=if stream_clock {world_clock.elapsed(elapsed,!pause_requested)}else{motion_ticks};
+        if stream_clock && gui_probe && !pause_requested {
+            clock_trace_elapsed+=elapsed;
+            clock_trace_ticks+=u64::from(ticks);
+            clock_trace_frames+=1;
+            if elapsed>Duration::from_secs(2){clock_trace_discarded+=1;}
+            if clock_trace_elapsed>=Duration::from_secs(1) {
+                eprintln!("Atomic world clock: {}",serde_json::json!({
+                    "elapsed_ms":clock_trace_elapsed.as_secs_f64()*1000.,"ticks":clock_trace_ticks,
+                    "frames":clock_trace_frames,"suspensions":clock_trace_discarded,
+                    "container_open":menu.is_some(),
+                }));
+                clock_trace_elapsed=Duration::ZERO;clock_trace_ticks=0;clock_trace_frames=0;clock_trace_discarded=0;
+            }
+        }
         let escape = !pause_requested && is_key_pressed(KeyCode::Escape);
         use crate::controls264::Action as Bind;
         let binds=crate::controls264::active();
@@ -1336,14 +1369,22 @@ pub async fn play_with_profile(
             }
         }
         geometry.poll(&mut world,&textures,player.position().to_array());
-        let air_before=state.air_supply();
-        state.tick_air(&world,&player,ticks);
-        if gui_probe && air_before!=state.air_supply(){
-            if let Some(air)=state.air_supply(){
-                eprintln!("Atomic survival air: supply={air} submerged={} health={:.4}",
-                    state.air_meter(&world,&player).is_some(),state.vitals().map_or(0.,|v|v.health));
+        // Multi-tick hitches may contain the exact -20/reset boundary.
+        // When tracing, retain each real air transition, not a lossy sample
+        // at the end of the batch. Calling the same one-tick routine does
+        // not add a tick or alter its fixed wet/health domain.
+        let mut tick_air=|batch| {
+            let air_before=state.air_supply();
+            state.tick_air(&world,&player,batch);
+            if gui_probe && air_before!=state.air_supply(){
+                if let Some(air)=state.air_supply(){
+                    eprintln!("Atomic survival air: supply={air} submerged={} health={:.4}",
+                        state.air_meter(&world,&player).is_some(),state.vitals().map_or(0.,|v|v.health));
+                }
             }
-        }
+        };
+        if stream_clock && gui_probe {for _ in 0..ticks {tick_air(1);}}
+        else {tick_air(ticks);}
         if state.has_death_lifecycle() {
             state.tick_vitals(ticks);
             if state.vitals_dead() {
@@ -1700,7 +1741,7 @@ pub async fn play_with_profile(
         };
         let pose = motion.advance_using(MotionInput {
             feet: player.position(), yaw, pitch, flying: player.flying, grounded: supported,
-            active, held: in_hand(&state, selected), action, ticks, alpha: tick_carry,
+            active, held: in_hand(&state, selected), action, ticks: motion_ticks, alpha: tick_carry,
         },food_pose);
         let (camera, first_person) = avatar.camera(&world, pose, view, eye, look);
         crate::seeded_visual264::between(&camera,geometry.iter(),terrain_shader.as_ref());
@@ -1948,6 +1989,7 @@ pub async fn play_with_profile(
             gameplay_pointer.set(captured);
             motion.reset(player.position(), yaw, pitch, in_hand(&state, selected));
             if !practice {
+                sampled=Instant::now();
                 continue;
             }
         }
@@ -2270,3 +2312,165 @@ mod interaction_boundary_tests {
 #[cfg(test)]
 #[path="seeded_armor_route_tests.rs"]
 mod seeded_armor_route_tests;
+
+#[cfg(test)]
+mod v2_far_interaction_contract {
+    use super::*;
+    use crate::{World, geometry::SlabKind};
+
+    #[test]
+    fn v2_far_ordinary_target_exact_reach_partial_and_resident_bounds() {
+        let mut w=World::for_exploration(42).unwrap();
+        for (eye_x,sign,z) in [(2049.5,1.,2049),(-2049.5,-1.,-2049),(8191.5,-1.,8191),(-8191.5,1.,-8192)] {
+            w.terrain.as_mut().unwrap().recenter_for_teleport([eye_x as f32,150.,z as f32+0.5]).unwrap();
+            let face=eye_x+sign*4.5;
+            let c=[face as i32-i32::from(sign<0.),150,z];
+            // A real placed partial shape in naturally empty upper air, for exact boundary math.
+            assert!(!w.solid(c));assert!(w.put_cobblestone_slab(c,SlabKind::Bottom));
+            for distance in [4.49,4.5,4.51] {
+                let eye=[face-sign*distance,150.25,z as f64+0.5];
+                let actual=ordinary_target(&w,eye,[sign,0.,0.]);
+                assert_eq!(actual.map(|h|h.cell),(distance<=4.5).then_some(c),"far shape {c:?} distance={distance}");
+                if let Some(h)=actual{assert!((h.hit.distance-distance).abs()<1e-9);}
+            }
+            assert!(ordinary_target(&w,[eye_x,150.75,z as f64+0.5],[sign,0.,0.]).is_none(),"open slab half must not be picked");
+            let [xmin,zmin,xmax,zmax]=w.terrain.as_ref().unwrap().resident_bounds();
+            // The signed window is half-open, including exact world minima,
+            // and rejects nonfinite input before any integer conversion.
+            assert!(w.ray_origin_valid([xmin as f64,150.25,zmin as f64]));
+            assert!(w.ray_origin_valid([xmax as f64-0.00001,150.25,zmax as f64-0.00001]));
+            assert!(ordinary_target(&w,[eye_x,150.25,z as f64+0.5],[f64::NAN,0.,0.]).is_none());
+            for bad in [[xmin as f64-0.5,150.25,z as f64+0.5],[xmax as f64,150.25,z as f64+0.5],[eye_x,150.25,zmin as f64-0.5],[eye_x,150.25,zmax as f64],[f64::NAN,150.25,z as f64+0.5],[eye_x,f64::NAN,z as f64+0.5]]{
+                assert!(ordinary_target(&w,bad,[sign,0.,0.]).is_none(),"invalid origin {bad:?}");
+            }
+            assert!(w.set(c,false));
+        }
+    }
+
+    #[test]
+    fn v2_far_slab_plan_uses_resident_signed_world_not_practice_bounds() {
+        let mut w=World::for_exploration(42).unwrap();
+        w.terrain.as_mut().unwrap().recenter_for_teleport([2049.,-10.,-2049.]).unwrap();
+        // Find native cave air directly above a valid resident support below y=1.
+        let c=(2040..2060).flat_map(|x|(-2060..-2040).flat_map(move|z|(-90..0).map(move|y|[x,y,z])))
+            .find(|&c|!w.solid(c)&&w.shape([c[0],c[1]-1,c[2]]).is_some()).expect("native underground air/support");
+        let anchor=[c[0],c[1]-1,c[2]];
+        let eye=[c[0] as f64+0.5,c[1] as f64+0.25,c[2] as f64+0.5];
+        // Construct the authentic outline hit using the same world shape; isolates the plan bug
+        // from the separate ray-origin guard so both failures can be witnessed independently.
+        let hit=w.shape(anchor).unwrap().clip(eye,[0.,-1.,0.],4.5).unwrap();
+        let target=crate::slab_practice::Selected{cell:anchor,hit};
+        assert_eq!(crate::slab_practice::plan(&w,target),Some((c,SlabKind::Bottom)));
+    }
+
+    #[test]
+    fn v2_far_ordinary_survival_signed_walk_mine_pick_place_and_reopen() {
+        let temp=tempfile::tempdir().unwrap();
+        // Independently surveyed against native donor IDs/states. These are
+        // naturally generated grass lanes; no placed test block, item or drop.
+        for (name,seed,start,goal,mine_cell,anchor,placed,yaw) in [
+            ("positive",11,[1018.5,6.,188.5],[1028.5f32,6.,188.5],[1028,5,189],[1028,5,187],[1028,6,187],std::f32::consts::FRAC_PI_2),
+            ("negative",2792,[-1017.5,20.,-39.5],[-1027.5f32,20.,-39.5],[-1028,19,-39],[-1028,19,-41],[-1028,20,-41],-std::f32::consts::FRAC_PI_2),
+        ] {
+            let (mut w,state)=Survival::for_exploration(seed).unwrap();
+            w.terrain.as_mut().unwrap().recenter_for_teleport(start).unwrap();
+            let start_x=start[0].floor() as i32;
+            let goal_x=goal[0].floor() as i32;
+            let z=start[2].floor() as i32;
+            let y=start[1] as i32;
+            for x in start_x.min(goal_x)..=start_x.max(goal_x) {
+                assert_eq!(w.material([x,y-1,z]),Some(Material::Grass));
+                assert!(w.collision_boxes([x,y-1,z]).into_iter().any(|a|a.is_some()));
+                for dy in 0..3 { assert!(w.block_at([x,y+dy,z]).is_none(),"clear natural lane {name} {x} {z}"); }
+            }
+            assert_eq!(w.material(mine_cell),Some(Material::Grass));
+            assert_eq!(w.material(anchor),Some(Material::Grass));
+            assert!(!w.solid(placed));
+            assert!(state.slots.iter().all(Option::is_none));
+            assert!(state.drops.is_empty());
+            let p=Player::at_world_spawn(&w,Vec3::from_array(start)).expect("collision-backed supported saved pose");
+            p.remember(&mut w,yaw,0.);
+            let path=temp.path().join(format!("{name}-world.json"));
+            state.save(&w,&path).unwrap();
+            // Optional QA export of the actual canonical starting save only.
+            // Ordinary body motion and transactions happen on independent temp files.
+            if let Some(dir)=std::env::var_os("ATOMIC_TEST_FAR_FIXTURE_DIR") {
+                let dir=std::path::PathBuf::from(dir);std::fs::create_dir_all(&dir).unwrap();
+                std::fs::copy(&path,dir.join(format!("{name}-world.json"))).unwrap();
+            }
+            drop(w);drop(state);
+            let (mut w,mut state)=Survival::open(&path).unwrap();
+            let mut p=Player::for_opened_world(&w);
+            assert_eq!(p.position().to_array(),start);
+            let sign=(goal[0]-start[0]).signum();
+            let mut walked=0;
+            while (p.position().x-goal[0]).abs()>0.13 && walked<100 {
+                p.tick_ordinary(&w,vec3(sign,0.,0.),false,0.05);
+                let _=w.poll_stream_window(p.position().to_array());
+                assert!(dry_grounded(&p,&w),"natural route {name} lost support: {:?}",p.position());
+                assert!((p.position().y-start[1]).abs()<0.001);
+                assert!((p.position().z-start[2]).abs()<0.001);
+                walked+=1;
+            }
+            assert!(walked>0&&(p.position().x-goal[0]).abs()<=0.13,"actual walk stopped {name}: {:?}",p.position());
+            assert!(p.position().x.abs()>1024.);
+            let aim=|w:&World,p:&Player,c:Cell|{
+                let eye=p.eye().to_array().map(f64::from);
+                let point=[f64::from(c[0])+0.5,f64::from(c[1])+0.8,f64::from(c[2])+0.5];
+                ordinary_target(w,eye,std::array::from_fn(|i|point[i]-eye[i]))
+            };
+            let target=aim(&w,&p,mine_cell).expect("ordinary physical eye ray to natural grass");
+            assert_eq!(target.cell,mine_cell);assert!(target.hit.distance<=4.5);
+            let required=crate::ordinary_loot264::plain_harvest_plan("minecraft:grass_block",None).unwrap().ticks as u16;
+            let grounded=dry_grounded(&p,&w);assert!(grounded);
+            assert_eq!(state.mine_with_grounded(&mut w,Some(target.cell),true,0,required-1,grounded),Mining::Progress(required-1,required));
+            assert!(w.solid(mine_cell));
+            assert_eq!(state.mine_with_grounded(&mut w,Some(target.cell),true,0,1,grounded),Mining::Broken);
+            assert!(!w.solid(mine_cell));assert_eq!(state.drops.len(),1);
+            assert_eq!(state.count(Item::Named("minecraft:dirt")),0);
+            assert_eq!(state.pickup(p.position().to_array(),10),1);
+            assert_eq!(state.count(Item::Named("minecraft:dirt")),1);
+            let slot=state.slots.iter().position(|s|s.is_some_and(|s|s.item==Item::Named("minecraft:dirt"))).unwrap();
+            let target=aim(&w,&p,anchor).expect("ordinary ray to distinct placement support");
+            assert_eq!(target.cell,anchor);
+            let f=target.hit.face.unwrap();let mut dest=target.cell;dest[f.axis]+=if f.positive{1}else{-1};
+            assert_eq!(dest,placed);assert!(p.can_place(dest));
+            assert!(state.place_against(&mut w,dest,anchor,slot));
+            assert_eq!(w.material(placed),Some(Material::Dirt));assert_eq!(state.count(Item::Named("minecraft:dirt")),0);
+            p.remember(&mut w,yaw,0.);
+            state.save(&w,&path).unwrap();let bytes=std::fs::read(&path).unwrap();
+            drop(w);drop(state);
+            let (w,state)=Survival::open(&path).unwrap();
+            let opened=Player::for_opened_world(&w);
+            assert_eq!(opened.position(),p.position());assert!(!w.solid(mine_cell));assert_eq!(w.material(placed),Some(Material::Dirt));
+            assert_eq!(state.count(Item::Named("minecraft:dirt")),0);
+            assert_eq!(aim(&w,&opened,placed).unwrap().cell,placed);
+            state.save(&w,&path).unwrap();assert_eq!(std::fs::read(&path).unwrap(),bytes);
+            eprintln!("V2 far actual ordinary {name}: seed={seed} start={start:?} goal={goal:?} ticks={walked} feet={:?} grass={mine_cell:?} anchor={anchor:?} placed={placed:?} mine_ticks={required}",p.position());
+        }
+    }
+
+    #[test]
+    fn v2_far_halo_anchor_cannot_select_mine_place_or_consume() {
+        let mut w=World::for_exploration(42).unwrap();
+        w.terrain.as_mut().unwrap().recenter_for_teleport([2049.,150.,2049.]).unwrap();
+        let [xmin,_,_,_]=w.terrain.as_ref().unwrap().resident_bounds();
+        let anchor=[xmin+31,150,2049];let dest=[xmin+32,150,2049];
+        assert!(w.place(anchor,Material::Wood));assert!(!w.solid(dest));
+        w.terrain.as_mut().unwrap().recenter_for_teleport([2081.,150.,2049.]).unwrap();
+        assert!(w.solid(anchor));assert!(!w.terrain.as_ref().unwrap().resident_contains(anchor));
+        assert!(w.terrain.as_ref().unwrap().resident_contains(dest));
+        let eye=[dest[0] as f64+0.5,150.5,2049.5];
+        assert!(ordinary_target(&w,eye,[-1.,0.,0.]).is_none());
+        assert!(crate::hit(&w,eye.map(|v|v as f32),[-1.,0.,0.],4.5).is_none());
+        let selected=crate::slab_practice::Selected{cell:anchor,hit:w.shape(anchor).unwrap().clip(eye,[-1.,0.,0.],4.5).unwrap()};
+        assert!(crate::slab_practice::plan(&w,selected).is_none());
+        let mut state=Survival::new();state.slots[0]=Some(Stack{item:Item::Planks,count:1,wear:0});
+        assert_eq!(state.mine_with_grounded(&mut w,Some(anchor),true,0,200,true),Mining::Idle);
+        assert!(!state.place_against(&mut w,dest,anchor,0));
+        assert_eq!(state.count(Item::Planks),1);assert!(state.drops.is_empty());
+        assert!(!w.place_against(dest,anchor,Material::Wood));
+        assert!(!w.set(anchor,false));assert!(w.solid(anchor));assert!(!w.solid(dest));
+    }
+
+}
