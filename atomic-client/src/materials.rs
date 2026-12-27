@@ -79,6 +79,37 @@ impl Material {
         }
     }
 
+    /// Stable registry identity of the actual represented block, not the
+    /// historical broad Atomic display name. Oak bark/end is oak_log and
+    /// the grass surface with dirt sides is grass_block, not short_grass.
+    pub(crate) fn java_block_id(self)->&'static str {
+        match self {
+            Self::Grass=>"minecraft:grass_block",Self::Dirt=>"minecraft:dirt",Self::Stone=>"minecraft:stone",
+            Self::Wood=>"minecraft:oak_log",Self::Planks=>"minecraft:oak_planks",
+            Self::CraftingTable=>"minecraft:crafting_table",Self::Cobblestone=>"minecraft:cobblestone",
+            Self::CoalOre=>"minecraft:coal_ore",Self::IronOre=>"minecraft:iron_ore",Self::Furnace=>"minecraft:furnace",
+            Self::OakFenceGate=>"minecraft:oak_fence_gate",Self::CoalBlock=>"minecraft:coal_block",
+            Self::IronBlock=>"minecraft:iron_block",Self::RawIronBlock=>"minecraft:raw_iron_block",
+            Self::BlastFurnace=>"minecraft:blast_furnace",Self::Smoker=>"minecraft:smoker",
+        }
+    }
+    /// Creative hotbar labels: exact pinned Java 26.4 Russian block names
+    /// (ru_ru asset SHA1 6daa46d0e8f5cbaa19d34002cb291ffc48a2a220).
+    /// Old teaching/debug labels and their log contracts are separate.
+    pub(crate) fn creative_label(self,russian:bool)->&'static str {
+        let (en,ru)=match self {
+            Self::Grass=>("Grass Block","Дёрн"),Self::Dirt=>("Dirt","Земля"),
+            Self::Stone=>("Stone","Камень"),Self::Wood=>("Oak Log","Дубовое бревно"),
+            Self::Planks=>("Oak Planks","Дубовые доски"),Self::CraftingTable=>("Crafting Table","Верстак"),
+            Self::Cobblestone=>("Cobblestone","Булыжник"),Self::CoalOre=>("Coal Ore","Угольная руда"),
+            Self::IronOre=>("Iron Ore","Железная руда"),Self::Furnace=>("Furnace","Печь"),
+            Self::OakFenceGate=>("Oak Fence Gate","Дубовые ворота"),Self::CoalBlock=>("Block of Coal","Угольный блок"),
+            Self::IronBlock=>("Block of Iron","Железный блок"),Self::RawIronBlock=>("Block of Raw Iron","Блок рудного железа"),
+            Self::BlastFurnace=>("Blast Furnace","Плавильная печь"),Self::Smoker=>("Smoker","Коптильня"),
+        };
+        if russian{ru}else{en}
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Grass => "Grass",

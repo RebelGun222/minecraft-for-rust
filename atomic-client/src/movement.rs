@@ -6,7 +6,6 @@ const LOW: Vec3 = vec3(-0.3, 0., -0.3);
 const HIGH: Vec3 = vec3(0.3, 1.8, 0.3);
 const EPS: f32 = 0.00001;
 
-#[cfg(feature="candidate-dry-jump264")]
 #[path="../../third_party/horizon-vitals/dry_jump_scalar.rs"]
 mod dry_jump_scalar;
 #[cfg(feature="candidate-dry-jump264")]
@@ -21,10 +20,14 @@ struct DryJump {
     jumped:bool,
 }
 
+#[path="movement_v2_actions.rs"]
+mod v2_actions;
+
 pub(crate) struct Player {
     feet: Vec3,
     speed_y: f32,
     pub flying: bool,
+    v2_actions:v2_actions::State,
     #[cfg(feature="candidate-dry-jump264")]
     dry_jump:DryJump,
 }
@@ -32,10 +35,20 @@ pub(crate) struct Player {
 impl Player {
     pub fn for_opened_world(world:&World)->Self{
         if let Some(p)=world.terrain.as_ref().and_then(|t|t.pose){
-            Self{feet:Vec3::from_array(p.feet),speed_y:0.,flying:p.flying,
+            Self{feet:Vec3::from_array(p.feet),speed_y:0.,flying:p.flying,v2_actions:v2_actions::State::default(),
                 #[cfg(feature="candidate-dry-jump264")]
                 dry_jump:DryJump::default()}
         }else{Self::spawn(world)}
+    }
+    pub(crate) fn for_opened_survival_world(world:&World)->Self{
+        let mut p=Self::for_opened_world(world);
+        if world.is_streaming(){p.flying=false;p.speed_y=0.;}
+        p
+    }
+    pub(crate) fn spawn_survival(world:&World)->Self{
+        let mut p=Self::spawn(world);
+        if world.is_streaming(){p.flying=false;p.speed_y=0.;}
+        p
     }
     pub fn remember(&self,world:&mut World,yaw:f32,pitch:f32){
         if let Some(t)=world.terrain.as_mut(){t.pose=Some(crate::exploration264::SavedPose{feet:self.feet.to_array(),yaw,pitch,flying:self.flying})}
@@ -71,6 +84,7 @@ impl Player {
             feet,
             speed_y: 0.,
             flying: floor.is_none(),
+            v2_actions:v2_actions::State::default(),
             #[cfg(feature="candidate-dry-jump264")]
             dry_jump:DryJump::default(),
         }
@@ -102,7 +116,7 @@ impl Player {
         None
     }
     pub(crate) fn at_world_spawn(world:&World,feet:Vec3)->Option<Self> {
-        let player=Self {feet,speed_y:0.,flying:false,
+        let player=Self {feet,speed_y:0.,flying:false,v2_actions:v2_actions::State::default(),
             #[cfg(feature="candidate-dry-jump264")]
             dry_jump:DryJump::default()};
         let body=player.body()?;
@@ -263,7 +277,6 @@ impl Player {
 
     // This opt-in controller changes no collision geometry or input bindings.
     // The donor is used only for vertical motion in a dry ordinary world.
-    #[cfg(feature="candidate-dry-jump264")]
     fn touches_liquid(&self,world:&World)->bool {
         use atomic_voxelgen::block as b;
         use crate::BlockAt;
@@ -281,9 +294,9 @@ impl Player {
     #[cfg(feature="candidate-dry-jump264")]
     pub(crate) fn publish_dry_candidate_presented(&self) {
         if std::env::var_os("ATOMIC_TEST_DRY_JUMP").is_some() {
+            let (active,jumped)=self.v2_actions.dry_receipt().unwrap_or((self.dry_jump.active,self.dry_jump.jumped));
             eprintln!("Atomic dry jump presented: {}",serde_json::json!({
-                "feet":self.feet.to_array(),"active":self.dry_jump.active,
-                "jumped":self.dry_jump.jumped
+                "feet":self.feet.to_array(),"active":active,"jumped":jumped
             }));
         }
     }
@@ -529,6 +542,7 @@ mod gate_movement_tests {
             feet: vec3(0.5, 2.1, 4.2),
             speed_y: 0.,
             flying: false,
+            v2_actions:v2_actions::State::default(),
             #[cfg(feature="candidate-dry-jump264")]
             dry_jump:DryJump::default(),
         };
@@ -761,4 +775,135 @@ mod dry_jump_candidate_tests {
         }
     }
 
+}
+
+#[cfg(all(test,feature="candidate-dry-jump264"))]
+mod controls_flight264_contract {
+    use super::*;
+    use crate::{Material,controls264::ActionSample};
+    fn flat()->(World,Player){
+        let mut w=World::for_exploration(42).unwrap();
+        // Explicit controlled collision fixture in a real V2 resident window.
+        // No claim that this platform is naturally generated.
+        for x in -3..=3{for z in -3..=3{assert!(w.place([x,100,z],Material::Stone));}}
+        let p=Player::at_world_spawn(&w,vec3(0.5,101.,0.5)).unwrap();(w,p)
+    }
+    #[test]
+    fn held_jump_action_repeats_on_normal_dry_surface(){
+        let (w,mut p)=flat();let mut starts=Vec::new();
+        // Real V2 action controller with a single front-edge and sustained
+        // held input, not an injected repeated press.
+        for tick in 0..52 {
+            let grounded=crate::survival_app::dry_grounded(&p,&w);let y=p.position().y;
+            p.tick_survival_actions(&w,Vec3::ZERO,ActionSample{pressed:tick==0,down:true},0.05);
+            if grounded&&p.position().y>y+0.001{starts.push(tick);}
+        }
+        println!("2.6s held Jump actual takeoffs {starts:?}");
+        assert!(starts.len()>=2&&starts.windows(2).all(|v|v[1]-v[0]>=10),"2.6s of held Jump produced {starts:?}");
+    }
+    #[test]
+    fn held_ceiling_jump_has_ten_tick_takeoff_cooldown(){
+        let (mut w,mut p)=flat();assert!(w.place([0,103,0],Material::Stone));let mut starts=Vec::new();
+        for tick in 0..30 {
+            let grounded=crate::survival_app::dry_grounded(&p,&w);let y=p.position().y;
+            p.tick_survival_actions(&w,Vec3::ZERO,ActionSample{pressed:tick==0,down:true},0.05);
+            if grounded&&p.position().y>y+0.001{starts.push(tick);}
+        }
+        assert_eq!(starts,vec![0,10,20],"ceiling takeoffs");
+        println!("ceiling clipped held takeoffs {starts:?}");
+    }
+    #[test]
+    fn creative_double_jump_is_an_action_not_the_legacy_f_key(){
+        let (w,mut p)=flat();assert!(!p.flying);
+        for tick in 0..4{let edge=tick==0||tick==3;p.tick_creative_actions(&w,Vec3::ZERO,ActionSample{pressed:edge,down:edge},false,0.05);}
+        assert!(p.flying,"two actual Jump press edges did not toggle flight");
+    }
+    #[test]
+    fn creative_flight_respects_solid_wall(){
+        let (mut w,mut p)=flat();for y in 101..=105{for z in -1..=1{assert!(w.place([2,y,z],Material::Stone));}}
+        // Use actual remappable action double edge to lift clear of the ground.
+        for tick in 0..4{let edge=tick==0||tick==3;p.tick_creative_actions(&w,Vec3::ZERO,ActionSample{pressed:edge,down:edge},false,0.05);}
+        assert!(p.flying);
+        for _ in 0..15{p.tick_creative_actions(&w,Vec3::X,ActionSample::default(),false,0.05);}
+        assert!(p.position().x<=1.7001,"flight penetrated wall: {:?}",p.position());
+    }
+    #[test]
+    fn release_resets_cooldown_and_remapped_f_is_a_normal_action(){
+        use crate::controls264::{Action,Bindings,Button};use macroquad::prelude::KeyCode;
+        let (mut w,mut p)=flat();assert!(w.place([0,103,0],Material::Stone));
+        let mut binds=Bindings::default();binds.set(Action::Jump,Button::Key(KeyCode::F));
+        let physical=|edge,down|binds.sample_with(Action::Jump,|k|if k==Button::Key(KeyCode::F){ActionSample{pressed:edge,down}}else{ActionSample::default()});
+        let mut starts=Vec::new();
+        for tick in 0..10 {
+            let input=physical(tick==0||tick==5,tick<4||tick>=5);
+            if p.tick_survival_actions(&w,Vec3::ZERO,input,0.05)>0{starts.push(tick);}
+        }
+        assert_eq!(starts,vec![0,5],"release clears cooldown before new pressed/held action");
+        assert!(!p.flying);
+        let dir=tempfile::tempdir().unwrap();let path=dir.path().join("bindings.json");
+        binds.set(Action::Sneak,Button::Key(KeyCode::G));crate::controls264::write(&path,binds).unwrap();
+        let b=crate::controls264::read(&path).unwrap();assert_eq!(b.get(Action::Jump),Button::Key(KeyCode::F));assert_eq!(b.get(Action::Sneak),Button::Key(KeyCode::G));
+    }
+    #[test]
+    fn seven_logical_tick_window_and_held_only_never_toggle(){
+        let (w,_)=flat();
+        for partition in [[0.05,0.,0.],[0.017,0.033,0.],[0.013,0.017,0.02]] {
+            for (second,expect) in [(6,true),(7,false)] {
+                let mut p=Player::at_world_spawn(&w,vec3(0.5,101.,0.5)).unwrap();
+                for tick in 0..=second {
+                    for (i,dt) in partition.into_iter().enumerate().filter(|(_,dt)|*dt>0.) {
+                        let held=tick==0||tick==second;
+                        p.tick_creative_actions(&w,Vec3::ZERO,ActionSample{pressed:held&&i==0,down:held},false,dt);
+                    }
+                }
+                assert_eq!(p.flying,expect,"partition {partition:?} second={second}");
+            }
+        }
+        let mut p=Player::at_world_spawn(&w,vec3(0.5,101.,0.5)).unwrap();
+        for tick in 0..52{p.tick_creative_actions(&w,Vec3::ZERO,ActionSample{pressed:tick==0,down:true},false,0.05);}
+        assert!(!p.flying,"held Jump alone cannot be a second edge");
+    }
+    #[test]
+    fn remapped_creative_flight_clips_ceiling_and_lands_in_place_without_spawn(){
+        use crate::controls264::{Action,Bindings,Button};use macroquad::prelude::KeyCode;
+        let (mut w,mut p)=flat();for x in -1..=1 {for z in -1..=1{assert!(w.place([x,105,z],Material::Stone));}}
+        let mut binds=Bindings::default();
+        // F with default bindings maps to neither Jump nor Sneak; no magic
+        // hard-coded flight key. Then F is deliberately remapped as Jump.
+        let f=|b:Bindings,edge,down|b.sample_with(Action::Jump,|key|if key==Button::Key(KeyCode::F){ActionSample{pressed:edge,down}}else{ActionSample::default()});
+        for t in 0..5 {let e=t==0||t==3;p.tick_creative_actions(&w,Vec3::ZERO,f(binds,e,e),false,0.05);}
+        assert!(!p.flying);binds.set(Action::Jump,Button::Key(KeyCode::F));binds.set(Action::Sneak,Button::Key(KeyCode::G));
+        for t in 0..4 {let e=t==0||t==3;p.tick_creative_actions(&w,Vec3::ZERO,f(binds,e,e),false,0.05);}
+        assert!(p.flying);
+        for _ in 0..25{p.tick_creative_actions(&w,Vec3::ZERO,f(binds,false,true),false,0.05);}
+        assert!(p.flying&&p.position().y<=103.2001&&p.position().y>103.19,"ceiling {:?}",p.position());
+        let xy=p.position();assert!(!p.can_place_in_world(&w,p.position().floor().as_ivec3().to_array()));
+        let sneak=binds.sample_with(Action::Sneak,|k|ActionSample{pressed:false,down:k==Button::Key(KeyCode::G)}).down;
+        assert!(sneak);
+        for _ in 0..30{p.tick_creative_actions(&w,Vec3::ZERO,ActionSample::default(),sneak,0.05);}
+        assert!(!p.flying&&crate::survival_app::dry_grounded(&p,&w));assert!((p.position().y-101.).abs()<1e-4);
+        assert_eq!((p.position().x,p.position().z),(xy.x,xy.z));
+        assert_ne!(p.position(),Player::spawn(&w).position());
+    }
+    #[test]
+    fn survival_saved_flying_flag_is_mode_normalized_without_write_and_vitals_count_real_jumps(){
+        let (mut w,s)=crate::survival::Survival::for_exploration(42).unwrap();
+        for x in -3..=3{for z in -3..=3{assert!(w.place([x,100,z],Material::Stone));}}
+        let mut p=Player::at_world_spawn(&w,vec3(0.5,101.,0.5)).unwrap();p.flying=true;p.remember(&mut w,0.,0.);
+        let temp=tempfile::tempdir().unwrap();let file=temp.path().join("survival.json");s.save(&w,&file).unwrap();let bytes=std::fs::read(&file).unwrap();
+        let (w,mut s2)=crate::survival::Survival::open(&file).unwrap();
+        assert!(Player::for_opened_world(&w).flying,"Creative loader preserves a saved flight pose");
+        let mut p=Player::for_opened_survival_world(&w);assert!(!p.flying&&p.position()==vec3(0.5,101.,0.5));
+        let mut starts=0;
+        for t in 0..52 {
+            let was=crate::survival_app::dry_grounded(&p,&w);let y=p.position().y;
+            s2.advance_vitals_player_actions(&mut p,&w,Vec3::ZERO,ActionSample{pressed:t==0,down:true},0.05);
+            if was&&p.position().y>y+0.001{starts+=1;}
+            assert!(!p.flying);
+        }
+        assert!(starts>=2);assert!((s2.vitals().unwrap().exhaustion-starts as f32*0.05).abs()<1e-5);
+        assert_eq!(std::fs::read(&file).unwrap(),bytes,"mode normalization must not rewrite the user save on open");
+        let (mut creative,mut q)=flat();q.flying=true;q.remember(&mut creative,0.,0.);
+        let file=temp.path().join("creative.json");creative.save_creative(&file).unwrap();let loaded=World::open_creative(&file).unwrap();assert!(Player::for_opened_world(&loaded).flying);
+    }
 }

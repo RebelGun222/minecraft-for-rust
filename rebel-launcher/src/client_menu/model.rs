@@ -31,7 +31,7 @@ pub enum Page {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Open(Page),
-    KeyChange(usize), KeyReset,
+    KeyChange(usize), KeyResetOne(usize), KeyReset,
     Back,
     Exit,
     Stay,
@@ -288,10 +288,21 @@ fn grid(i: usize) -> Rect {
 fn center(y: f32) -> Rect {
     rect(100., y, 280., 29.)
 }
-pub(super) fn binding_done()->Row{back().id("bindings.done")}
-pub(super) fn binding_row(i:usize,ru:&'static str,en:&'static str,a:Option<Action>,detail:String)->Row{
-    let id=match a{Some(Action::KeyChange(n))=>format!("bindings.key.{n}"),Some(Action::KeyReset)=>"bindings.reset".into(),_=>format!("bindings.disabled.{i}")};
-    Row::new(grid(i),ru,en,a).value(detail).id(id)
+pub(super) fn binding_change(y:f32,ru:&'static str,en:&'static str,a:usize,detail:String)->Row{
+    Row::new(rect(278.,y,91.,19.),ru,en,Some(Action::KeyChange(a))).value(detail)
+}
+pub(super) fn binding_reset_one(y:f32,a:usize,changed:bool)->Row{
+    let mut reset=Row::new(rect(375.,y,61.,19.),"Сброс","Reset",Some(Action::KeyResetOne(a)));
+    reset.enabled=changed;
+    reset
+}
+pub(super) fn binding_reset_all(changed:bool)->Row{
+    let mut reset=Row::new(rect(88.,299.,148.,30.),"Сбросить настройки","Reset Keys",Some(Action::KeyReset)).id("bindings.reset");
+    reset.enabled=changed;
+    reset
+}
+pub(super) fn binding_done()->Row{
+    Row::new(rect(244.,299.,148.,30.),"Готово","Done",Some(Action::Back)).id("bindings.done")
 }
 fn back() -> Row {
     Row::new(

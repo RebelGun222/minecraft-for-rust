@@ -55,6 +55,7 @@ pub mod controls264;
 mod exploration264;
 mod seeded_visual264;
 mod hud_hybrid264;
+mod hotbar_save264;
 pub mod bulk_catalog;
 mod catalog;
 pub mod catalog_inventory;
@@ -133,6 +134,8 @@ struct WorldDoc {
     creative_format: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     survival_format: Option<String>,
+    #[serde(default, skip_serializing_if="Option::is_none", deserialize_with="hotbar_save264::nonnull_optional")]
+    creative_hotbar: Option<hotbar_save264::CreativeHotbar>,
     blocks: Vec<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     materials: Vec<(Cell, Material)>,
@@ -169,6 +172,7 @@ pub(crate) enum BlockAt {
 
 pub struct World {
     terrain:Option<exploration264::Terrain>,
+    creative_hotbar:Option<hotbar_save264::CreativeHotbar>,
     deep_geology: bool,
     ore_geology: bool,
     stochastic_ore_geology: bool,
@@ -188,7 +192,7 @@ impl World {
             }
         }
         Self {
-            terrain:None, deep_geology: false,
+            terrain:None, creative_hotbar:None, deep_geology: false,
             ore_geology: false,
             stochastic_ore_geology: false,
             gates: BTreeMap::new(),
@@ -266,6 +270,12 @@ impl World {
         let exp_c=format==WorldFormat::Creative && doc.version==9 && doc.creative_format.as_deref()==Some(exploration264::CREATIVE) && doc.survival_format.is_none();
         let exp_s=format==WorldFormat::ExplorationSurvival && doc.version==14 && doc.survival_format.as_deref()==Some(exploration264::SURVIVAL) && doc.creative_format.is_none();
         let exp=exp_c||exp_s;
+        if let Some(h)=&doc.creative_hotbar {
+            if !exp_c || !doc.terrain.as_ref().is_some_and(|t|t.version==2) {
+                return Err("Creative hotbar is only valid in V2 Creative saves".into())
+            }
+            h.restore()?;
+        }
         if exp!=doc.terrain.is_some() || (format==WorldFormat::ExplorationSurvival&&!exp_s){return Err("Invalid exploration save identity".into())}
         let mineral = format == WorldFormat::Mine && doc.version == 5;
         let shared_v12 = format == WorldFormat::OrdinaryShared && doc.version == 9;
@@ -379,7 +389,7 @@ impl World {
         }
         if ore_geology&&sections.encoded_charge()>ore_geology264::WORLD_CHARGE_LIMIT{return Err("Ore world exceeds future save budget".into());}
         Ok(Self {
-            terrain, deep_geology: geology,
+            terrain, creative_hotbar:doc.creative_hotbar, deep_geology: geology,
             ore_geology,
             stochastic_ore_geology,
             gates,
@@ -430,6 +440,7 @@ impl World {
             },
             creative_format: if self.terrain.is_some(){Some(exploration264::CREATIVE.into())}else{(shared_version == 8).then(|| "atomic-creative-v8".into())},
             survival_format: None,
+            creative_hotbar:self.creative_hotbar.clone(),
             wood_axes: self
                 .wood_axes
                 .iter()
@@ -454,6 +465,17 @@ impl World {
         self.save_checked(path, if self.terrain.is_some() && !self.deep_geology { WorldFormat::Creative } else { WorldFormat::Ordinary })
     }
 
+    pub(crate) fn restored_creative_hotbar(&self)->Option<([Option<creative_palette::Selection>;9],usize)> {
+        self.creative_hotbar.as_ref().map(|h|h.restore().expect("validated on world open"))
+    }
+    pub(crate) fn remember_creative_hotbar(&mut self,slots:&[Option<creative_palette::Selection>;9],selected:usize)->Result<(),Failure> {
+        if !self.is_streaming() || self.deep_geology { return Ok(()) }
+        let snapshot=hotbar_save264::CreativeHotbar::capture(slots,selected)?;
+        if self.creative_hotbar.is_some() || snapshot!=hotbar_save264::CreativeHotbar::defaults() {
+            self.creative_hotbar=Some(snapshot);
+        }
+        Ok(())
+    }
     pub(crate) fn save_creative(&self, path: &Path) -> Result<(), Failure> {
         self.save_checked(path, WorldFormat::Creative)
     }
@@ -1135,3 +1157,6 @@ pub async fn capture_title_landscape(out:&std::path::Path) -> Result<(), Failure
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod hotbar_save264_tests;

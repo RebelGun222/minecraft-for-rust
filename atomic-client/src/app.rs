@@ -18,6 +18,20 @@ use std::time::Instant;
 mod stream_mesh264;
 use stream_mesh264::{Column, ColumnMeshes, WIDTH, affected_columns};
 
+/// Final 26.4 ordinary Creative block range: the admitted player base 4.5
+/// plus the Creative mode's +0.5 additive attribute modifier. The separate
+/// server packet validation buffer is not the client targeting distance.
+pub(crate) const CREATIVE_BLOCK_REACH:f64=crate::player_profile264::BLOCK_REACH+0.5;
+fn creative_target(world:&World,eye:[f32;3],look:[f32;3])->Option<crate::Target>{
+    if !world.is_streaming(){return hit(world,eye,look,6.);}
+    let target=crate::slab_practice::select(world,eye.map(f64::from),look.map(f64::from),CREATIVE_BLOCK_REACH)?;
+    let neighbor=target.hit.face.and_then(|face|{
+        let mut c=target.cell;c[face.axis]+=if face.positive{1}else{-1};
+        world.resident_action_cell(c).then_some(c)
+    });
+    Some((target.cell,neighbor))
+}
+
 pub fn config() -> Conf {
     Conf {
         window_title: "Atomic Client".into(),
@@ -511,8 +525,12 @@ pub async fn play_with_profile(
     });
     let mut textures = GpuArt::new_with_shared(&art, legacy.as_ref());
     let mut palette = Palette::new();
-    let mut selected = 0;
-    let mut last_selection = None;
+    let restored=world.restored_creative_hotbar();
+    let mut selected=0;
+    let has_restored=restored.is_some();
+    if let Some((slots,index))=restored {
+        palette.slots=slots;selected=index;
+    }
     let mut icon = hotbar::icon_mesh();
     let mut player = crate::movement::Player::for_opened_world(&world);
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
@@ -529,10 +547,14 @@ pub async fn play_with_profile(
     let mut notice=crate::hud_hybrid264::Notice::default();
     let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
     let mut geometry = SceneMesh::new(&world, &textures);
+    // Initial restored label begins after potentially slow geometry upload.
+    let mut last_selection=has_restored.then(get_time);
     let mut probe=crate::exploration264::FrameProbe::new(&world);
     let view_probe=std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1");
     let mut previous_view=None;
     let mut previous_container=None;
+    let hotbar_probe=view_probe&&std::env::var("ATOMIC_TEST_HOTBAR").as_deref()==Ok("1");
+    let mut previous_hotbar=None;
     let stream_sight=world.is_streaming() && std::env::var("ATOMIC_TEST_SIGHT").as_deref()==Ok("1");
     let mut last_trace=-1f64;
     loop {
@@ -598,7 +620,8 @@ pub async fn play_with_profile(
                 crate::client_nav::ReturnChoice::Leave => return,
                 crate::client_nav::ReturnChoice::Save => {
                     player.remember(&mut world,yaw,pitch);
-                    match save_creative_status(&world, &path, player.position()) {
+                    match world.remember_creative_hotbar(&palette.slots,selected)
+                        .and_then(|()|save_creative_status(&world, &path, player.position())) {
                         Ok(()) => return,
                         Err(e) => status = format!("Save failed: {e}"),
                     }
@@ -644,18 +667,18 @@ pub async fn play_with_profile(
         if world_input && captured {
             let right = planar.cross(Vec3::Y);
             let dir = planar * binds.axis(Bind::Forward, Bind::Back)
-                + right * binds.axis(Bind::Right, Bind::Left)
-                + Vec3::Y * (i32::from(binds.down(Bind::Jump))-i32::from(is_key_down(KeyCode::LeftShift))) as f32;
-            if is_key_pressed(KeyCode::F) {
-                player.toggle(&world);
+                + right * binds.axis(Bind::Right, Bind::Left);
+            if world.is_streaming(){
+                if !just_grabbed{player.tick_creative_actions(&world,dir,binds.sample(Bind::Jump),binds.down(Bind::Sneak),get_frame_time());}
+                else{player.suspend_v2_input();}
+            }else{
+                // V1 and isolated historical Creative retain their existing
+                // behavior, including the old recovery/flight key.
+                let dir=dir+Vec3::Y*(i32::from(binds.down(Bind::Jump))-i32::from(is_key_down(KeyCode::LeftShift)))as f32;
+                if is_key_pressed(KeyCode::F){player.toggle(&world);}
+                player.tick(&world,dir,binds.pressed(Bind::Jump),get_frame_time());
             }
-            player.tick(
-                &world,
-                dir,
-                binds.pressed(Bind::Jump),
-                get_frame_time(),
-            );
-        }
+        }else if world.is_streaming(){player.suspend_v2_input();}
         geometry.poll(&mut world,&textures,player.position().to_array());
         let pos = player.eye();
         let active = world_input && captured && !just_grabbed;
@@ -667,7 +690,7 @@ pub async fn play_with_profile(
             motion.bobbing = !motion.bobbing;
             status = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
         }
-        let target = hit(&world, pos.to_array(), forward.to_array(), 6.);
+        let target = creative_target(&world, pos.to_array(), forward.to_array());
         if stream_sight && last_trace+0.24<get_time() && captured {
             last_trace=get_time();
             let foot=player.position();let cell=target.map(|(c,_)|c).unwrap_or([i32::MIN;3]);
@@ -687,7 +710,7 @@ pub async fn play_with_profile(
                 world.set(cell, false)
             } else if binds.pressed(Bind::Use)
                 && let Some(p) = previous
-                && player.can_place(p)
+                && player.can_place_in_world(&world,p)
             {
                 match palette.slots[selected] {
                     Some(Selection::Legacy(kind)) => world.place_against(p, cell, kind),
@@ -764,7 +787,8 @@ pub async fn play_with_profile(
                 crate::client_nav::ReturnChoice::Leave => return,
                 crate::client_nav::ReturnChoice::Save => {
                     player.remember(&mut world,yaw,pitch);
-                    match save_creative_status(&world, &path, player.position()) {
+                    match world.remember_creative_hotbar(&palette.slots,selected)
+                        .and_then(|()|save_creative_status(&world, &path, player.position())) {
                         Ok(()) => return,
                         Err(e) => status = format!("Save failed: {e}"),
                     }
@@ -777,7 +801,14 @@ pub async fn play_with_profile(
                 continue;
             }
         }
+        let hotbar_frame=hotbar_probe.then(||serde_json::json!({
+            "mode":"creative","selected":selected,"slots":palette.slots.map(|s|s.and_then(crate::hotbar_save264::selection_id)),
+            "held":palette.slots[selected].and_then(crate::hotbar_save264::selection_id),
+            "label":tooltip,"tooltip_visible":tooltip.is_some()&&alpha>0.,
+            "language":if russian{"ru"}else{"en"}
+        }));
         next_frame().await;
+        if let Some(f)=hotbar_frame {crate::hotbar_save264::publish(&mut previous_hotbar,f);}
         geometry.presented(&world,player.position().to_array(),player.flying);
         if view_probe {
             crate::container_probe264::publish(&mut previous_container,container_frame);
@@ -944,4 +975,49 @@ fn corner_light_distinguishes_open_sides_diagonals_and_slab_halves() {
     assert_eq!(top(&world), 3);
     assert_eq!(face_indices(8, [3, 0, 1, 0]), [8, 9, 11, 9, 10, 11]);
     assert_eq!(face_indices(8, [0, 3, 0, 1]), [8, 9, 10, 8, 10, 11]);
+}
+
+#[cfg(test)]
+mod v2_creative_reach_contract {
+    use super::*;
+    use crate::{Material,geometry::SlabKind};
+    #[test]
+    fn creative_real_outline_boundary_five_blocks_both_signs(){
+        let mut w=World::for_exploration(42).unwrap();
+        for (cell,sign) in [([7,150,2],1.),([-8,150,-2],-1.)] {
+            assert!(w.place(cell,Material::Stone));
+            let face=cell[0] as f32+if sign<0.{1.}else{0.};
+            for distance in [4.99f32,5.,5.01] {
+                let eye=[face-sign*distance,150.5,cell[2] as f32+0.5];
+                let actual=creative_target(&w,eye,[sign,0.,0.]);
+                assert_eq!(actual.map(|v|v.0),(distance<=5.).then_some(cell),"signed {cell:?} distance {distance}");
+            }
+        }
+    }
+    #[test]
+    fn creative_ray_uses_partial_outline_not_occupied_voxel(){
+        let mut w=World::for_exploration(42).unwrap();
+        let slab=[2,150,0];let back=[4,150,0];
+        assert!(w.put_cobblestone_slab(slab,SlabKind::Bottom));assert!(w.place(back,Material::Stone));
+        assert_eq!(creative_target(&w,[0.5,150.25,0.5],[1.,0.,0.]).unwrap().0,slab);
+        assert_eq!(creative_target(&w,[0.5,150.75,0.5],[1.,0.,0.]).unwrap().0,back,"empty upper half must not intercept the actual ray");
+    }
+    #[test]
+    fn creative_signed_far_slab_top_uses_five_to_geometric_face_and_resident_neighbor(){
+        let mut w=World::for_exploration(42).unwrap();
+        for (x,z) in [(2049,-2049),(-2049,2049)] {
+            w.terrain.as_mut().unwrap().recenter_for_teleport([x as f32,150.,z as f32]).unwrap();
+            let cell=[x,150,z];assert!(w.put_cobblestone_slab(cell,SlabKind::Bottom));
+            for distance in [4.99f32,5.,5.01] {
+                let eye=[x as f32+0.5,150.5+distance,z as f32+0.5];
+                assert_eq!(creative_target(&w,eye,[0.,-1.,0.]),(distance<=5.).then_some((cell,Some([x,151,z]))));
+            }
+        }
+    }
+    #[test]
+    fn legacy_creative_keeps_prior_six_block_voxel_target(){
+        let mut w=World::starter();assert!(w.place([7,3,0],Material::Stone));
+        assert_eq!(creative_target(&w,[1.5,3.5,0.5],[1.,0.,0.]),hit(&w,[1.5,3.5,0.5],[1.,0.,0.],6.));
+        assert_eq!(creative_target(&w,[1.5,3.5,0.5],[1.,0.,0.]).unwrap().0,[7,3,0]);
+    }
 }

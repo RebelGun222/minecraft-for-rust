@@ -1,12 +1,45 @@
 name: Atomic survival loop on native Windows and Linux
 on:
   push:
-    branches: [atomic/survival-loop264, atomic/next-movement-stream264]
+    branches: [atomic/survival-loop264, atomic/next-movement-stream264, atomic/next-controls264]
     paths: ['.github/survival-loop-checkpoint']
 permissions:
   contents: read
 jobs:
+  build_input:
+    name: Build one common runtime on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: {os: [ubuntu-24.04, windows-2025]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '2641707'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: rustup override set 1.101.0
+      - run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Seal source, format, size and hash of the platform input
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          file=Atomic; if [[ "$RUNNER_OS" == Windows ]]; then file=Atomic.exe; fi
+          python -B .github/atomic_native_bytes264.py --self-test
+          python -B .github/atomic_native_bytes264.py stage suite-input "rebel-launcher/target/release/$file" "$GITHUB_SHA" "$ATOMIC_RELEASE_BUILD" "$RUNNER_OS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: common-native-input-${{ runner.os }}-${{ github.sha }}
+          path: suite-input/
+          retention-days: 2
+          if-no-files-found: error
   native:
+    needs: build_input
     name: ${{ matrix.os }} · ${{ matrix.suite }}
     strategy:
       fail-fast: false
@@ -17,7 +50,7 @@ jobs:
     timeout-minutes: 140
     env:
       CARGO_INCREMENTAL: '0'
-      ATOMIC_RELEASE_BUILD: '2641706'
+      ATOMIC_RELEASE_BUILD: '2641707'
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
@@ -44,8 +77,18 @@ jobs:
       - name: Test launcher, named world and menu contracts
         if: matrix.suite == 'survival'
         run: cargo test --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
-      - name: Build candidate for this runner, not for distribution
-        run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Recover same input for all three suites on this platform
+        uses: actions/download-artifact@v4
+        with:
+          name: common-native-input-${{ runner.os }}-${{ github.sha }}
+          path: suite-input/
+      - name: Verify the actual file before launching it
+        id: suite_input
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=Atomic; if [[ "$RUNNER_OS" == Windows ]]; then file=Atomic.exe; fi
+          python -B .github/atomic_native_bytes264.py restore suite-input "rebel-launcher/target/release/$file" "$GITHUB_SHA" "$ATOMIC_RELEASE_BUILD" "$RUNNER_OS"
       - name: Native runtime on Linux
         if: runner.os == 'Linux'
         shell: bash
@@ -167,9 +210,105 @@ jobs:
           path: evidence/menu/
           if-no-files-found: error
           retention-days: 10
+      - name: Every registered Key Binds row, conflicts and per-row/global resets, two cold restarts
+        id: binding_native
+        if: ${{ !cancelled() && matrix.suite == 'menu' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 20
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          python -B .github/test-atomic-bindings-contract264.py
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_bindings_v2_264.py rebel-launcher/target/release/Atomic.exe evidence/individual-bindings
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_bindings_v2_264.py rebel-launcher/target/release/Atomic evidence/individual-bindings
+          fi
+      - name: Retain each real keyboard binding and reset receipt
+        if: ${{ !cancelled() && (steps.binding_native.outcome == 'success' || steps.binding_native.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Individual-bindings-${{ runner.os }}-${{ steps.binding_native.outcome }}-${{ github.sha }}
+          path: evidence/individual-bindings/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remap Jump and Sneak in game, verify double-tap Creative flight, wall, low ceiling and landing
+        id: physical_flight
+        if: ${{ !cancelled() && matrix.suite == 'drop-clock' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 16
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          python -B .github/atomic_flight_input264.py --self-test
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_flight_input264.py rebel-launcher/target/release/Atomic.exe evidence/physical-flight
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_flight_input264.py rebel-launcher/target/release/Atomic evidence/physical-flight
+          fi
+      - name: Preserve flight key edges, presented bodies, collisions and user-level snapshots
+        if: ${{ !cancelled() && (steps.physical_flight.outcome == 'success' || steps.physical_flight.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Physical-Creative-controls-${{ runner.os }}-${{ steps.physical_flight.outcome }}-${{ github.sha }}
+          path: evidence/physical-flight/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Cold process restores chosen slot, all nine actual Creative IDs and held item
+        id: hotbar_creative
+        if: ${{ !cancelled() && matrix.suite == 'drop-clock' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 16
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          python -B .github/atomic_hotbar_native264.py --self-test
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_hotbar_native264.py rebel-launcher/target/release/Atomic.exe evidence/hotbar-creative --route creative
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_hotbar_native264.py rebel-launcher/target/release/Atomic evidence/hotbar-creative --route creative
+          fi
+      - name: Preserve creative cold-process hotbar evidence
+        if: ${{ !cancelled() && (steps.hotbar_creative.outcome == 'success' || steps.hotbar_creative.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cold-hotbar-creative-${{ runner.os }}-${{ steps.hotbar_creative.outcome }}-${{ github.sha }}
+          path: evidence/hotbar-creative/
+          if-no-files-found: error
+          retention-days: 10
+      - name: Cold process preserves the approved legacy world and its original hotbar behavior
+        id: hotbar_legacy
+        if: ${{ !cancelled() && matrix.suite == 'drop-clock' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 16
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          python -B .github/atomic_hotbar_native264.py --self-test
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_hotbar_native264.py rebel-launcher/target/release/Atomic.exe evidence/hotbar-legacy --route legacy
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_hotbar_native264.py rebel-launcher/target/release/Atomic evidence/hotbar-legacy --route legacy
+          fi
+      - name: Preserve legacy cold-process hotbar evidence
+        if: ${{ !cancelled() && (steps.hotbar_legacy.outcome == 'success' || steps.hotbar_legacy.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cold-hotbar-legacy-${{ runner.os }}-${{ steps.hotbar_legacy.outcome }}-${{ github.sha }}
+          path: evidence/hotbar-legacy/
+          if-no-files-found: error
+          retention-days: 10
       - name: Actual 6000-tick natural ground item expiry, including two ordinary reopens
         id: drop
-        if: matrix.suite == 'drop-clock'
+        if: ${{ !cancelled() && matrix.suite == 'drop-clock' && steps.ready.outcome == 'success' }}
         timeout-minutes: 25
         shell: bash
         env:
@@ -242,6 +381,10 @@ jobs:
         if: ${{ !cancelled() && matrix.suite == 'drop-clock' }}
         shell: bash
         run: |
+          test "${{ steps.physical_flight.outcome }}" = success
+          test "${{ steps.hotbar_creative.outcome }}" = success
+          test "${{ steps.hotbar_legacy.outcome }}" = success
+          test "${{ steps.drop.outcome }}" = success
           test "${{ steps.positive.outcome }}" = success
           test "${{ steps.negative.outcome }}" = success
 
@@ -376,7 +519,7 @@ jobs:
           path: evidence/death/
           if-no-files-found: error
           retention-days: 10
-      - name: Ordinary native armor route
+      - name: Ordinary armor, worn Survival hotbar and independent cold-process restore
         id: armor
         if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
         shell: bash
@@ -387,9 +530,9 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/armor --loop armor
+            python -B .github/atomic_hotbar_native264.py rebel-launcher/target/release/Atomic.exe evidence/armor --route survival
           else
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/armor --loop armor
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_hotbar_native264.py rebel-launcher/target/release/Atomic evidence/armor --route survival
           fi
       - name: Retain armor result as soon as this window closes
         if: ${{ !cancelled() && (steps.armor.outcome == 'success' || steps.armor.outcome == 'failure') }}
@@ -429,6 +572,21 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then [[ '${{ steps.capture_edge.outcome }}' == success ]] || exit 1; fi
           for result in '${{ steps.stream_creative.outcome }}' '${{ steps.stream_survival.outcome }}' '${{ steps.dry_jump.outcome }}' '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
 
+      - name: Verify unchanged native executable after the real game sessions
+        if: ${{ !cancelled() && steps.suite_input.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=Atomic; if [[ "$RUNNER_OS" == Windows ]]; then file=Atomic.exe; fi
+          python -B .github/atomic_native_bytes264.py verify suite-input "rebel-launcher/target/release/$file" "$GITHUB_SHA" "$ATOMIC_RELEASE_BUILD" "$RUNNER_OS" | tee "suite-${{ matrix.suite }}.json"
+      - name: Retain per-suite checksum proof for the final cross-platform gate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proven-${{ runner.os }}-${{ matrix.suite }}-${{ github.sha }}
+          path: suite-${{ matrix.suite }}.json
+          if-no-files-found: error
+          retention-days: 5
       - name: Copy only the tested Windows executable (no release or stable update)
         if: success() && matrix.suite == 'survival' && runner.os == 'Windows'
         shell: pwsh
@@ -470,7 +628,15 @@ jobs:
           name: internal-tested-input-${{ github.sha }}
           path: playtest/
       - name: Re-check artifact name, source, build, binary signature, hash and size
-        run: python3 -B .github/atomic_test_binary264.py playtest "$GITHUB_SHA" 2641706
+        run: python3 -B .github/atomic_test_binary264.py playtest "$GITHUB_SHA" 2641707
+      - name: Gather all six final game-runtime hashes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: proven-*-*-${{ github.sha }}
+          path: suite-receipts/
+      - name: Require six real post-test receipts, with identical bytes per platform
+        shell: bash
+        run: python -B .github/atomic_compare_suites264.py suite-receipts playtest "$GITHUB_SHA" 2641707
       - name: Keep only the single tested EXE for private user review
         uses: actions/upload-artifact@v4
         with:

@@ -303,7 +303,7 @@ def check_placed_ray(nav,cell):
 def ray_box(eye, direction, cell, inset=0.):
     """Near/far distances to an actual voxel box within creative reach."""
     assert 0. <= inset < .5
-    near,far=0.,6.
+    near,far=0.,5.  # target Creative block-interaction reach, not the former six
     for e,d,n in zip(eye,direction,cell):
         if abs(d)<1e-8:
             if not n+inset<e<n+1.-inset:return None
@@ -345,7 +345,7 @@ def check_ray_misses_original(nav, cell, label="creative-evicted-edit-returned")
     p=nav.pose(); eye=(p[0],p[1]+1.62,p[2])
     delta=tuple(c+.5-e for c,e in zip(cell,eye))
     distance=math.sqrt(sum(d*d for d in delta))
-    assert distance<5.4,("return not close enough to verify removed cell",p,cell)
+    assert distance<5.,("return not close enough to verify removed cell",p,cell)
     nav.aim(math.atan2(delta[0],-delta[2]), math.atan2(delta[1],math.hypot(delta[0],delta[2])))
     p=nav.pose()
     interior,returned=verify_removed_sight(p,cell)
@@ -364,7 +364,7 @@ def observe_near_return_ray(p, cell):
     assert hit==(MISS,MISS,MISS) or min(hit)>MISS,("incomplete live ray",p)
     eye=(p[0],p[1]+1.62,p[2]);yaw,pitch=p[3:5]
     direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
-    assert math.dist(eye,tuple(c+.5 for c in cell))<5.4,("actual viewpoint outside existing return bound",p,cell)
+    assert math.dist(eye,tuple(c+.5 for c in cell))<5.,("actual viewpoint outside existing return bound",p,cell)
     try:
         interior,returned=verify_removed_sight(p,cell)
         return {"removed_interior_entry_exit":interior,"visible_voxel_entry_exit":returned}
@@ -416,7 +416,7 @@ def check_near_removed_from_independent_view(nav, cell, label="creative-evicted-
     def inspect(desired):
         p=_fresh_sight(nav);eye=(p[0],p[1]+1.62,p[2])
         delta=tuple(c+.5-e for c,e in zip(cell,eye))
-        if math.sqrt(sum(d*d for d in delta))>=5.4:
+        if math.sqrt(sum(d*d for d in delta))>=5.:
             attempts.append({"desired_feet":desired,"actual_sight":p,
                              "retry":"actual viewpoint outside existing bound; no ray credited"})
             return None
@@ -474,8 +474,8 @@ def far_natural_target(p, placed, require_interior=True):
     eye=(p[0],p[1]+1.62,p[2])
     delta=tuple(c+.5-e for c,e in zip(cell,eye))
     # In ordinary creative flight mine below feet from outside the player
-    # body; six-block reach and the later 5.4 margin both remain strict.
-    if not 1.0 < p[1]-cell[1] or math.sqrt(sum(d*d for d in delta))>=5.4:return None
+    # body; real ray within 5 blocks; keep target center closer than that.
+    if not 1.0 < p[1]-cell[1] or math.sqrt(sum(d*d for d in delta))>=5.:return None
     yaw,pitch=p[3:5]
     direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
     interior=ray_box(eye,direction,cell,.07)
@@ -538,7 +538,8 @@ def creative(gui,win,log,out,win32,nav):
     flight_mark=len(log())
     origin=tile(cell)
     nav.aim(0.,-.4)
-    if not frame(nav)["flying"]:nav.press("f")
+    assert not frame(nav)["flying"], "ordinary Creative unexpectedly begins in flight"
+    flight=sibling("atomic_flight_input264").toggle(nav,"space",False)
     nav.wait(lambda:(r:=latest(log())) and r["flying"],"ordinary creative flight control did not activate",20)
     move_axis(nav,1,max(before_edit[1]+26.,55.),1.2,65)
     nav.aim(0.,-.4)
@@ -626,8 +627,8 @@ def creative(gui,win,log,out,win32,nav):
     assert nav.reopens==4,("all four ordinary save/reopen transactions are required",nav.reopens)
     events=lifecycle(log())
     # Preserve granular independent proof even if the strict reversal check fails.
-    report={"route":"ordinary Creative native F (existing flight), physical movement, Save & Reopen",
-            "edit":cell,"edit_column":origin,"initial_save":initial_save,
+    report={"route":"ordinary Creative two physical Jump edges, physical movement, Save & Reopen",
+            "flight_enable":flight,"edit":cell,"edit_column":origin,"initial_save":initial_save,
             "positive":positive,"negative":negative,"returned":returned,"return_ray":ray,
             "far_placed_wood":placed,"far_placed_column":tile(placed),"far_placed_pose":placed_pose,
             "far_placed_return_frame":far_returned,"far_placed_return_ray":placed_ray,
@@ -698,6 +699,22 @@ def _test_survival_roof_feedback():
     assert _roof_entry_cue((5.300000190734863,2.0,2.8457882404327393))
     assert _roof_entry_cue((5.519136905670166,2.166109085083008,2.80814790725708))
 
+def repeated_native_arcs(ticks,jump):
+    starts=[i for i,t in enumerate(ticks) if t["started"]]
+    ends=[i for i,t in enumerate(ticks) if t["landed"]]
+    assert len(starts)>=2 and len(ends)>=2,("held Jump never produced two distinct complete grounded jumps",starts,ends)
+    records=[]
+    for i in starts:
+        j=next((e for e in ends if e>i),None)
+        assert j is not None,("accepted jump lacks actual landing",i,ends)
+        assert ticks[i]["held"] and (i==starts[0] or not ticks[i]["edge"]),("repeated lift must not depend on new press",i,ticks[i])
+        assert type(ticks[i]["tick"]) is int and ticks[i]["cooldown"]==10,ticks[i]
+        seq=ticks[i:j+1]
+        assert all(b["tick"]-a["tick"]==1 for a,b in zip(seq,seq[1:])),("lost logical tick within arc",i,j)
+        records.append({"start":ticks[i]["tick"],"land":ticks[j]["tick"],"scalar":jump.validate_arc(seq,stationary=True)})
+    assert all(b["start"]>a["land"] and b["start"]-a["start"]>=10 for a,b in zip(records,records[1:]))
+    return records
+
 def survival(gui,win,log,out,win32,nav):
     out=Path(out);nav.capture_menus=True
     jump=sibling("atomic_dry_jump_contract264")
@@ -710,13 +727,18 @@ def survival(gui,win,log,out,win32,nav):
         time.sleep(2.6)
     finally:
         nav.release()
-    time.sleep(.6)
+    time.sleep(1.45)  # allow a final lift near keyup to finish; does not lengthen the hold
     ticks=jump.read_rows(log()[mark:],jump.TICK)
     starts=[i for i,t in enumerate(ticks) if t["started"]]
     ends=[i for i,t in enumerate(ticks) if t["landed"]]
-    assert starts and ends,"no actual held-space powered jump landed"
-    assert starts[0]==0 and ends[0]>starts[0]
-    first=jump.validate_arc(ticks[:ends[0]+1],stationary=True)
+    arcs=repeated_native_arcs(ticks,jump)
+    first=arcs[0]["scalar"]
+    assert not any(r["flying"] for r in json_rows(log()[mark:],PREFIX)), "Survival hold enabled flight"
+    # Two separate real rising edges, not just one long repeat.
+    double_at=len(log());nav.press("space",.06);nav.press("space",.06);time.sleep(1.1)
+    dshown=list(json_rows(log()[double_at:],PREFIX));assert len(dshown)>=4 and all(not r["flying"] for r in dshown)
+    assert not any(r["flying_after"] for r in json_rows(log()[double_at:],"Atomic stream flight:"))
+    assert any(r["started"] for r in jump.read_rows(log()[double_at:],jump.TICK)), "double-tap never reached Survival player input"
     pointer=[line for line in log()[mark:].splitlines() if line.startswith("Atomic native pointer edge: ") and
              "left_pressed=true" in line and "bind_attack_down=true" in line and "active=true" in line]
     assert pointer, "actual held attack edge not observed"
@@ -743,7 +765,7 @@ def survival(gui,win,log,out,win32,nav):
     saved=save(nav,target)
     report={"route":"ordinary Survival seed 2, held Space + Attack, natural log removal, Save & Reopen",
             "held_space_duration_s":2.6,"accepted_starts":starts,"actual_landings":ends,
-            "first_jump_scalar":first,"native_pointer":pointer,"repeat_parity":"not compared to Java",
+            "first_jump_scalar":first,"held_complete_arcs":arcs,"survival_double_jump_frames":len(dshown),"native_pointer":pointer,"repeat_parity":"not compared to Java",
             "edited_cell":target,"save":saved,"java_runtime_pair":False}
     (out/"survival-stream-partial.json").write_text(json.dumps(report,indent=2))
     # Attempt the naturally suspended trunk clearance. Collision from positive

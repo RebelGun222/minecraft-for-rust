@@ -94,7 +94,7 @@ macro_rules! actions {($($name:ident:$id:literal),*) => {
 actions! {
  Forward:"forward",Back:"back",Left:"left",Right:"right",Jump:"jump",
  Attack:"attack",Use:"use",Inventory:"inventory",Hot1:"hotbar.1",Hot2:"hotbar.2",Hot3:"hotbar.3",
- Hot4:"hotbar.4",Hot5:"hotbar.5",Hot6:"hotbar.6",Hot7:"hotbar.7",Hot8:"hotbar.8",Hot9:"hotbar.9",Perspective:"togglePerspective"
+ Hot4:"hotbar.4",Hot5:"hotbar.5",Hot6:"hotbar.6",Hot7:"hotbar.7",Hot8:"hotbar.8",Hot9:"hotbar.9",Perspective:"togglePerspective",Sneak:"sneak"
 }
 impl Action {
     pub fn from_id(id: &str) -> Option<Self> {
@@ -138,9 +138,17 @@ impl Action {
             Self::Hot8 => ("Ячейка 8", "Slot 8"),
             Self::Hot9 => ("Ячейка 9", "Slot 9"),
             Self::Perspective => ("Сменить вид", "Toggle perspective"),
+            Self::Sneak => ("Красться", "Sneak"),
         };
         if ru { r } else { e }
     }
+}
+/// A physical action has independent edge and sustained state. A short OS
+/// tap may be pressed=true, down=false before the next simulation tick.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub(crate) struct ActionSample {pub(crate) pressed:bool,pub(crate) down:bool}
+impl ActionSample {
+    pub(crate) fn without_edge(self)->Self{Self{pressed:false,..self}}
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bindings([Button; ACTIONS.len()]);
@@ -177,6 +185,12 @@ impl Bindings {
     }
     pub fn pressed(self, a: Action) -> bool {
         self.get(a).pressed()
+    }
+    pub(crate) fn sample(self,a:Action)->ActionSample{
+        self.sample_with(a,|button|ActionSample{pressed:button.pressed(),down:button.down()})
+    }
+    pub(crate) fn sample_with(self,a:Action,read:impl FnOnce(Button)->ActionSample)->ActionSample{
+        let button=self.get(a);if button==Button::None{ActionSample::default()}else{read(button)}
     }
     pub fn axis(self, p: Action, n: Action) -> f32 {
         (self.down(p) as i32 - self.down(n) as i32) as f32

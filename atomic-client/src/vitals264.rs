@@ -88,22 +88,41 @@ impl Vitals {
         self.advance_slice(player,world,dir,jump,dt.min(0.05));
         if dt>0.05 { self.advance_slice(player,world,dir,false,dt-0.05); }
     }
+    pub(super) fn advance_player_actions(&mut self,player:&mut Player,world:&World,dir:Vec3,jump:crate::controls264::ActionSample,dt:f32){
+        if !world.is_streaming(){self.advance_player(player,world,dir,jump.pressed,dt);return;}
+        if !dt.is_finite()||!(0. ..=2.).contains(&dt){player.suspend_v2_input();return;}
+        let physical=if jump.pressed||jump.down||player.v2_jump_in_progress(){dt}else{dt.min(0.1)};
+        if dt>physical{player.advance_v2_idle_clock(dt-physical);}
+        let mut remaining=f64::from(physical);let mut first=true;let mut starts=0u8;
+        if remaining==0. {player.tick_survival_actions(world,dir,jump,0.);}
+        while remaining>0. {
+            let slice=remaining.min(0.05);remaining=(remaining-slice).max(0.);
+            let before=player.position();
+            let jumped=player.tick_survival_actions(world,dir,if first{jump}else{jump.without_edge()},slice as f32);
+            starts=starts.saturating_add(jumped);first=false;
+            self.observe_player_motion(player,world,before,jumped);
+        }
+        player.set_v2_frame_jump_receipt(starts>0);
+    }
     fn advance_slice(&mut self,player:&mut Player,world:&World,dir:Vec3,jump:bool,dt:f32) {
         let before=player.position();
         let ground=dry_grounded(player,world);
         player.tick_ordinary(world, dir,jump,dt);
-        let after=player.position();
-        let delta=after-before;
+        let delta=player.position()-before;
+        let jumped=jump && ground && delta.y>0.001;
+        #[cfg(feature="candidate-dry-jump264")]
+        let jumped=player.dry_candidate_jump_started().unwrap_or(jumped);
+        self.observe_player_motion(player,world,before,u8::from(jumped));
+    }
+    fn observe_player_motion(&mut self,player:&Player,world:&World,before:Vec3,jumps:u8){
+        let after=player.position();let delta=after-before;
         // The current movement has no fluid physics. Exclude water/lava
         // overlap and recovery flight rather than claiming wet fall parity.
         if player.flying || liquid(world,before) || liquid(world,after)
             || delta.length()>3.0 {
             self.fall_distance=0.;return;
         }
-        let jumped=jump && ground && delta.y>0.001;
-        #[cfg(feature="candidate-dry-jump264")]
-        let jumped=player.dry_candidate_jump_started().unwrap_or(jumped);
-        if jumped { self.exhaust(0.05); }
+        for _ in 0..jumps {self.exhaust(0.05);}
         if delta.y<0. {self.fall_distance+=f64::from(-delta.y);}
         if dry_grounded(player,world) {
             let distance=std::mem::take(&mut self.fall_distance);

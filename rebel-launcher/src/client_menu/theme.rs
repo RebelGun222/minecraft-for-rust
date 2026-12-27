@@ -255,6 +255,14 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
     }
     let label = row.visible_label(l);
     let detail = row.visible_status(l);
+    if matches!(row.action,Some(super::model::Action::KeyChange(_))){
+        let label_x=layout.point(45.,0.).x;
+        let caption_size=size_to_fit(&fonts.ui,label,12.8*k,224.*k);
+        text(&fonts.ui,label,label_x,c.y+4.2*k,caption_size,Theme::FG);
+        let warning=detail.starts_with("[ ");
+        center(&fonts.ui,detail,c,12.*k,r.w-8.*k,if warning{Color::from_hex(0xffcf50)}else{fg});
+        return;
+    }
     if matches!(row.action,Some(super::model::Action::Named(_))){
         // A list entry uses the save's actual display name and mode, with
         // the 26.4 gray hover outline rather than a separate Play button.
@@ -489,6 +497,23 @@ pub fn render(
     let tip=icon_tooltip(rows,layout,mouse_position().into(),state.focus,lang);
     let drawn_rect=tip.as_ref().map(|tip|draw_icon_tooltip(&fonts.ui,layout,tip));
     queue_probe(page,lang,layout,rows,state.focus,tip.as_ref().zip(drawn_rect));
+}
+
+// Headings and scroll position are non-interactive: no fake buttons enter
+// the hit-test or receipts. Both use exactly the geometry of the visible rows.
+pub(super) fn binding_sections(fonts:&Fonts,layout:&Layout,sections:&[super::bindings::Section],offset:usize,count:usize,visible:usize,area:Rect){
+    let k=layout.scale;
+    for section in sections {
+        let p=layout.point(240.,section.y);
+        center(&fonts.ui,section.label,p,11.6*k,400.*k,Theme::MUTED);
+    }
+    let track=layout.rect(Rect::new(441.,area.y,3.,area.h));
+    if count>visible {
+        draw_rectangle(track.x,track.y,track.w,track.h,Theme::DISABLED);
+        let h=track.h*visible as f32/count as f32;
+        let y=track.y+(track.h-h)*offset as f32/(count-visible) as f32;
+        draw_rectangle(track.x,y,track.w,h,Theme::MUTED);
+    }
 }
 
 thread_local! {

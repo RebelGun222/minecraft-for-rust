@@ -216,6 +216,12 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 disabled(m,world_options_ids[:-1])
                 assert m.control('worldoptions.done').enabled
                 at=panel.mark();gui.press('Escape');panel.wait('pause',after=at)
+                # Escape above is retained. Prove a click on Done
+                # independently instead of treating "enabled" as completed.
+                panel.open('pause','pause.world_options','worldoptions')
+                after=panel.open('worldoptions','worldoptions.done','pause')
+                assert after.control('pause.resume').enabled
+                menu_picture('pause','world-options-done-clicked',('pause.resume','pause.world_options'))
             def actual_online_options(origin):
                 panel.open('settings','settings.online','online')
                 menu_picture('online',origin+'-online',('online.done',))
@@ -301,7 +307,20 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert title_ru.language=='ru',('expected clean-profile Russian menu',title_ru.language)
                 at=panel.mark();gui.press('Escape')
                 title_contract(panel.current());no_intermediate_screen(at,('solo','create'))
-                # Next ordinary title action proves Escape did not close the window.
+                # This used to be proved as a hover only. Verify the actual
+                # icon navigates, changes a persistent preference and returns
+                # to the *title*, never to an unrelated Settings screen.
+                panel.open('title','title.language','language',language='ru')
+                menu_picture('language','title-language-icon-open-ru',('language.ru','language.en','language.done'))
+                at=panel.click('language','language.en');panel.wait('language',after=at,language='en')
+                assert options()['language']=='en'
+                panel.open('language','language.done','title',language='en')
+                title_contract(menu_picture('title','title-language-icon-en',title_ids))
+                panel.open('title','title.language','language',language='en')
+                at=panel.click('language','language.ru');panel.wait('language',after=at,language='ru')
+                assert options()['language']=='ru'
+                panel.open('language','language.done','title',language='ru')
+                title_contract(menu_picture('title','title-language-icon-ru-restored',title_ids))
                 panel.open('title','title.accessibility','accessibility',language='ru')
                 default_access=menu_picture('accessibility','title-accessibility-ru',('accessibility.view_bobbing','accessibility.done'))
                 assert default_access.control('accessibility.view_bobbing').detail=='Вкл.'
@@ -808,7 +827,9 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                          'language_roundtrip':['ru','en','ru','en'],'graphics_scale_roundtrip':[100,115,85,100],
                          'inventory_bind_roundtrip':['e','i','e'],'view_bobbing':[True,False,True],'normal_f7_hidden_toggle':False,
                          'empty_armor_hover_receipts':hover_receipts,'live_world_view_receipts':[live_ru,live_en],'native_reopens':nav.reopens,
-                         'saved_world_version':saved['version'],'managed_worlds':world_manage,'frames':panel.proofs,
+                         'saved_world_version':saved['version'],'managed_worlds':world_manage,
+                         'additional_normal_actions':{'title.language':'physical RU -> EN -> title -> RU -> title with persisted options',
+                         'worldoptions.done':'physical click returns to pause; distinct from Escape'},'frames':panel.proofs,
                          'container_frames':container_evidence.proofs}
                 (out/'menu-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
                 print('Native ordinary menu route',json.dumps(receipt,ensure_ascii=True),flush=True)

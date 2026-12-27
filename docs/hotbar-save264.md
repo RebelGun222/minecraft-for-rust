@@ -1,0 +1,25 @@
+# V2 hotbar state, independent donor contract
+The MIT VoxelCraft commit [4ac206015d13bf7475ecbd3648a648ca767d7bae](https://github.com/jtbirdsell/voxelcraft/tree/4ac206015d13bf7475ecbd3648a648ca767d7bae) is the contract donor, not a binary or Java-world parity claim:
+- [src/persistence.rs:448–478](https://github.com/jtbirdsell/voxelcraft/blob/4ac206015d13bf7475ecbd3648a648ca767d7bae/src/persistence.rs#L448-L478) writes the actual session's selected index and occupied inventory slots/item/count/durability.
+- [543–585](https://github.com/jtbirdsell/voxelcraft/blob/4ac206015d13bf7475ecbd3648a648ca767d7bae/src/persistence.rs#L543-L585) restores selected, clears preset inventory, restores occupied slots. Atomic's fixed nine-entry array includes all empty positions explicitly. Different positions may legitimately contain the same item.
+- [src/app.rs:282–298](https://github.com/jtbirdsell/voxelcraft/blob/4ac206015d13bf7475ecbd3648a648ca767d7bae/src/app.rs#L282-L298) saves the real session inventory; [2649–2664](https://github.com/jtbirdsell/voxelcraft/blob/4ac206015d13bf7475ecbd3648a648ca767d7bae/src/app.rs#L2649-L2664) loads it on opening a world.
+
+Atomic retains its own JSON, stable admitted registry identities and atomic save writer. For V2 Creative only, `creative_hotbar` holds selected 0–8 and nine nullable registry identities; e.g. actual legacy oak log maps to `minecraft:oak_log` and registered custom concrete to `minecraft:black_concrete`. An unadmitted identity such as oak planks (explicitly excluded from the registered Creative expansion) is rejected rather than silently substituted. Legacy/Saved V1 worlds remain unchanged. For V2 Survival only, `selected_hotbar` joins the existing authoritative nine `slots` (items/count/wear untouched). Missing optional fields restore old defaults; an unchanged default does not add a field. Explicit null, duplicate fields, wrong arity, unknown IDs, malformed values and out-of-range indices are rejected before replacement. The existing durable atomic save path is retained; a rejected prior save is not overwritten.
+
+Local RED: two positive round-trip cases against the unchanged reader failed because `creative_hotbar` and `selected_hotbar` were unknown. Local GREEN: five tests passed in optimized Linux including actual UI snapshot state round-trip, exact slots/count/wear, absent defaults, malformed rollback, and byte-identical V1 saves. A repeated item in distinct slots is valid; duplicate field/slot indices are not.
+
+The opt-in `ATOMIC_TEST_HOTBAR=1` diagnostic is only a read-only post-present snapshot of actual native draw selections/slots/held label. No native GUI run or Java parity is claimed by these tests.
+
+## Creative label identity and native acceptance
+The supplied official Java 26.4 Russian language dictionary was verified against SHA-1 `6daa46d0e8f5cbaa19d34002cb291ffc48a2a220` ([asset](https://resources.download.minecraft.net/6d/6daa46d0e8f5cbaa19d34002cb291ffc48a2a220)). All 16 legacy material block keys and Russian labels in [hotbar-labels264.tsv](hotbar-labels264.tsv) match that source exactly. The actual Creative default grass surface is `minecraft:grass_block` (Дёрн / Grass Block); the oak bark/end log is `minecraft:oak_log` (Дубовое бревно / Oak Log). They are not renamed to unrelated blocks. The 16 actual registry item identities are independently checked in the Rust tests. English display names use the corresponding conventional block names; no independent EN asset extraction is claimed. Existing practice/debug strings and ordinary Survival inventory-label translation are not globally changed.
+
+Label RED: unchanged Creative legacy Grass returned "Grass" rather than "Grass Block." The new regression verifies all 16 exact Russian strings, English labels, and registered identities. Native receipt snapshots the already drawn bar before subsequent overlay mutations and publishes only after actual presentation.
+
+Suggested native runner commands (ordinary UI, focused window; no local native run claimed):
+```
+python -B .github/atomic_hotbar_native264.py --self-test
+python -B .github/atomic_hotbar_native264.py <EXE> evidence/hotbar-creative --route creative
+python -B .github/atomic_hotbar_native264.py <EXE> evidence/armor --route survival
+python -B .github/atomic_hotbar_native264.py <EXE> evidence/hotbar-legacy --route legacy
+```
+On Linux wrap each native command in the existing Xvfb invocation. The Survival command **replaces**, rather than duplicates, the existing earned armor route; original armor report keys/PNG artifacts remain, plus `hotbar_cold_process`. Actual title Quit waits for old client PID exit, starts a different ordinary client PID on the same disposable profile, selects the real saved world, and checks the untouched restored selection/slots/held state before any further keyboard input. An optional physical label refresh is independently identified. The historical V1 fixture is copied into a separate temporary profile with its exact source digest and expected legacy default behavior; existing source bytes are never altered.

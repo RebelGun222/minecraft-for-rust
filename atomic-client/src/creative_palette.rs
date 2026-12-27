@@ -377,7 +377,7 @@ impl Selection {
     }
     pub(crate) fn label(self, russian: bool) -> String {
         match self {
-            Self::Legacy(kind) => kind.label().to_string(),
+            Self::Legacy(kind) => kind.creative_label(russian).to_owned(),
             Self::Shared(cube) => {
                 let path = cube
                     .atomic_key()

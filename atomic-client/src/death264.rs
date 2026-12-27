@@ -145,7 +145,7 @@ impl Survival {
             spawn[2] as f32 + 0.5,
         );
         world.terrain.as_mut()?.recenter_for_teleport(feet.to_array()).ok()?;
-        let p = Player::at_world_spawn(world, feet).unwrap_or_else(|| Player::spawn(world));
+        let p = Player::at_world_spawn(world, feet).unwrap_or_else(|| Player::spawn_survival(world));
         let t = world.terrain.as_mut()?;
         t.pose = None;
         let (yaw, pitch) = crate::exploration264::opening_angles(world, p.eye());

@@ -97,6 +97,8 @@ struct Save {
     version: u8,
     world: WorldDoc,
     slots: [Option<Stack>; SLOT_COUNT],
+    #[serde(default, skip_serializing_if="Option::is_none", deserialize_with="crate::hotbar_save264::nonnull_optional")]
+    selected_hotbar:Option<u8>,
     #[serde(default, skip_serializing_if = "empty_storage")]
     storage: [Option<Stack>; STORAGE_COUNT],
     #[serde(default, skip_serializing_if = "crate::armor264::empty")]
@@ -130,6 +132,7 @@ struct MiningProgress {
 
 pub(crate) struct Survival {
     pub slots: [Option<Stack>; SLOT_COUNT],
+    selected_hotbar:Option<u8>,
     pub(crate) storage: [Option<Stack>; STORAGE_COUNT],
     pub(crate) equipped: crate::armor264::ArmorSlots,
     pub drops: Vec<Drop>,
@@ -157,9 +160,18 @@ pub(crate) struct Survival {
 }
 
 impl Survival {
+    pub(crate) fn selected_slot(&self)->usize {usize::from(self.selected_hotbar.unwrap_or(0))}
+    pub(crate) fn has_saved_selected(&self)->bool {self.selected_hotbar.is_some()}
+    pub(crate) fn remember_selected(&mut self,world:&World,selected:usize) {
+        assert!(selected<SLOT_COUNT);
+        if world.is_streaming() && !self.practice && (selected!=0 || self.selected_hotbar.is_some()) {
+            self.selected_hotbar=Some(selected as u8);
+        }
+    }
     pub fn new() -> Self {
         Self {
             slots: [None; SLOT_COUNT],
+            selected_hotbar:None,
             storage: [None; STORAGE_COUNT],
             equipped: [None; 4],
             drops: vec![],
@@ -277,6 +289,11 @@ impl Survival {
         if self.vitals_dead() { return; }
         if let Some(v)=&mut self.vitals { v.advance_player(player,world,dir,jump,dt); }
         else { player.tick_ordinary(world,dir,jump,dt); }
+    }
+    pub(crate) fn advance_vitals_player_actions(&mut self,player:&mut crate::movement::Player,world:&World,dir:macroquad::prelude::Vec3,jump:crate::controls264::ActionSample,dt:f32){
+        if self.vitals_dead(){return;}
+        if !world.is_streaming(){self.advance_vitals_player(player,world,dir,jump.pressed,dt);return;}
+        if let Some(v)=&mut self.vitals{v.advance_player_actions(player,world,dir,jump,dt);}else{player.tick_survival_actions(world,dir,jump,dt);}
     }
     pub(crate) fn vitals_dead(&self)->bool {
         self.vitals().is_some_and(|v|v.health<=0.)
@@ -1472,6 +1489,7 @@ impl Survival {
                 world.document()
             },
             slots: self.slots,
+            selected_hotbar:self.selected_hotbar,
             storage: self.storage,
             drops: self.drops.clone(),
             equipped: self.equipped,
@@ -1664,6 +1682,7 @@ impl Survival {
         let ore_geology=matches!(d.version,15|16)&&!practice;
         let geology=matches!(d.version,14|15|16|17)&&!practice;
         if !valid_version || (d.world.terrain.is_some()!=exploration)
+            || d.selected_hotbar.is_some_and(|i|!exploration||terrain_version!=2||usize::from(i)>=SLOT_COUNT)
             || (!crate::armor264::empty(&d.equipped) && (!exploration || d.vitals.is_none() || !crate::armor264::valid(&d.equipped)))
             || d.life.as_ref().is_some_and(|l| !exploration || d.vitals.is_none_or(|v| !l.valid(v.view().health==0.,terrain_version) || v.view().health==0. && (d.experience_total!=0 || d.slots.iter().chain(&d.storage).chain(&d.equipped).any(Option::is_some))))
             || d.vitals.is_some_and(|v|!exploration || !v.valid())
@@ -1777,6 +1796,7 @@ impl Survival {
             world,
             Self {
                 slots: d.slots,
+                selected_hotbar:d.selected_hotbar,
                 storage: d.storage,
                 drops: d.drops,
                 equipped: d.equipped,

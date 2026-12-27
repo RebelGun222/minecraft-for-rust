@@ -38,10 +38,10 @@ pub fn config() -> Conf {
 // Read-only downward sweep using the same actual body/shape collision
 // provider as movement; do not infer grounded from a block ID or coordinates.
 pub(crate) fn dry_grounded(player: &Player, world: &crate::World) -> bool {
-    !player.flying
-        && player.body().is_some_and(|b| {
-            crate::geometry::resolve::resolve(world, &b, [0., -0.001, 0.], false, 0.)[1] > -0.00005
-        })
+    !player.flying && dry_grounded_flying(player,world)
+}
+pub(crate) fn dry_grounded_flying(player:&Player,world:&crate::World)->bool{
+    player.body().is_some_and(|b|crate::geometry::resolve::resolve(world,&b,[0.,-0.001,0.],false,0.)[1]>-0.00005)
 }
 
 /// Single ordinary selection shared by the rendered frame and headless replays.
@@ -1138,7 +1138,7 @@ pub async fn play_with_profile(
     let mut notice=crate::hud_hybrid264::Notice::default();
     let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
     let mut geometry = app::SceneMesh::new(&world, &textures);
-    let mut player = Player::for_opened_world(&world);
+    let mut player = Player::for_opened_survival_world(&world);
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
     let mut captured = !practice && return_to_client && !state.awaiting_respawn();
     let mut debug_overlay=false;
@@ -1153,8 +1153,8 @@ pub async fn play_with_profile(
         }
     }
     let mut grid = ReservedGrid::default();
-    let mut selected = 0;
-    let mut last_selection = None;
+    let mut selected=state.selected_slot();
+    let mut last_selection=state.has_saved_selected().then(get_time);
     let mut tick_carry = 0_f64;
     let mut previous_vitals=state.vitals();
     let mut previous_food_frame=None;
@@ -1166,6 +1166,8 @@ pub async fn play_with_profile(
     motion.apply_view(view);
     let gui_probe = std::env::var("ATOMIC_GUI_PROBE").as_deref() == Ok("1");
     let mut previous_container=None;
+    let hotbar_probe=gui_probe&&std::env::var("ATOMIC_TEST_HOTBAR").as_deref()==Ok("1");
+    let mut previous_hotbar=None;
     let geo_world = !practice && world.deep_geology;
     let mut seed_label=world.terrain.as_ref().map(|t| if view.russian&&ui_font.is_some(){format!("Мир Atomic · сид {}",t.seed())}else{format!("Atomic world · seed {}",t.seed())});
     let mut previous_view=None;
@@ -1221,7 +1223,7 @@ pub async fn play_with_profile(
                 if let Some((p,y,a))=state.respawn(&mut world) {
                     match state.save(&world,&path) {
                         Ok(())=>{
-                            player=p; yaw=y; pitch=a; selected=0; tick_carry=0.; world_clock=WorldClock::default(); message.clear();
+                            player=p; yaw=y; pitch=a; selected=state.selected_slot(); tick_carry=0.; world_clock=WorldClock::default(); message.clear();
                             last_selection=None; motion.reset(player.position(),yaw,pitch,in_hand(&state,selected));
                             clear_input=true; captured=true; gameplay_pointer.set(true);
                             previous_vitals=state.vitals();dead_since=None;
@@ -1353,7 +1355,8 @@ pub async fn play_with_profile(
             if practice {
                 player.tick(&world, dir, binds.pressed(Bind::Jump), dt);
             } else {
-                state.advance_vitals_player(&mut player,&world,dir,binds.pressed(Bind::Jump),dt);
+                if world.is_streaming(){state.advance_vitals_player_actions(&mut player,&world,dir,binds.sample(Bind::Jump),get_frame_time());}
+                else{state.advance_vitals_player(&mut player,&world,dir,binds.pressed(Bind::Jump),dt);}
                 // Read-only input probe in an opted-in QA world. The GPU may
                 // take longer than an entire synthetic tap between two frames.
                 // Record the actual consumed key and its post-physics feet;
@@ -1368,6 +1371,7 @@ pub async fn play_with_profile(
                 }
             }
         }
+        if world.is_streaming() && !(captured&&!switched&&!e) {player.suspend_v2_input();}
         geometry.poll(&mut world,&textures,player.position().to_array());
         // Multi-tick hitches may contain the exact -20/reset boundary.
         // When tracing, retain each real air transition, not a lossy sample
@@ -1509,6 +1513,7 @@ pub async fn play_with_profile(
             );
             if next != selected {
                 selected = next;
+                state.remember_selected(&world,selected);
                 last_selection = Some(get_time());
             }
         }
@@ -1882,6 +1887,13 @@ pub async fn play_with_profile(
                 }
             },
         );
+        // Snapshot the exact bar already submitted, before an inventory
+        // overlay may process its own click and mutate slots for next frame.
+        let hotbar_frame=hotbar_probe.then(||serde_json::json!({
+            "mode":"survival","selected":selected,"slots":state.slots,
+            "held":state.slots[selected],"label":label,"tooltip_visible":label.is_some()&&alpha>0.,
+            "language":if view.russian&&ui_font.is_some(){"ru"}else{"en"}
+        }));
         let mut container_frame=None;
         match menu {
             Some((Overlay::NormalFurnace, _)) => {
@@ -1994,6 +2006,7 @@ pub async fn play_with_profile(
             }
         }
         next_frame().await;
+        if let Some(f)=hotbar_frame {crate::hotbar_save264::publish(&mut previous_hotbar,f);}
         geometry.presented(&world,player.position().to_array(),player.flying);
         if gui_probe {
             #[cfg(feature="candidate-dry-jump264")]

@@ -34,16 +34,8 @@ def menu_context(data,menu,origin):
         assert len(tabs)==1 and tabs[0] in ("game","world","more"),("ambiguous actual Create tab",tabs)
         context["tab"]=tabs[0]
     if menu.screen=="bindings":
-        key_order=("forward","back","left","right","jump","attack","use","inventory",
-                   "hotbar.1","hotbar.2","hotbar.3","hotbar.4","hotbar.5","hotbar.6",
-                   "hotbar.7","hotbar.8","hotbar.9","toggleperspective")
-        observed=[c.id.removeprefix("bindings.key.") for c in menu.controls if c.id.startswith("bindings.key.")]
-        assert observed and all(k in key_order for k in observed),("unknown visible key subscription",observed)
-        start=key_order.index(observed[0])
-        assert tuple(observed)==key_order[start:start+len(observed)],("noncontiguous real key list",observed)
-        context["scroll"]=start
-        context["binding_start"]=start
-        context["offset"]=start
+        from atomic_bindings_contract264 import context as binding_context
+        context.update(binding_context(menu))
     if menu.screen=="solo":
         rows=[c for c in menu.controls if re.fullmatch(r"solo\.world\.\d+",c.id)]
         context["list"]="visible" if rows else "empty"

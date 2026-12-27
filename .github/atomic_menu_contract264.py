@@ -183,7 +183,19 @@ def validate_proofs(proofs,table_paths,*,contexts=None,required_cases=()):
             require(len(selected)==1,f'{screen}: exactly one observed Create tab expected')
             require('tab' not in context or context['tab']==selected[0],f'{screen}: selected tab contradicts context')
             context['tab']=selected[0]
-        active=effective_rows(by_screen[screen],context,screen)
+        if screen=='bindings' and context.get('binding_layout')=='v2':
+            from atomic_bindings_contract264 import expected_controls, verify_pairs
+            try:
+                offset=int(context['offset'])
+                expected=list(expected_controls(lang,offset))
+                verify_pairs(controls,lang,offset)
+            except (AssertionError,KeyError,ValueError) as exc:
+                raise ContractError(f'invalid v2 bindings receipt: {exc}') from exc
+            active=[Row(screen,{},i,key,'keep',source,'donor',
+                        {l:labels[l] for l in ('en','ru')},enabled,f'binding-v2:{i}')
+                    for i,(key,labels,enabled,source) in enumerate(expected)]
+        else:
+            active=effective_rows(by_screen[screen],context,screen)
         visible=[r for r in active if r.decision=='keep']
         require(bool(visible),f'{screen}: no allowed active controls')
         ranks=[r.order for r in visible if r.order is not None]
@@ -236,7 +248,7 @@ def ordinary_cases():
         for screen in ('settings','graphics','controls','accessibility','online','packs'):
             cases.append((screen,{'origin':origin}))
     for origin,offset in (('title',0),('title',2),('pause',0)):
-        cases.append(('bindings',{'origin':origin,'offset':offset}))
+        cases.append(('bindings',{'origin':origin,'offset':offset,'binding_layout':'v2'}))
     cases += [('create',{'tab':'game','worlds':'nonempty','origin':'solo'}),
               ('create',{'tab':'game','worlds':'nonempty','origin':'recreate'}),
               ('create',{'tab':'world','worlds':'nonempty','origin':'recreate'}),
