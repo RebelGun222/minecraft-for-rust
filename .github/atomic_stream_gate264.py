@@ -266,9 +266,39 @@ def edit_creative(nav):
     return list(p[:3]),cell
 
 
+def placement_top_destination(p):
+    # Given an actual native hit, derive only its visible upper face.
+    # The native ray must enter through the top inside the existing 0.07
+    # inset, at real Creative reach. No hidden neighbor or world query.
+    cell=tuple(p[5:])
+    if min(cell)<=MISS or abs(cell[0])<=64:return None
+    eye=(p[0],p[1]+1.62,p[2]);yaw,pitch=p[3:5]
+    direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
+    if direction[1]>=-1e-8:return None
+    t=(cell[1]+1.-eye[1])/direction[1]
+    if not 0.<t<5.:return None
+    if not all(cell[i]+.07<eye[i]+t*direction[i]<cell[i]+.93 for i in (0,2)):return None
+    if ray_box(eye,direction,cell,.07) is None:return None
+    return cell[0],cell[1]+1,cell[2]
+
+
+def placement_body_overlaps(feet,cell):
+    # Actual V2 can_place_in_world bounds (movement.rs LOW/HIGH/EPS and
+    # movement_v2_actions.rs): applies even while flying.
+    lo=(-.3,0.,-.3);hi=(.3,1.8,.3);eps=.00001
+    return all(feet[i]+lo[i]<cell[i]+1-eps and feet[i]+hi[i]>cell[i]+eps for i in range(3))
+
+
+def safe_far_placement(p,row):
+    dest=placement_top_destination(p)
+    if dest is None or not row["flying"] or math.dist(p[:3],row["feet"])>=.10:return None
+    if placement_body_overlaps(row["feet"],dest) or placement_body_overlaps(p[:3],dest):return None
+    return dest
+
+
 def place_far_wood(nav):
-    """Reach an actual natural surface, place via ordinary slot4 & right mouse."""
-    nav.aim(0.,-1.50)
+    """Real natural surface, safe physical approach, slot4 and right mouse."""
+    mark=len(nav.log());nav.aim(0.,-1.50)
     nav.key("shift",True)
     try:
         nav.wait(lambda:(p:=nav.pose()) and min(p[5:])>MISS,
@@ -276,21 +306,61 @@ def place_far_wood(nav):
     finally:
         nav.key("shift",False)
     time.sleep(.35)
-    pose=nav.pose()
-    anchor=tuple(pose[5:])
-    assert abs(anchor[0])>64 and min(anchor)>MISS,("far placement has no actual natural anchor",pose)
+    # Slow software presentation can jump from an out-of-reach view to
+    # actual ground contact in one displayed frame. We must not right-click
+    # the top neighbor intersecting our own body. Use only the witnessed
+    # natural hit as a steering cue and physically re-enable flight after a
+    # real contact. No successful edit inferred from collision rejection.
+    contacts=set();attempts=[];anchor=None;dest=None
+    for _ in range(4):
+        p=_fresh_sight(nav);r=frame(nav)
+        observed=tuple(p[5:])
+        if min(observed)>MISS and abs(observed[0])>64:anchor=observed
+        assert anchor is not None,("far placement has no actual natural anchor",p)
+        if (dest:=safe_far_placement(p,r)) is not None:break
+        attempt={"actual_sight":p,"actual_body":r,"anchor":anchor}
+        if not r["flying"]:
+            contact=ground_contact_for_return(nav.log()[mark:])
+            assert contact and contact["tick"] not in contacts,("unexplained failure to fly during far placement",r,contact)
+            contacts.add(contact["tick"]);nav.release()
+            proof=sibling("atomic_flight_input264").toggle(nav,"space",False)
+            assert frame(nav)["flying"]
+            attempt.update(contact=contact,real_two_edge_enable=proof)
+        try:
+            r=_return_neutral(nav,len(nav.log()))
+            assert overhead_horizontal_region(r,anchor),("observed placement target outside safe vertical corridor",r,anchor)
+            desired=(r["feet"][0],anchor[1]+2.8,r["feet"][2])
+            _descend_return_view(nav,desired,anchor)
+            p=_fresh_sight(nav);r=frame(nav)
+            if not r["flying"]:raise ReturnFlightLost(("grounded after placement approach",r))
+            eye=(p[0],p[1]+1.62,p[2]);delta=tuple(c+.5-e for c,e in zip(anchor,eye))
+            nav.aim(math.atan2(delta[0],-delta[2]),max(-1.53,math.atan2(delta[1],math.hypot(delta[0],delta[2]))))
+            p=_fresh_sight(nav);r=frame(nav)
+            dest=safe_far_placement(p,r)
+            attempt.update(after_sight=p,after_body=r,clear_top_destination=dest)
+            attempts.append(attempt)
+            if dest is not None:anchor=tuple(p[5:]);break
+        except ReturnFlightLost as e:
+            contact=ground_contact_for_return(nav.log()[mark:])
+            assert contact and contact["tick"] not in contacts,("unexplained far placement flight loss",e,contact)
+            attempts.append({**attempt,"contact_after_approach":contact,"retry":"real contact, no placement credited"})
+    assert dest is not None,("no physically clear reachable far placement",attempts,p,r)
     # Select the default native wood hotbar slot; no inventory seeding.
     nav.press("4")
     nav.frame("creative-far-before-placement")
-    mark=len(nav.log())
+    p=_fresh_sight(nav);r=frame(nav)
+    assert safe_far_placement(p,r)==dest and tuple(p[5:])==anchor,("physical pre-click placement changed",p,r,dest)
+    print("Atomic QA far placement approach: "+json.dumps({"attempts":attempts,"anchor":anchor,"destination":dest,
+          "pre_click_sight":p,"pre_click_body":r}),flush=True)
+    edit_mark=len(nav.log())
     nav.mouse("right",True)
     try:
-        rows=nav.wait(lambda:list(json_rows(nav.log()[mark:],EDIT)),
+        rows=nav.wait(lambda:list(json_rows(nav.log()[edit_mark:],EDIT)),
                       "far physical right click did not edit a cell",30)
     finally:
         nav.mouse("right",False)
     placed=tuple(rows[0]["cell"])
-    assert abs(placed[0])>64 and sum(abs(a-b) for a,b in zip(anchor,placed))==1,(anchor,placed)
+    assert placed==dest and abs(placed[0])>64 and sum(abs(a-b) for a,b in zip(anchor,placed))==1,(anchor,placed,dest)
     p=nav.pose();dx,dy,dz=(placed[i]+.5-(p[i]+(1.62 if i==1 else 0.)) for i in range(3))
     p=nav.aim(math.atan2(dx,-dz),math.atan2(dy,math.hypot(dx,dz)),placed)
     assert tuple(p[5:])==placed
@@ -554,20 +624,76 @@ def _approach_overhead_region(nav,cell,transit):
     return _return_neutral(nav,len(nav.log())),feedback
 
 
+def overhead_vertical_band(row,cell):
+    # The top of the ACTUAL feasible Y interval comes from the same existing
+    # strict 5-block eye-to-center distance (eye offset 1.62, center .5).
+    # The lower clearance bound remains y+2.2. This is a steering cue, not
+    # an alternate acceptance criterion: usable_overhead_view still decides.
+    x,_,z=row["feet"]
+    radius=math.hypot(x-cell[0]-.5,z-cell[2]-.5)
+    assert radius<1.5,("vertical correction outside existing horizontal bound",row,cell)
+    return cell[1]+2.2,cell[1]+math.sqrt(25.-radius*radius)-1.12
+
+
+def overhead_height_action(row,cell):
+    if not row["flying"]:raise ReturnFlightLost(("grounded before vertical height correction",row))
+    if usable_overhead_view(row,cell):return None
+    lower,upper=overhead_vertical_band(row,cell)
+    if row["feet"][1]<lower:return "space"
+    assert row["feet"][1]>=upper-1e-9,("unexpected rejected overhead height",row,cell)
+    return "shift"
+
+
+def _overhead_vertical_step(nav,row,key,cell):
+    # A fresh neutral pose, one *observed* physical displacement, then
+    # immediate key release and two actual stable post-present frames. A
+    # sub-frame key tap cannot establish any movement. Space is also flight
+    # toggle; ensure the previous tap window really expired before another.
+    if key=="space":
+        mark=len(nav.log())
+        time.sleep(.45)
+        row=_return_neutral(nav,mark)
+        if usable_overhead_view(row,cell):return row
+        key=overhead_height_action(row,cell)
+    y=row["feet"][1];mark=len(nav.log())
+    nav.key(key,True)
+    try:
+        def moved():
+            rr=latest(nav.log()[mark:])
+            if rr and not rr["flying"]:raise ReturnFlightLost(("grounded during physical height correction",rr))
+            return rr if rr and ((rr["feet"][1]-y) if key=="space" else (y-rr["feet"][1]))>.02 else None
+        first=nav.wait(moved,"no actual vertical displacement in overhead correction",5)
+    finally:
+        nav.key(key,False)
+    stop=_return_neutral(nav,len(nav.log()))
+    print("Atomic QA overhead height: "+json.dumps({"cell":cell,"key":key,"before":row,"first_displacement":first,
+          "after_release":stop,"usable":usable_overhead_view(stop,cell)}),flush=True)
+    return stop
+
+
 def _descend_return_view(nav,desired,cell):
-    # Stop near the high edge of a genuine reachable view, not an exact
-    # decimal y coordinate. The strict final body/ray check decides success.
+    # On loaded native Win32 (CI 52162115973) a full final Shift frame after
+    # crossing a low nominal setpoint overshot y+2.2 on three attempts.
+    # Enter near the upper edge of the existing viable corridor instead.
+    # Correct vertical misses only by actual physical motion and release.
+    # No ray is credited here; the same final body and strict ray check runs.
     start=frame(nav)
     if not start["flying"]:raise ReturnFlightLost(("grounded before physical descent",start))
-    if start["feet"][1]>desired[1]+.30:
-        move_axis(nav,1,desired[1]+.25,.20,65,require_flight=True)
-    r=_return_neutral(nav,len(nav.log()))
-    # If the first coarse descent is a bit high, only correct by real
-    # physical key feedback. Never descend farther merely for exact pose.
-    if not usable_overhead_view(r,cell) and r["feet"][1]>cell[1]+3.1:
-        move_axis(nav,1,desired[1],.24,35,require_flight=True)
+    lower,upper=overhead_vertical_band(start,cell)
+    if start["feet"][1]>=upper:
+        first=move_axis(nav,1,upper-.12,.10,65,require_flight=True)
         r=_return_neutral(nav,len(nav.log()))
+        print("Atomic QA overhead descent: "+json.dumps({"cell":cell,"desired":desired,"band":[lower,upper],
+              "before":start,"first_crossing":first,"after_release":r,"usable":usable_overhead_view(r,cell)}),flush=True)
+    else:r=_return_neutral(nav,len(nav.log()))
+    for _ in range(4):
+        key=overhead_height_action(r,cell)
+        if key is None:return r
+        r=_overhead_vertical_step(nav,r,key,cell)
+    # On a persistent physical miss the caller still rejects and retries a
+    # different actual viewpoint; no relaxation of the acceptance bounds.
     return r
+
 
 def _return_axis(nav,axis,target,tolerance=.40):
     # The same 260 s cardinal travel ceiling as the former return_near.
@@ -589,7 +715,73 @@ def _return_axis(nav,axis,target,tolerance=.40):
     return r
 
 
-def inspect_return_overhead(nav,cell,elevation,*,placed,label,flight_mark):
+def origin_ascent_witness(rows, cell):
+    """Only actual same-column native ascent, with an actually reachable above-hole body."""
+    rows=[r for r in rows if r["flying"]]
+    assert rows, "no physically presented origin ascent"
+    first=rows[0]["feet"]
+    assert all(abs(r["feet"][i]-first[i])<.025 for r in rows for i in (0,2))
+    gy=[r["feet"][1] for r in rows]
+    assert max(gy)-min(gy)>20. and all(b+.002>=a for a,b in zip(gy,gy[1:])), "not a vertical escape corridor"
+    views=[r for r in rows if usable_overhead_view(r,cell)]
+    if not views:return None  # The original general native viewpoints are still available.
+    cx,cz=math.floor(first[0]),math.floor(first[2])
+    if not all(.30 < v < .70 for v in (first[0]-cx,first[2]-cz)):return None
+    witness=min(views,key=lambda r:abs(r["feet"][1]-cell[1]-3.05))
+    return {"ascent_observations":len(rows),"native_xz":[first[0],first[2]],"column":[cx,cz],
+            "low_y":min(gy),"high_y":max(gy),"observed_view":witness["feet"]}
+
+
+def shaft_body_safe(p, shaft, cell):
+    # Body width .60: all occupied cells in X/Z identical to the actually
+    # traversed shaft, not just the player's center. The actual ray still
+    # has to pass exactly the SAME existing range/hit/interior validators.
+    cx,cz=shaft["column"]; x,y,z=p
+    return (cx+.301<=x<=cx+.699 and cz+.301<=z<=cz+.699 and
+            math.hypot(x-cell[0]-.5,z-cell[2]-.5)<1.49)
+
+
+def shaft_aimpoint(shaft,cell):
+    cx,cz=shaft["column"];ox,oz=shaft["native_xz"]
+    dx,dz=cell[0]+.5-ox,cell[2]+.5-oz
+    length=math.hypot(dx,dz)
+    return (max(cx+.35,min(cx+.65,ox+.14*dx/max(length,.001))),
+            shaft["observed_view"][1],
+            max(cz+.35,min(cz+.65,oz+.14*dz/max(length,.001))))
+
+
+def shaft_step_heading(dx,dz,last):
+    """Steer using observed native quantum. With equal quanta, a two-leg
+    triangle can reach even substep offsets without oscillating past them."""
+    d=math.hypot(dx,dz); direct=math.atan2(dx,-dz)
+    if last and .001<d<.80*last:return direct+math.acos(d/(2.*last))
+    return direct
+
+
+def align_observed_shaft(nav,shaft,cell,target,transit):
+    result=[];last=None
+    for _ in range(9):
+        r=_return_neutral(nav,len(nav.log()));p=r["feet"]
+        assert p[1]>=transit-1.2
+        if shaft_body_safe(p,shaft,cell):return r,result
+        h=shaft_step_heading(target[0]-p[0],target[2]-p[2],last)
+        nav.aim(h,-.4)
+        mark=len(nav.log());nav.key("w",True)
+        try:
+            def moved():
+                current=latest(nav.log()[mark:])
+                if current and not current["flying"]:raise ReturnFlightLost("ground during measured shaft alignment")
+                return current if current and math.dist((current["feet"][0],current["feet"][2]),(p[0],p[2]))>.02 else None
+            nav.wait(moved,"no physical movement towards origin ascent footprint",5)
+        finally:nav.key("w",False)
+        after=_return_neutral(nav,len(nav.log()))
+        last=math.hypot(after["feet"][0]-p[0],after["feet"][2]-p[2])
+        result.append({"before":p,"after":after["feet"],"heading":h,"measured_step":last})
+        if shaft_body_safe(after["feet"],shaft,cell):return after,result
+    return _return_neutral(nav,len(nav.log())),result
+
+
+def inspect_return_overhead(nav,cell,elevation,*,placed,label,flight_mark,shaft=None):
     # Never replay the old, low side-on placing pose; on 52153028040
     # returning to that pose auto-landed on wood, then walked into a wall.
     # Ascend first at the actual current X/Z, translate at the already
@@ -597,7 +789,11 @@ def inspect_return_overhead(nav,cell,elevation,*,placed,label,flight_mark):
     attempts=[]
     recoveries=[]
     seen_contacts=set()
-    for desired in overhead_return_views(cell):
+    candidates=[(None,p) for p in overhead_return_views(cell)]
+    if shaft is not None:
+        assert not placed
+        candidates.insert(0,(shaft,shaft_aimpoint(shaft,cell)))
+    for observed_shaft,desired in candidates:
         nav.aim(0.,-.4)
         contact=None
         start=frame(nav)
@@ -622,14 +818,20 @@ def inspect_return_overhead(nav,cell,elevation,*,placed,label,flight_mark):
             assert aligned["feet"][1]>=transit-1.2,("horizontal travel not at safe height",aligned,transit)
             aligned=_return_neutral(nav,len(nav.log()))
             heading_feedback=[]
-            if not overhead_horizontal_region(aligned,cell):
-                aligned,heading_feedback=_approach_overhead_region(nav,cell,transit)
-            if not overhead_horizontal_region(aligned,cell):
+            if observed_shaft:
+                aligned,heading_feedback=align_observed_shaft(nav,observed_shaft,cell,desired,transit)
+                ready=shaft_body_safe(aligned["feet"],observed_shaft,cell)
+            else:
+                if not overhead_horizontal_region(aligned,cell):
+                    aligned,heading_feedback=_approach_overhead_region(nav,cell,transit)
+                ready=overhead_horizontal_region(aligned,cell)
+            if not ready:
                 attempts.append({"desired_feet":desired,"actual_feet":aligned["feet"],
                                  "heading_feedback":heading_feedback,"retry":"actual high approach outside safe radial region; no descent"})
                 continue
             _descend_return_view(nav,desired,cell)
             r=settle(nav)
+            if observed_shaft:assert shaft_body_safe(r["feet"],observed_shaft,cell),("left witnessed footprint during purely vertical return",r)
             if not r["flying"]:raise ReturnFlightLost(("grounded after descent",r))
             assert tile(cell) in columns(r) and tile(cell) in columns(r,"mesh_ready"),r
             if not usable_overhead_view(r,cell):
@@ -692,38 +894,117 @@ def far_natural_target(p, placed, require_interior=True):
     return (cell,interior) if interior is not None or not require_interior else None
 
 
-def mine_far_natural(nav, placed, placed_pose):
-    """Continue the authentic +97 wood route with a separate physical mining edit.
+def mining_anchor(p,placed):
+    # Discovery only, from real native sight. A support block may be visible
+    # while grounded; the actual mining contract below still requires flight,
+    # independent signed location, strict body clearance, reach and interior.
+    cell=tuple(p[5:])
+    if min(cell)<=MISS or abs(cell[0])<=64:return None
+    if abs(cell[0]-placed[0])+abs(cell[2]-placed[2])<2:return None
+    return cell
 
-    Focus run 52140978105 actual ground anchors were [97,20,3] (Linux)
-    and [97,20,4] (Windows). Move a few blocks east of the verified wood,
-    before the next +112 worker boundary, and discover the new target by
-    actual live downward sight only. Never read/generate hidden terrain.
-    """
-    nav.aim(0.,-.4)
-    move_axis(nav,1,placed_pose[1]+4.,.35,45)
-    move_axis(nav,0,placed[0]+4.5,.35,45)
+
+def far_mining_discovery(p,row,placed):
+    if not row["flying"]:return "ground-contact"
+    if p and mining_anchor(p,placed) is not None:return "actual-ray"
+    return None
+
+
+def _descend_mining_discovery(nav,placed):
     nav.aim(0.,-1.40)
-    nav.key("shift",True)
+    at=len(nav.log());sight=sibling("atomic_sight264");nav.key("shift",True)
     try:
-        nav.wait(lambda:(p:=nav.pose()) and far_natural_target(p,placed,require_interior=False),
-                 "no separate actual far natural target in reachable downward ray",65)
-    finally:nav.key("shift",False)
+        def detected():
+            text=nav.log()[at:];r=latest(text);p=sight.latest(text)
+            if r and (kind:=far_mining_discovery(p,r,placed)):return p,r,kind
+        return nav.wait(detected,"no independent native far ray or actual ground contact during descent",65)
+    finally:
+        nav.key("shift",False)
+
+
+def _scan_mining_anchor(nav,placed):
+    # A genuine ledge contact may leave the nearly vertical ray looking off
+    # the supporting voxel. Physically scan four steep directions only.
+    for yaw,pitch in ((0.,-1.53),(math.pi,-1.40),(math.pi/2.,-1.40),(3.*math.pi/2.,-1.40)):
+        nav.aim(yaw,pitch);p=_fresh_sight(nav)
+        if mining_anchor(p,placed) is not None:return p
+    return None
+
+
+def mine_far_natural(nav, placed, placed_pose):
+    """One independent natural edit; recover only from observed contact."""
+    nav.aim(0.,-.4)
+    move_axis(nav,1,placed_pose[1]+4.,.35,45,require_flight=True)
+    move_axis(nav,0,placed[0]+4.5,.35,45,require_flight=True)
+    mark=len(nav.log());first_p,first_r,kind=_descend_mining_discovery(nav,placed)
     time.sleep(.35)
-    p=nav.pose(); candidate=far_natural_target(p,placed,require_interior=False)
-    assert candidate,("far natural ray lost after physical descent",p,placed)
-    cell,_=candidate
-    # The near-vertical descending sight may legitimately graze a voxel edge.
-    # Re-aim by native mouse toward the *observed* cell center before mining;
-    # retain the strict 0.07-inset witness, do not broaden geometry tolerance.
-    eye=(p[0],p[1]+1.62,p[2])
-    dx,dy,dz=(c+.5-e for c,e in zip(cell,eye))
-    p=nav.aim(math.atan2(dx,-dz),max(-1.53,math.atan2(dy,math.hypot(dx,dz))))
-    candidate=far_natural_target(p,placed)
-    assert candidate and candidate[0]==cell,("far natural center ray not precisely acquired",p,cell)
+    anchor=mining_anchor(first_p,placed) if first_p else None
+    attempts=[{"discovery":kind,"actual_sight":first_p,"actual_body":first_r}]
+    contacts=set();fallback=False;candidate=None;p=None
+    for _ in range(4):
+        p=_fresh_sight(nav);r=frame(nav)
+        if (seen:=mining_anchor(p,placed)) is not None:anchor=seen
+        attempt={"actual_sight":p,"actual_body":r,"anchor":anchor}
+        if not r["flying"]:
+            contact=ground_contact_for_return(nav.log()[mark:])
+            assert contact and contact["tick"] not in contacts,("unexplained flight loss during far mining",r,contact)
+            contacts.add(contact["tick"])
+            if anchor is None and (seen_p:=_scan_mining_anchor(nav,placed)) is not None:
+                anchor=mining_anchor(seen_p,placed);attempt["physical_support_sight"]=seen_p
+            nav.release();proof=sibling("atomic_flight_input264").toggle(nav,"space",False)
+            assert frame(nav)["flying"]
+            attempt.update(contact=contact,real_two_edge_enable=proof)
+        try:
+            r=_return_neutral(nav,len(nav.log()))
+            if anchor is None:
+                # No invented target. Once only, physically return via the
+                # already witnessed placement pose to its separate eastward
+                # approach and attempt genuine downward discovery again.
+                if fallback:attempts.append(attempt);break
+                fallback=True;nav.aim(0.,-.4)
+                _return_axis(nav,1,placed_pose[1]+4.,.65)
+                _return_axis(nav,0,placed_pose[0],.65)
+                _return_axis(nav,2,placed_pose[2],.65)
+                _return_axis(nav,0,placed[0]+4.5,.65)
+                p,r,kind=_descend_mining_discovery(nav,placed)
+                if p:anchor=mining_anchor(p,placed)
+                attempts.append({**attempt,"retraced_known_placement":placed_pose,"discovery":kind,"actual_after":p})
+                continue
+            if not overhead_horizontal_region(r,anchor):
+                # No arbitrary lateral drift around a new target: the exact
+                # observed ray can be mined as-is only if it already meets
+                # the original strict geometry. Otherwise use one fallback.
+                p=_fresh_sight(nav)
+                if not far_natural_target(p,placed,require_interior=False):
+                    attempts.append({**attempt,"retry":"actual anchor outside safe corridor"});anchor=None;continue
+            elif not far_natural_target(_fresh_sight(nav),placed,require_interior=False):
+                _descend_return_view(nav,(r["feet"][0],anchor[1]+2.8,r["feet"][2]),anchor)
+            p=_fresh_sight(nav);r=frame(nav)
+            if not r["flying"]:raise ReturnFlightLost(("grounded after independent mining approach",r))
+            # Always physically re-aim toward this actual candidate's center.
+            # Retain the existing reach / body / inset predicate.
+            if (seen:=mining_anchor(p,placed)) is not None:anchor=seen
+            eye=(p[0],p[1]+1.62,p[2]);dx,dy,dz=(c+.5-e for c,e in zip(anchor,eye))
+            nav.aim(math.atan2(dx,-dz),max(-1.53,math.atan2(dy,math.hypot(dx,dz))))
+            p=_fresh_sight(nav);r=frame(nav)
+            if not r["flying"]:raise ReturnFlightLost(("grounded while aiming separate mining target",r))
+            candidate=far_natural_target(p,placed)
+            attempts.append({**attempt,"actual_after_sight":p,"actual_after_body":r,"strict_candidate":candidate})
+            if candidate and candidate[0]==anchor and math.dist(p[:3],r["feet"])<.10:break
+            candidate=None
+        except ReturnFlightLost as e:
+            contact=ground_contact_for_return(nav.log()[mark:])
+            assert contact and contact["tick"] not in contacts,("unexplained far mining flight loss",e,contact)
+            attempts.append({**attempt,"contact_after_approach":contact,"retry":"real contact, no mining credited"})
+    assert candidate,("no separate actual far natural target in strict reachable downward ray",attempts)
     cell,interior=candidate
     assert frame(nav)["flying"] and tile(cell) in columns(frame(nav),"mesh_ready")
+    print("Atomic QA far mining approach: "+json.dumps({"attempts":attempts,"candidate":cell,
+          "before_sight":p,"interior":interior}),flush=True)
     nav.frame("creative-far-natural-before-mining")
+    p=_fresh_sight(nav);r=frame(nav);fresh=far_natural_target(p,placed)
+    assert r["flying"] and math.dist(p[:3],r["feet"])<.10 and fresh and fresh[0]==cell,("actual pre-click mining target changed",p,r,cell)
+    cell,interior=fresh
     mark=len(nav.log())
     nav.mouse("left",True)
     try:
@@ -735,7 +1016,7 @@ def mine_far_natural(nav, placed, placed_pose):
     settle(nav)
     immediate=check_ray_misses_original(nav,cell,"creative-far-natural-after-mining")
     return cell,list(p[:3]),{"before_sight":p,"before_interior_entry_exit":interior,
-                             "edit_receipt":edit_row,"immediate_removed_sight":immediate}
+                             "edit_receipt":edit_row,"immediate_removed_sight":immediate,"discovery_attempts":attempts}
 
 
 def creative(gui,win,log,out,win32,nav):
@@ -752,6 +1033,7 @@ def creative(gui,win,log,out,win32,nav):
     flight=sibling("atomic_flight_input264").toggle(nav,"space",False)
     nav.wait(lambda:(r:=latest(log())) and r["flying"],"ordinary creative flight control did not activate",20)
     move_axis(nav,1,max(before_edit[1]+26.,55.),1.2,65)
+    origin_shaft=origin_ascent_witness(json_rows(log()[flight_mark:],PREFIX),cell)
     nav.aim(0.,-.4)
     # Reverse at the first actual request after starting a new positive leg, not
     # after an arbitrary timer. A stale/cancel receipt is required later.
@@ -819,7 +1101,7 @@ def creative(gui,win,log,out,win32,nav):
     assert tile(placed) in far_additions and tile(far_removed) in far_additions,("far edits geometry never actually returned",far_additions)
     return_mark=len(log())
     returned,ray=inspect_return_overhead(nav,cell,elevation,placed=False,
-        label="creative-evicted-edit-returned",flight_mark=return_mark)
+        label="creative-evicted-edit-returned",flight_mark=return_mark,shaft=origin_shaft)
     assert origin in columns(returned) and origin in columns(returned,"mesh_ready"),returned
     return_end=len(log())
     final_save=save(nav,cell,placed=placed,far_removed=far_removed)
@@ -838,7 +1120,7 @@ def creative(gui,win,log,out,win32,nav):
     events=lifecycle(log())
     # Preserve granular independent proof even if the strict reversal check fails.
     report={"route":"ordinary Creative two physical Jump edges, physical movement, Save & Reopen",
-            "flight_enable":flight,"edit":cell,"edit_column":origin,"initial_save":initial_save,
+            "flight_enable":flight,"origin_ascent":origin_shaft,"edit":cell,"edit_column":origin,"initial_save":initial_save,
             "positive":positive,"negative":negative,"returned":returned,"return_ray":ray,
             "far_placed_wood":placed,"far_placed_column":tile(placed),"far_placed_pose":placed_pose,
             "far_placed_return_frame":far_returned,"far_placed_return_ray":placed_ray,
@@ -1082,6 +1364,88 @@ def self_test():
     for cell in (wood,hole,(-4,14,6),(97,21,4),(101,22,4)):
         for p in overhead_return_views(cell):
             assert usable_overhead_view({"feet":p,"flying":True},cell)
+    # Actual Windows CI 52162115973 failing return, ZIP SHA256
+    # dd6f62b730ec11460b8ab2058fd42e6b85909790eb564bb7475d476b609a1f2c.
+    # Raw trace: each final pose lost the unchanged lower clearance bound
+    # by one more physical Shift frame after crossing the old threshold.
+    # Counterfactual steering replay only; this is NOT a native new run.
+    wood_win=(98,20,4)
+    windows_descents=[((98.76812744140625,4.565310478210449),22.7,
+        [25.319995880126953,24.730789184570312,23.93343734741211,23.574865341186523,22.963747024536133,22.038543701171875]),
+        ((98.38565063476562,4.5688276290893555),22.8,
+        [25.691545486450195,25.144100189208984,24.468416213989258,23.440832138061523,22.659048080444336,21.82137107849121]),
+        ((98.46133422851562,4.806459426879883),23.05,
+        [25.626102447509766,24.897911071777344,23.808507919311523,23.23237419128418,22.035707473754883])]
+    for (x,z),desired,ys in windows_descents:
+        samples=[{"feet":[x,y,z],"flying":True} for y in ys]
+        def release_one_more(threshold):
+            i=next(i for i,y in enumerate(ys) if y<=threshold)
+            return samples[i+1]
+        old=release_one_more(desired+.45)
+        assert old==samples[-1] and not usable_overhead_view(old,wood_win)
+        assert overhead_height_action(old,wood_win)=="space"
+        _,upper=overhead_vertical_band(samples[0],wood_win)
+        planned=release_one_more(upper-.02)
+        assert usable_overhead_view(planned,wood_win)
+        assert overhead_height_action(planned,wood_win) is None
+        assert overhead_height_action(samples[0],wood_win)=="shift"
+    # Same ordinary Linux CI, origin candidate 2 was genuinely flying but
+    # undershot the existing 16.2 lower limit by 0.001176. Two extra native
+    # Shift frames past the former threshold were present. Keep strict
+    # rejection and replay the high-edge steering cue without inventing a ray.
+    # Streaming-Linux.zip SHA256 aa4c6fd30e31f7bbb3de0f9a57679e12baae55fde47e4f2b692eb94a39fc4b40.
+    origin=(-4,14,6);x,z=-4.403976917266846,5.993960857391357
+    ys=[18.01923179626465,17.636564254760742,17.269763946533203,
+        16.913257598876953,16.54851531982422,16.198823928833008]
+    samples=[{"feet":[x,y,z],"flying":True} for y in ys]
+    i=next(i for i,y in enumerate(ys) if y<=16.8+.45)
+    assert samples[i+2]==samples[-1] and not usable_overhead_view(samples[-1],origin)
+    assert overhead_height_action(samples[-1],origin)=="space"
+    _,upper=overhead_vertical_band(samples[0],origin)
+    i=next(i for i,y in enumerate(ys) if y<=upper-.02)
+    assert usable_overhead_view(samples[i+2],origin)
+    assert overhead_height_action(samples[i+2],origin) is None
+    assert not usable_overhead_view(dict(planned,flying=False),wood_win)
+    assert not usable_overhead_view({"feet":[102.,23.,4.5],"flying":True},wood_win)
+    # 3063b48 local real Linux failure (binary 0289c4fc…): after loaded
+    # Shift descent the actual ray finally saw the natural top below a
+    # grounded body. A right click was properly rejected by V2 body AABB.
+    # Reproduce exact positive/negative geometry; never credit rejected click.
+    landed_pose=(97.6970,20.,6.8231,.00360,-1.48520,97,19,6)
+    landed_frame={"feet":[97.69701385498047,20.,6.823061943054199],"flying":False}
+    assert placement_top_destination(landed_pose)==(97,20,6)
+    assert placement_body_overlaps(landed_frame["feet"],(97,20,6))
+    assert safe_far_placement(landed_pose,landed_frame) is None
+    landed_contact={"edge":False,"feet":landed_frame["feet"],"flying_after":False,
+        "flying_before":True,"ground_contact":True,"tick":822,"toggled":False,"window":0}
+    assert ground_contact_for_return("Atomic stream flight: "+json.dumps(landed_contact)+"\n")==landed_contact
+    # Actual previously successful Windows/Linux placement pre-click sights
+    # from 52162115973. These must remain valid, not replaced with an imagined
+    # anchor. Strict new pre-click guard still permits the exact recorded ray.
+    for p,dest in [((98.4935,22.8561,4.8944,.00040,-1.49160,98,19,4),(98,20,4)),
+                   ((97.5811,22.6920,3.9390,.00360,-1.48520,97,20,3),(97,21,3))]:
+        r={"feet":p[:3],"flying":True}
+        assert safe_far_placement(p,r)==dest
+        assert safe_far_placement(p,dict(r,flying=False)) is None
+        assert safe_far_placement(p,dict(r,feet=[p[0]+.2,p[1],p[2]])) is None
+    # 83ed09c local native Linux: the independent real wood placement
+    # succeeded at [98,21,3], then the far mining descent landed at tick1068
+    # while the steep ray continuously missed over a ledge. Stop the physical
+    # Shift on real grounding even if no sight qualifies, never infer a hit.
+    wood_local=(98,21,3)
+    mining_miss=(104.8033,22.,3.9505,.00360,-1.38920,MISS,MISS,MISS)
+    mining_ground={"feet":[104.8033447265625,22.,3.950474500656128],"flying":False}
+    assert mining_anchor(mining_miss,wood_local) is None
+    assert far_mining_discovery(mining_miss,mining_ground,wood_local)=="ground-contact"
+    assert far_mining_discovery(mining_miss,dict(mining_ground,flying=True),wood_local) is None
+    # Genuine ground transition authorizes only a normal two-edge recovery.
+    mining_contact={"edge":False,"feet":mining_ground["feet"],"flying_after":False,
+        "flying_before":True,"ground_contact":True,"tick":1068,"toggled":False,"window":0}
+    assert ground_contact_for_return("Atomic stream flight: "+json.dumps(mining_contact)+"\n")==mining_contact
+    # Prior successful native Windows independent natural sight stays accepted.
+    p=(103.2964,23.2135,4.8964,.46760,-1.43720,103,21,4)
+    assert mining_anchor(p,(98,20,4))==(103,21,4)
+    assert far_natural_target(p,(98,20,4))[0]==(103,21,4)
     # Parser-only controlled fixtures. Explicitly NOT native game evidence.
     def row(x,low,dt):
         cs=[[a,b] for a in range(low,low+4) for b in range(-2,2)]
@@ -1154,6 +1518,28 @@ def self_test():
     rejects(lambda:verify_far_edits(dict(good,blocks=[list(far_wood),list(far_hole)]),far_wood,far_hole))
     rejects(lambda:verify_far_edits(dict(good,materials=[[list(far_wood),"wood"],[list(far_hole),"grass"]]),far_wood,far_hole))
     rejects(lambda:verify_far_edits(dict(good,terrain={"removed":[list(far_hole),list(far_wood)]}),far_wood,far_hole))
+    # Distinct real red CI routes, cryptographically identified in fixture:
+    # Linux 2 of 3 origin views struck solid at y26; Windows failed at FAR y20.
+    # The former candidates have no preexisting proof of a vertical passage.
+    fixture=json.loads((Path(__file__).resolve().parents[1]/"docs/compat/native-return-ascent-52162115973.json").read_text())
+    for host,src in fixture["hosts"].items():
+        x,z=src["first_escape_xz"]
+        rows=[{"flying":True,"feet":[x,y,z]} for y in src["native_moving_ascent_feet_y"]]
+        shaft=origin_ascent_witness(rows,target)
+        assert shaft and shaft["ascent_observations"]==(129 if host=="Linux" else 91)
+        assert usable_overhead_view({"feet":shaft["observed_view"],"flying":True},target)
+        assert shaft_body_safe(shaft["observed_view"],shaft,target)
+        planned=shaft_aimpoint(shaft,target)
+        assert shaft_body_safe(planned,shaft,target)
+        assert all(not shaft_body_safe(p,shaft,target) for p in overhead_return_views(target))
+        assert all(not usable_overhead_view({"feet":r["feet"],"flying":not r["contact"]},src["cell"]) for r in src["failed_approaches"])
+        rejects(lambda:origin_ascent_witness(rows[:3],target))
+        rejects(lambda:origin_ascent_witness(rows+[dict(rows[-1],feet=[x+1,rows[-1]["feet"][1],z])],target))
+        rejects(lambda:origin_ascent_witness(rows+rows[-3:],target))
+    for step in (.35,.7,1.35):
+        for fraction in (.2,.45,.75):
+            d=step*fraction;h=shaft_step_heading(d,0.,step)
+            assert abs(math.hypot(d-step*math.sin(h),step*math.cos(h))-step)<1e-9
     # Exact focused Windows wood ray must never qualify as an independent
     # natural mining target (same column/placement), even in native replay.
     assert far_natural_target((97.3984,24.8,4.9011,.20520,-1.4884,97,21,4),far_wood) is None

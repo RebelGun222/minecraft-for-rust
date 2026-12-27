@@ -1,0 +1,136 @@
+{
+  "scope": "Independent ordinary Linux only, same upstream compiled game. Test-driver donor 7b3871a, no alternate runtime or Java comparator; no Windows result. No claims about desktop GPU speed.",
+  "binary_source": "f33d82764f6218f2f528cb31af59cc68b4240651",
+  "binary_sha256": "0289c4fc56c03bdcf045d553b684c3b4519c6494c8e25666f1803363719ce23a",
+  "mode": "creative",
+  "seed": 42,
+  "route_passed": true,
+  "edit": [
+    -4,
+    14,
+    6
+  ],
+  "far_placed_wood": [
+    98,
+    21,
+    3
+  ],
+  "far_removed": [
+    103,
+    21,
+    3
+  ],
+  "actual_save_reopens": 4,
+  "pending_save": [
+    "Atomic stream save pending generation=5 low=2,-2"
+  ],
+  "mesh_retirements_n": 28,
+  "mesh_restorations_n": 24,
+  "reversal": [
+    "Atomic stream request generation=1 low=-1,-2",
+    "Atomic stream stale generation=1 low=-1,-2 wanted=-2,-2"
+  ],
+  "far_wood": {
+    "feet": [
+      97.4673,
+      23.3324,
+      3.5273
+    ],
+    "yaw_pitch": [
+      1.5396,
+      -1.274
+    ],
+    "ray_hit": [
+      98,
+      21,
+      3
+    ],
+    "placed_interior_entry_exit": [
+      3.1605860856636436,
+      4.059905842701339
+    ]
+  },
+  "far_hole": {
+    "feet": [
+      103.5656,
+      23.497,
+      3.4893
+    ],
+    "yaw_pitch": [
+      4.5444,
+      -1.5332
+    ],
+    "removed_interior_entry_exit": [
+      3.18925371372642,
+      4.049861869924951
+    ],
+    "visible_voxel_entry_exit": [
+      4.119911371010878,
+      5.0
+    ],
+    "removed_cell": [
+      103,
+      21,
+      3
+    ],
+    "observed_hit": [
+      103,
+      20,
+      3
+    ]
+  },
+  "fourth_reopen": {
+    "removed_interior_entry_exit": [
+      3.422395750420973,
+      4.2863073255661295
+    ],
+    "visible_voxel_entry_exit": [
+      4.356625709589573,
+      5.0
+    ],
+    "feet": [
+      -3.1352,
+      16.7169,
+      6.4999
+    ],
+    "yaw_pitch": [
+      4.7172,
+      -1.4756
+    ],
+    "removed_cell": [
+      -4,
+      14,
+      6
+    ],
+    "observed_hit": [
+      -4,
+      13,
+      6
+    ]
+  },
+  "presented_commit_frame_metrics": {
+    "count": 19,
+    "median_ms": 102.04100100000001,
+    "p95_ms": 387.287811,
+    "p99_ms": 387.287811,
+    "max_ms": 387.287811,
+    "over_16_7ms": 19,
+    "over_33_3ms": 19,
+    "over_50ms": 19,
+    "over_100ms": 10
+  },
+  "exact_files": {
+    "outcomes.json": "8dd32cc9957f7c974bdbf73eb3d4032abcd3828fee07d5d8111b1f13521f8e43",
+    "route-status.json": "8bedaa8ce40ce082e98110b8548be8938b67819adb7ea481cd507647e7dd4f4f",
+    "diagnostic-trace.txt": "f7e194f0693590de2ecdcd66eb4c24583086570473ce7dd88e790143e5797232",
+    "creative-evicted-edit-returned.png": "361e3aba4829021f6f55aad288acadac4228f2445241ad7a56e4d7044df28423",
+    "creative-far-wood-returned.png": "311d867e14d82f17936a1759d51847aa08df8f9823437be52027292d8d101144",
+    "creative-far-natural-evicted-returned.png": "3c719390a95e470e356318589c06467420132cc81b6c2735a8a2e3716560ec82",
+    "creative-origin-fourth-reopen-returned.png": "2201549525f7fb24ecbd4701188cd8ee788d9f349b6d1410266b390aff50bf2b"
+  },
+  "limits": [
+    "2-core local software rendering under load; timing is not CI hardware or user GPU",
+    "Recovery after a physical landing was replayed but not needed in this passing run",
+    "Strict 0.07 interior inset and 5-block maximum were retained; no RAM edit or teleport"
+  ]
+}

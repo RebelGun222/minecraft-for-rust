@@ -147,3 +147,66 @@ real native timestamp/epoch/ordinal/input-tick/execution receipts, physical
 held/expired/stalled controls, and normal save/reopen pose. It fails closed
 when the intended delay or process/traces cannot be established. Ordinary
 native path is a separate gate; deliberate Windows stall remains open.
+
+### Windows ordinary RED: genuine two-frame steering, not a product collision failure
+
+Exact Windows run 52162115973, artifact17997081970, signed
+`flight-Windows.zip`: ordinary remap/initial native toggle/held ascent
+succeeded, then old airborne y2.20–3.15 alignment exhausted. Actual
+corrective J native down/up intervals422,453,453,469ms; two genuine
+sampled movement frames per correction. At x2.50405,z3.91314:
+6.08634→4.93415→3.40463, then first→second pairs
+2.20980→1.02574, 2.42190→3.84610, 2.29912→1.15262,
+2.35511→3.82693, 2.69990→1.49418, 2.70194→4.16708,
+2.97098→1.78907, 3.19236→2.05895543.
+Seven intermediate y values were genuinely in the old target band
+but every second settled displacement was outside. Across 24 actual
+vertical moving-flight frames, |ΔY|/6 inferred elapsed time compared to
+the prior presented frame dt had mean absolute5.39ms, max17.55ms.
+This is the expected 6u/s real sampled movement at coarse frames,
+not stale position, lost timed edge, or an oracle failure. Natural
+wall and roof were not reached in that Windows attempt.
+
+QA-only alternative 90de644 uses actual natural geometry to avoid the
+airborne waypoint entirely. After actual remapped ascent/stale checks,
+V lands at original spawn floor; walk into natural support and shallow
+yaw east *against the real solid north face*, then native double tap
+and held J under the natural leaf underside y5 at x3–6,z3. This fixes
+feet y3.20 by actual head collision (not a changed approach tolerance).
+Retreat south physically, ray-confirm same original oak and exact
+south-face z3.30 body stop with sustained straight W. Two separate
+actual lower logs [5,2,2],[5,3,2] removed by physical attack. V lands
+on original south floor y1; shallow yaw along the real raised support
+clips north movement and centers x5.31–5.69. Ordinary centered held
+Jump+W enters the gap on real support top2 under unchanged natural roof
+[5,4,2]; second true timed flight, exact head cap2.20; final remapped V
+land y2 same horizontal coordinates, ordinary Save & Reopen. No
+additional natural edits, fixture, artificial pose, runtime, speed or
+timer change. Production headless natural leaf anchor, wall and guided
+ground entry checks 36/36 across .016/.033/.055/.100/.160/.200/.240/
+.300/.400s dt ×4 canopy poses.
+
+Actual fresh Linux native ordinary run on SHA256
+59a18a972386fe9d93cb549f02c04fa789852fbdecf86439db688554184c46af:
+ground anchor [4.97852,1,3.30], real leaf cap3.20000005 and actual raw
+post-cap ray [4,5,3], original wall sight [5,4,2], exact z3.29999995
+with 3 sustained frames; separate logs [5,2,2],[5,3,2], real y1 south
+landing and centered normal jump onto natural y2 floor
+[5.497996,2,2.30], exact roof cap2.20000005 12 frames, final ground
+y2 identical x/z and actual one normal reopen, process exit0.
+Ordinary moving-flight samples n27 min43.41/median97.13/max184.31ms.
+
+Independent exact same Linux binary and final QA checker 90de644 also
+passed its full ordinary natural route with **only the disposable game
+process tree pinned to one CPU, software renderer one worker**;
+not a SIGSTOP stall, fixture or global CPU load. Twenty-one genuine
+moving-flight presented samples: min103.89/median274.44/max586.06ms,
+19≥200ms and 14≥250ms. Real leaf ground [5.39259,1,3.30], capped y3.20
+ray [5,5,3], exact original wall z3.29999995 (3 held frames), same
+separate log edits, actual centered jump to natural y2 floor
+[5.353477,2,2.30], cap2.20000005 (4 held frames), final V ground y2
+same horizontal and actual normal reopen nonflying. Exit0. This is a
+real slow-render physical route proof on Linux; Windows must still run
+the exact integrated candidate separately. The earlier Windows RED is
+not erased and the independently built Stone contact scenario is not
+substituted for the natural gate.

@@ -815,6 +815,84 @@ mod controls_flight264_contract {
         println!("ceiling clipped held takeoffs {starts:?}");
     }
     #[test]
+    fn seed2_natural_leaf_height_anchor_and_ground_guided_roof_entry(){
+        use macroquad::miniquad::timed_button::{Batch,Transition};
+        let mut w=World::for_exploration(2).unwrap();
+        for x in 3..=6{
+            assert!(w.collision_boxes([x,5,3]).into_iter().any(|b|b.is_some()));
+        }
+        let t=|timestamp_ms,down|Transition{timestamp_ms,down,repeat:false};
+        let idle=||Batch{epoch_ms:1000,reset:false,transitions:vec![]};
+        let pair=||Batch{epoch_ms:1000,reset:false,transitions:vec![t(1000,true),t(1040,false),t(1150,true),t(1200,false)]};
+        let mut contacts=Vec::new();
+        for x in [4.72f32,5.10,5.60,6.25]{
+            for dt in [0.016f32,0.033,0.055,0.100,0.160,0.200,0.240,0.300,0.400]{
+                let mut p=Player::spawn(&w);
+                // Test-only starting pose represents the actual contiguous
+                // natural leaf anchor approached later by native buttons.
+                p.feet=vec3(x,1.,3.30);p.flying=false;
+                assert!(crate::survival_app::dry_grounded(&p,&w),"leaf anchor x={x}");
+                p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample::default(),false,dt,Batch{epoch_ms:1000,reset:true,transitions:vec![]});
+                p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample{pressed:true,down:false},false,dt,pair());
+                for _ in 0..(1./dt).ceil() as usize{
+                    p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample{pressed:false,down:true},false,dt,idle());
+                }
+                assert!(p.flying&&(p.feet.y-3.20).abs()<0.002,"natural fixed leaf cap x={x},dt={dt}: {:?}",p.feet);
+                let eye=p.eye();
+                let ray=crate::survival_app::ordinary_target(&w,eye.to_array().map(f64::from),[0.,1.,-0.04]);
+                let seen=ray.map(|r|r.cell);
+                assert!(seen.is_some_and(|c|c[1]==5&&c[2]==3&&(3..=6).contains(&c[0])),"actual leaf ray x={x},dt={dt},feet={:?},ray={seen:?}",p.feet);
+                for _ in 0..(3./dt) as usize {
+                    if p.feet.z>=4.65{break;}
+                    p.tick_creative_native_actions(&w,Vec3::Z,ActionSample::default(),false,dt,idle());
+                }
+                let eye=p.eye();let aim=vec3(5.5-eye.x,4.5-eye.y,3.0001-eye.z);
+                let ray=crate::survival_app::ordinary_target(&w,eye.to_array().map(f64::from),aim.to_array().map(f64::from));
+                assert!(ray.is_some_and(|r|r.cell==[5,4,2]),"natural south ray x={x},dt={dt}: {:?}",p.feet);
+                let approach=vec3(aim.x,0.,aim.z).normalize();
+                for _ in 0..(3./dt) as usize{
+                    p.tick_creative_native_actions(&w,approach,ActionSample::default(),false,dt,idle());
+                    if (p.feet.z-3.30).abs()<0.002{break;}
+                }
+                for _ in 0..8{
+                    p.tick_creative_native_actions(&w,-Vec3::Z,ActionSample::default(),false,dt,idle());
+                }
+                assert!(p.flying&&(p.feet.z-3.30).abs()<0.002,"exact natural south face from cap x={x},dt={dt}: {:?}",p.feet);
+                contacts.push((x,dt,p.feet));
+            }
+        }
+        assert_eq!(contacts.len(),36);
+        // The real native route earns these same two lower log removals
+        // via independent physical ray/attack receipts.
+        for y in [2,3]{assert!(w.set([5,y,2],false));}
+        for (x,dt,feet) in contacts {
+            let mut p=Player::spawn(&w);p.feet=feet;p.flying=true;
+            for _ in 0..(3./dt).ceil() as usize{
+                p.tick_creative_native_actions(&w,Vec3::ZERO,ActionSample::default(),true,dt,idle());
+                if !p.flying{break;}
+            }
+            assert!(!p.flying&&(p.feet.y-1.).abs()<0.002&&(p.feet.z-3.30).abs()<0.002,"actual south floor x={x},dt={dt}: {:?}",p.feet);
+            for _ in 0..(5./dt).ceil() as usize {
+                if (5.31..=5.69).contains(&p.feet.x){break;}
+                let side=if p.feet.x<5.31{0.13f32}else{-0.13f32};
+                let move_along=vec3(side,0.,-(1.-side*side).sqrt());
+                p.tick_creative_actions(&w,move_along,ActionSample::default(),false,dt);
+            }
+            assert!((5.31..=5.69).contains(&p.feet.x)&&(p.feet.z-3.30).abs()<0.002,
+                    "guided actual ground center x={x},dt={dt}: {:?}",p.feet);
+            for i in 0..(3./dt).ceil() as usize{
+                p.tick_creative_actions(&w,-Vec3::Z,ActionSample{pressed:i==0,down:true},false,dt);
+                if p.feet.z<=2.4{break;}
+            }
+            for _ in 0..(1./dt).ceil() as usize{
+                p.tick_creative_actions(&w,Vec3::ZERO,ActionSample::default(),false,dt);
+            }
+            assert!(crate::survival_app::dry_grounded(&p,&w)&&(p.feet.y-2.).abs()<0.002&&(2.0..3.0).contains(&p.feet.z),
+                    "real centered raised entry x={x},dt={dt}: {:?}",p.feet);
+        }
+        println!("natural leaf height anchor + exact south wall + guided centered roof entry: 36 dt/pose cases");
+    }
+    #[test]
     fn seed2_south_approach_corridor_from_native_obstruction_receipt(){
         let w=World::for_exploration(2).unwrap();
         // Exact observed obstruction: native Linux physical D input, many

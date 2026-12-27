@@ -1,0 +1,306 @@
+{
+  "kind": "Two independent authentic native Linux full Creative routes, not two platforms",
+  "binary_source": "f33d82764f6218f2f528cb31af59cc68b4240651",
+  "binary_sha256": "0289c4fc56c03bdcf045d553b684c3b4519c6494c8e25666f1803363719ce23a",
+  "route": "ordinary launcher Play > create world seed42 > real mining/building > signed streaming > four saves and reopens",
+  "profiles_reused": false,
+  "runs": {
+    "origin_only": {
+      "harness": "e3e1868",
+      "sha256": "e8a26418719defd9b71f4606159074f940dfd4f46c49f634881898d9f520d2af",
+      "pos_x": 98.72685241699219,
+      "neg_x": -97.7818832397461,
+      "origin": [
+        -4,
+        14,
+        6
+      ],
+      "far_placed": [
+        98,
+        21,
+        3
+      ],
+      "far_removed": [
+        103,
+        21,
+        3
+      ],
+      "initial_ascent": {
+        "ascent_observations": 67,
+        "native_xz": [
+          -2.5,
+          5.5
+        ],
+        "column": [
+          -3,
+          5
+        ],
+        "low_y": 15.001336097717285,
+        "high_y": 54.21446990966797,
+        "observed_view": [
+          -2.5,
+          17.23362159729004,
+          5.5
+        ]
+      },
+      "return_attempts": [
+        {
+          "requested": [
+            -2.5989949493661166,
+            17.23362159729004,
+            5.598994949366117
+          ],
+          "rejection": "not a reachable above-target body; no credited ray",
+          "actual": [
+            -2.537510633468628,
+            16.17642593383789,
+            5.423074722290039
+          ]
+        },
+        {
+          "requested": [
+            -3.0,
+            16.7,
+            6.8
+          ],
+          "rejection": "native ground contact; no credited ray",
+          "actual": [
+            -2.7109696865081787,
+            26.0,
+            7.1441216468811035
+          ]
+        },
+        {
+          "requested": [
+            -4,
+            16.8,
+            6.2
+          ],
+          "rejection": null,
+          "actual": [
+            -3.5854,
+            16.3964,
+            5.811
+          ]
+        }
+      ],
+      "final_ray": {
+        "removed_interior_entry_exit": [
+          3.143685508985703,
+          4.019647645367152
+        ],
+        "visible_voxel_entry_exit": [
+          4.090946889026107,
+          5.0
+        ],
+        "feet": [
+          -3.5854,
+          16.3964,
+          5.811
+        ],
+        "yaw_pitch": [
+          2.9988,
+          -1.3796
+        ],
+        "removed_cell": [
+          -4,
+          14,
+          6
+        ],
+        "observed_hit": [
+          -4,
+          13,
+          6
+        ]
+      },
+      "reopens": 4,
+      "reversal_lifecycle": [
+        "Atomic stream request generation=1 low=-1,-2",
+        "Atomic stream stale generation=1 low=-1,-2 wanted=-2,-2"
+      ],
+      "native_present_commit_ms": {
+        "count": 19,
+        "median_ms": 88.38158899999999,
+        "p95_ms": 552.981853,
+        "p99_ms": 552.981853,
+        "max_ms": 552.981853,
+        "over_16_7ms": 19,
+        "over_33_3ms": 19,
+        "over_50ms": 19,
+        "over_100ms": 4
+      },
+      "native_mesh_cpu_commit_ms": {
+        "count": 19,
+        "median_ms": 19.829995,
+        "p95_ms": 43.794642,
+        "p99_ms": 43.794642,
+        "max_ms": 43.794642,
+        "over_16_7ms": 12,
+        "over_33_3ms": 3,
+        "over_50ms": 0,
+        "over_100ms": 0
+      }
+    },
+    "combined_origin_and_vertical": {
+      "harness": "8418e37b27f7d2e4114b3e5cdfa26e6933926a50",
+      "sha256": "81b40d2b6fe8734a734d084e9d4fdec6e5dbcc991bf0a4b967a58a3b65aa0d7c",
+      "pos_x": 98.10321044921875,
+      "neg_x": -97.80607604980469,
+      "origin": [
+        -4,
+        14,
+        6
+      ],
+      "far_placed": [
+        98,
+        21,
+        3
+      ],
+      "far_removed": [
+        103,
+        21,
+        3
+      ],
+      "initial_ascent": {
+        "ascent_observations": 59,
+        "native_xz": [
+          -2.5,
+          5.5
+        ],
+        "column": [
+          -3,
+          5
+        ],
+        "low_y": 15.001336097717285,
+        "high_y": 54.73537826538086,
+        "observed_view": [
+          -2.5,
+          17.360544204711914,
+          5.5
+        ]
+      },
+      "return_attempts": [
+        {
+          "requested": [
+            -2.5989949493661166,
+            17.360544204711914,
+            5.598994949366117
+          ],
+          "rejection": null,
+          "actual": [
+            -2.6211,
+            16.6881,
+            5.5337
+          ]
+        }
+      ],
+      "final_ray": {
+        "removed_interior_entry_exit": [
+          3.5771855986492707,
+          4.487869004954108
+        ],
+        "visible_voxel_entry_exit": [
+          4.561994398490548,
+          5.0
+        ],
+        "feet": [
+          -2.6211,
+          16.6881,
+          5.5337
+        ],
+        "yaw_pitch": [
+          3.88679,
+          -1.2356
+        ],
+        "removed_cell": [
+          -4,
+          14,
+          6
+        ],
+        "observed_hit": [
+          -4,
+          13,
+          6
+        ]
+      },
+      "reopens": 4,
+      "reversal_lifecycle": [
+        "Atomic stream request generation=1 low=-1,-2",
+        "Atomic stream stale generation=1 low=-1,-2 wanted=-2,-2"
+      ],
+      "native_present_commit_ms": {
+        "count": 19,
+        "median_ms": 99.664648,
+        "p95_ms": 249.072742,
+        "p99_ms": 249.072742,
+        "max_ms": 249.072742,
+        "over_16_7ms": 19,
+        "over_33_3ms": 19,
+        "over_50ms": 19,
+        "over_100ms": 9
+      },
+      "native_mesh_cpu_commit_ms": {
+        "count": 19,
+        "median_ms": 28.136996,
+        "p95_ms": 57.078339,
+        "p99_ms": 57.078339,
+        "max_ms": 57.078339,
+        "over_16_7ms": 16,
+        "over_33_3ms": 5,
+        "over_50ms": 1,
+        "over_100ms": 0
+      }
+    }
+  },
+  "creative_flight": {
+    "harness": "8418e37b27f7d2e4114b3e5cdfa26e6933926a50",
+    "report_sha256": "d4b0f78ec7384267c0dc6bf1542f7bf56c5ba63f4ab6d4b3b1d6ebb84c310656",
+    "bindings": {
+      "jump": {
+        "id": "bindings.key.jump",
+        "label": "Прыжок",
+        "from": "Пробел",
+        "to": "J"
+      },
+      "sneak": {
+        "id": "bindings.key.sneak",
+        "label": "Красться",
+        "from": "Shift слева",
+        "to": "V"
+      }
+    },
+    "canopy_cap": [
+      5.28723669052124,
+      3.200000047683716,
+      3.299999952316284
+    ],
+    "wall_contact": [
+      5.276902198791504,
+      3.200000047683716,
+      3.299999952316284
+    ],
+    "edits": [
+      [
+        5,
+        2,
+        2
+      ],
+      [
+        5,
+        3,
+        2
+      ]
+    ],
+    "saved_after_ground": {
+      "feet": [
+        5.509711,
+        2.0,
+        2.3
+      ],
+      "yaw": 6.279788,
+      "pitch": 1.0588,
+      "flying": false
+    }
+  },
+  "limits": "Software renderer on a busy cloud host; p95 values across just 19 commits are not user GPU FPS. Original red CI retained. A genuine fourth-reopen ray and native mesh lifecycle are necessary even if the edit exists in the save. New updated Windows physical run not yet done."
+}

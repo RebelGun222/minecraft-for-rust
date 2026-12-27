@@ -89,16 +89,20 @@ def run(gui,win,log,out,win32,nav):
                         time.sleep(.005)
                     else:raise AssertionError(("window process was not actually stopped",window_pid,stopped_state))
                 t0=time.monotonic();calls=[]
-                for offset,down in schedule:
-                    time.sleep(max(0.,t0+offset-time.monotonic()))
-                    before=time.monotonic();nav.key("j",down);after=time.monotonic()
-                    calls.append({"down":down,"call_start_ms":(before-t0)*1000,"call_return_ms":(after-t0)*1000})
+                if win32:
+                    for offset,down in schedule:
+                        time.sleep(max(0.,t0+offset-time.monotonic()))
+                        before=time.monotonic();nav.key("j",down);after=time.monotonic()
+                        calls.append({"down":down,"call_start_ms":(before-t0)*1000,"call_return_ms":(after-t0)*1000})
+                else:
+                    from atomic_x11_key_schedule264 import physical_schedule
+                    calls=physical_schedule(nav,"j",[(round(offset*1000),down) for offset,down in schedule])
             finally:
                 if stall_start is not None:
                     os.kill(window_pid,signal.SIGCONT);stall_end=time.monotonic()
             result={"dispatch":calls,"process_stall_ms":None if stall_start is None else (stall_end-stall_start)*1000,
                     "verified_window_pid":window_pid,"pid_source":pid_source,"stopped_state":stopped_state}
-            if len(calls)==4:
+            if win32 and len(calls)==4:
                 result["inter_down_interval_bounds_ms"]=[
                     calls[2]["call_start_ms"]-calls[0]["call_return_ms"],
                     calls[2]["call_return_ms"]-calls[0]["call_start_ms"]]
@@ -107,6 +111,9 @@ def run(gui,win,log,out,win32,nav):
             text=log()[at:]
             result["actual_samples"]=rows(text,JUMP)
             result["actual_native_transitions"]=rows(text,NATIVE)
+            if not win32:
+                from atomic_x11_key_schedule264 import verify_schedule
+                result["x11_physical_timing"]=verify_schedule(calls,result["actual_native_transitions"])
             result["actual_edges"]=[r for r in rows(text,FLIGHT) if r["edge"]]
             result["actual_frames"]=rows(text,STREAM)
             if len(result["actual_edges"])==2:
@@ -127,7 +134,10 @@ def run(gui,win,log,out,win32,nav):
         assert len(late["actual_edges"])==2 and late["logical_gap_ticks"]>=7 and not late["toggled"],late
         if acceptance:prove_native_pair(late,expected_edges=2,expected_toggle=False)
         quick=timed("fast_pair",[(0.,True),(.045,False),(.150,True),(.195,False)],stall=os.environ.get("ATOMIC_DIAGNOSTIC_STALL_FAST")=="1")
-        report["cadence_bounded"]=100<=quick["inter_down_interval_bounds_ms"][0] and quick["inter_down_interval_bounds_ms"][1]<=220
+        if win32:
+            report["cadence_bounded"]=100<=quick["inter_down_interval_bounds_ms"][0] and quick["inter_down_interval_bounds_ms"][1]<=220
+        else:
+            report["cadence_bounded"]=100<=quick["x11_physical_timing"]["actual_down_gap_ms"]<=220
         if quick["process_stall_ms"] is not None:
             assert quick["stopped_state"] and "\tT" in quick["stopped_state"]
             assert max(r["dt_ms"] for r in quick["actual_frames"])>=200,("no slow presented game frame",quick["actual_frames"])

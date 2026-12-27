@@ -83,13 +83,17 @@ def native_toggle(nav,key,was_flying):
     # the independent release/rising evidence even if frames coalesce.
     with nav.log_path.open("rb",buffering=0) as fp:
         fp.seek(0,2);tail=Tail(fp);t0=time.monotonic();calls=[]
-        try:
-            for offset,down in ((0.,True),(.045,False),(.150,True),(.195,False)):
-                time.sleep(max(0.,t0+offset-time.monotonic()))
-                before=time.monotonic();nav.key(key,down);after=time.monotonic()
-                calls.append({"down":down,"start_ms":(before-t0)*1000,"return_ms":(after-t0)*1000})
-        finally:
-            if key in nav.pressed:nav.key(key,False)
+        if nav.windows:
+            try:
+                for offset,down in ((0.,True),(.045,False),(.150,True),(.195,False)):
+                    time.sleep(max(0.,t0+offset-time.monotonic()))
+                    before=time.monotonic();nav.key(key,down);after=time.monotonic()
+                    calls.append({"down":down,"start_ms":(before-t0)*1000,"return_ms":(after-t0)*1000})
+            finally:
+                if key in nav.pressed:nav.key(key,False)
+        else:
+            from atomic_x11_key_schedule264 import physical_schedule
+            calls=physical_schedule(nav,key,[(0,True),(45,False),(150,True),(195,False)])
         # Real raw transition ordering and timestamps, then donor edge
         # receipts. For an intentionally stalled frame all four raw events
         # can precede both actual edge executions in one physics frame.
@@ -111,15 +115,21 @@ def native_toggle(nav,key,was_flying):
         deltas=[(b["timestamp_ms"]-a["timestamp_ms"])%(1<<32) for a,b in zip(rr,rr[1:])]
         assert all(d<1<<31 for d in deltas)
         assert first["native_timestamp_ms"]==rr[0]["timestamp_ms"] and second["native_timestamp_ms"]==rr[2]["timestamp_ms"]
+        x11_timing=None
+        if not nav.windows:
+            from atomic_x11_key_schedule264 import verify_schedule
+            x11_timing=verify_schedule(calls,rr)
         gap=logical_gap(first,second)
         assert wanted(first,was_flying,was_flying,edge=True) and first["window"]==7 and first["toggled"] is False
         assert wanted(second,was_flying,not was_flying,edge=True) and second["window"]==0 and second["toggled"] is True
         after=max(raw[-1][0],es[-1][0])+1
         _,shown=tail.wait(after,STREAM,lambda r:r["flying"] is (not was_flying),
                            "toggle was never actually presented after physical release",10)
-    return {"first":first,"second":second,"logical_gap":gap,"presented":shown,
+    result={"first":first,"second":second,"logical_gap":gap,"presented":shown,
             "native_transitions":rr,"native_down_gap_ms":sum(deltas[:2]),"dispatch":calls,
             "sampled_actions":[r for k,r in tail.events if k==JUMP]}
+    if x11_timing is not None:result["x11_physical_timing"]=x11_timing
+    return result
 
 def toggle(nav,key,was_flying):
     # Native Windows / X11 acceptance requires the selected-button
@@ -205,76 +215,116 @@ def settled(nav,mark,flying):
             return rr[-1]
     return nav.wait(still,"physical steering did not settle",5)["feet"]
 
-def position_band(nav,axis,band,keys,*,flying=True):
-    # One bounded real steering pulse is down -> first observed actual
-    # movement -> up, NOT hold until target crossing. A short fixed pulse
-    # can vanish between 240ms software-rendered samples. Sampling the
-    # first displacement minimizes extra held frames without guessing.
-    # Ten corrections, and importantly evaluate the final settled pose.
-    for attempt in range(11):
-        ft=settled(nav,len(nav.log()),flying)
-        if in_band(ft,axis,band):return ft
-        if attempt==10:break
-        k=keys[0] if ft[axis]<band[0] else keys[1]
-        with nav.log_path.open("rb",buffering=0) as fp:
-            fp.seek(0,2);tail=Tail(fp)
-            nav.key(k,True)
-            try:
-                stop=time.monotonic()+4.
-                while time.monotonic()<stop:
-                    tail.poll()
-                    rr=[r for event,r in tail.events if event==STREAM]
-                    assert all(r["flying"]==flying for r in rr),("flight state changed during steering",axis,band,rr[-1])
-                    if any(abs(r["feet"][axis]-ft[axis])>.002 for r in rr):break
-                    if len(rr)>=3:break # real stationary blocked/missed frames, not blind repeated holding
-                    time.sleep(.005)
-            finally:nav.key(k,False)
-        if k=="j":time.sleep(.48) # expire the physical double-tap window before corrective J
-    raise AssertionError(("actual physical alignment region not reached",axis,band,ft))
+def movement_until(nav,key,predicate,reason,*,flying,seconds=8):
+    # Real physical held input until an actual presented geometric
+    # condition. Incremental log read avoids re-scanning the render
+    # history. The natural-contact route uses broad approach inequalities
+    # or a solid swept face, never narrow airborne altitude targets.
+    at=len(nav.log())
+    with nav.log_path.open("rb",buffering=0) as fp:
+        fp.seek(0,2);tail=Tail(fp);nav.key(key,True)
+        try:
+            stop=time.monotonic()+seconds
+            while time.monotonic()<stop:
+                tail.poll()
+                rr=[r for k,r in tail.events if k==STREAM]
+                assert all(r["flying"]==flying for r in rr),(reason,rr[-1])
+                if rr and predicate(rr[-1]):break
+                time.sleep(.005)
+            else:raise AssertionError((reason,rr[-1] if rr else None))
+        finally:nav.key(key,False)
+    return rows(nav.log()[at:],STREAM)
+
+def descend_to_support(nav,reason):
+    before=settled(nav,len(nav.log()),True);at=len(nav.log())
+    nav.key("v",True)
+    try:
+        landed=nav.wait(lambda:next((e for e in rows(nav.log()[at:],FLIGHT) if wanted(e,True,False,ground=True)),None),
+                        reason,14)
+    finally:nav.key("v",False)
+    after=settled(nav,len(nav.log()),False)
+    assert math.hypot(after[0]-before[0],after[2]-before[2])<.08,(before,after,landed)
+    return landed,after
 
 def body_contacts(nav,report):
-    # Seed 2 ordinary tree independently exercised in the existing seed-2
-    # Survival gate: actual logs [5,2,2],[5,3,2],[5,4,2]. Confirm all
-    # necessary anchors with the native ray; do not query/set world cells.
+    # Seed 2 natural leaves have a contiguous collision underside y=5
+    # at x=3..6,z=3. Use that actual geometric surface to fix the flying
+    # center height at y=3.20 (head top exactly y=5), instead of chasing
+    # the unreachable .95-block height band on a 200–300ms renderer.
+    # The original natural oak wall and its two lower logs remain intact.
     stream=__import__('atomic_stream_gate264')
     report["wall_approach_aim"]=nav.aim(0.,0.)
-    position_band(nav,2,(3.85,5.75),("s","w"))
-    # The actual X=3.70 obstacle at y3.6602 is natural foliage; the
-    # independently tested seed2 south corridor is clear below head y5.
-    # Short real pulses reach this whole proven region without chasing a
-    # specific airborne height or passing through the foliage.
-    position_band(nav,1,(2.20,3.15),("j","v"))
-    position_band(nav,0,(5.06,5.94),("d","a"))
-    p=settled(nav,len(nav.log()),True)
-    report["wall_approach_pose"]=p
-    assert 2.19<=p[1]<=3.16,("body outside natural trunk contact region",p)
-    # Keep planar yaw along -Z for exact south-face collision. Use
-    # actual pitch to ray-confirm the exposed oak instead of forcing a
-    # narrow airborne y from a horizontal-only sight line.
-    yy=3
-    actual=nav.aim(0.,math.atan2(yy+.5-p[1]-1.62,p[2]-3.0001),(5,yy,2))
-    assert tuple(actual[5:])==(5,yy,2),("expected directly visible natural wall",actual)
-    at=len(nav.log())
-    nav.key("w",True)
+    landing,spawn_ground=descend_to_support(nav,"initial remapped descent did not reach actual spawn support")
+    assert abs(spawn_ground[1]-1.)<.02 and math.hypot(spawn_ground[0]-2.5,spawn_ground[2]-3.5)<.08
+    movement_until(nav,"w",lambda r:abs(r["feet"][2]-3.30)<.015,
+                   "natural raised north support not contacted from spawn",flying=False)
+    south=settled(nav,len(nav.log()),False)
+    assert abs(south[1]-1.)<.02 and abs(south[2]-3.30)<.015
+    # Walk diagonally along that actual solid support face. Its collision
+    # constrains north movement while the shallow yaw slides east beneath
+    # the broad natural canopy; this is ordinary speed, not a slow mode.
+    nav.aim(.45,0.)
+    movement_until(nav,"w",lambda r:r["feet"][0]>=4.72,
+                   "grounded approach beneath natural canopy not reached",flying=False)
+    anchor=settled(nav,len(nav.log()),False)
+    assert 4.70<=anchor[0]<=6.28 and abs(anchor[1]-1.)<.02 and abs(anchor[2]-3.30)<.025,("wrong actual canopy ground anchor",anchor)
+    report["natural_leaf_anchor"]={"initial_ground_contact":landing,"grounded_anchor":anchor,"north_support":south}
+    nav.aim(0.,1.50)
+    report["natural_leaf_anchor"]["enable"]=toggle(nav,"j",False)
+    time.sleep(.7)
+    at=len(nav.log());nav.key("j",True)
     try:
-        nav.wait(lambda:(rr:=rows(nav.log()[at:],STREAM)) and abs(rr[-1]["feet"][2]-3.30)<.015,
-                 "no real 0.30 body face collision with trunk south face z=3",8)
-        time.sleep(.65)
+        def capped():
+            rr=rows(nav.log()[at:],STREAM)
+            hits=[r for r in rr if abs(r["feet"][1]-3.20)<.012]
+            return hits if len(hits)>=3 else None
+        leaf_hits=nav.wait(capped,"natural leaf underside y=5 did not fix flight altitude at y=3.20",8)
+    finally:nav.key("j",False)
+    rr=rows(nav.log()[at:],STREAM)
+    assert all(r["flying"] and r["feet"][1]<=3.202 for r in rr)
+    nav.aim(0.,1.50)
+    # Sight logging is slower than the render receipts: require the
+    # actual ray from the already settled collision height, not a stale
+    # ascent sight sample that happens to identify the same overhead cell.
+    leaf=nav.wait(lambda:(q:=nav.pose()) and abs(q[1]-3.20)<.012 and q[6:]==(5,3) and 3<=q[5]<=6 and q,
+                  "actual capped natural leaf underside ray missing",5)
+    report["natural_leaf_anchor"].update({"actual_leaf_ray":leaf,"fixed_cap":leaf_hits[-1],"held_contact_frames":len(leaf_hits)})
+    nav.frame("creative-flying-natural-leaf-height-anchor")
+    nav.aim(0.,0.)
+    movement_until(nav,"s",lambda r:r["feet"][2]>=4.65,
+                   "actual physical retreat from natural trunk insufficient",flying=True)
+    p=settled(nav,len(nav.log()),True)
+    assert abs(p[1]-3.20)<.012 and 4.70<=p[0]<=6.30 and p[2]>=4.65,("actual canopy-fixed approach region lost",p)
+    report["wall_approach_pose"]=p
+    # Real ray to the south oak face; approach obliquely if necessary,
+    # then settle and press straight into exactly the same natural face.
+    dx,dz=5.5-p[0],3.0001-p[2]
+    actual=nav.aim(math.atan2(dx,-dz),math.atan2(4.5-p[1]-1.62,math.hypot(dx,dz)),(5,4,2))
+    assert tuple(actual[5:])==(5,4,2)
+    rr=movement_until(nav,"w",lambda r:abs(r["feet"][2]-3.30)<.015,
+                      "no real 0.30 body south-face contact with natural trunk",flying=True)
+    first_hits=[r for r in rr if abs(r["feet"][2]-3.30)<.015]
+    assert first_hits and p[2]-first_hits[0]["feet"][2]>.45 and all(r["feet"][2]>=3.298 for r in rr)
+    stopped=settled(nav,len(nav.log()),True)
+    assert abs(stopped[2]-3.30)<.015 and 4.70<=stopped[0]<=6.30
+    nav.aim(0.,0.)
+    at=len(nav.log());nav.key("w",True)
+    try:
+        def held_wall():
+            rr=rows(nav.log()[at:],STREAM)
+            hits=[r for r in rr if abs(r["feet"][2]-3.30)<.015]
+            return hits if len(hits)>=3 else None
+        hits=nav.wait(held_wall,"no sustained measured natural oak south-face contact",8)
     finally:nav.key("w",False)
     rr=rows(nav.log()[at:],STREAM)
-    assert len(rr)>=4 and all(r["flying"] and r["feet"][2]>=3.298 for r in rr)
-    hits=[r for r in rr if abs(r["feet"][2]-3.30)<.015]
-    assert len(hits)>=3 and p[2]-hits[0]["feet"][2]>.45,("no sustained measured wall contact",p,hits)
-    report["natural_wall"]={"actual_sight":actual,"start":p,"stopped":hits[-1],"held_contact_frames":len(hits)}
+    assert len(rr)>=3 and all(r["flying"] and r["feet"][2]>=3.298 for r in rr)
+    report["natural_wall"]={"actual_sight":actual,"start":p,"stopped":hits[-1],"held_contact_frames":len(hits),
+                            "first_oblique_contact":first_hits[0]}
     nav.frame("creative-flying-tree-wall")
-    # Remove only the lower two logs using the actual attack. The third log
-    # remains overhead. This is a route through existing terrain, not a fixture.
+    # Two separate ordinary attacks, not a fixture or hidden edit.
     report["natural_log_edits"]=[]
     for yy in (2,3):
         xyz=(5,yy,2);p=nav.pose()
-        # At the measured z=3.30 stop, a ray aimed into a lower
-        # log center can first cross an upper log at z=3. Aim at the
-        # actually exposed south face, not through the trunk's center.
         dx,dz=5.5-p[0],3.0001-p[2]
         aiming=nav.aim(math.atan2(dx,-dz),math.atan2(yy+.5-p[1]-1.62,math.hypot(dx,dz)),xyz)
         assert tuple(aiming[5:])==xyz
@@ -284,30 +334,37 @@ def body_contacts(nav,report):
                           "failed to mine real lower tree log",12)
         finally:nav.mouse("left",False)
         report["natural_log_edits"].append({"ray":aiming,"edit":edit})
-        time.sleep(.35)
+        nav.wait(lambda:(q:=nav.pose()) and tuple(q[5:])!=xyz,"removed natural log still in actual sight",12)
     assert [tuple(e["edit"]["cell"]) for e in report["natural_log_edits"]]==[(5,2,2),(5,3,2)]
     nav.aim(0.,0.)
-    # The lower logs are gone. South outside ground is one block lower
-    # than the trunk support; the seed's *east* adjacent grass [6,1,2]
-    # has the very same top y=2 and no overhead block. Go around the
-    # trunk, then Sneak-land on that real ledge. This avoids a narrow
-    # airborne height chase and makes the subsequent natural gap earned
-    # by ordinary walking, still with the original roof intact.
-    position_band(nav,0,(6.34,7.20),("d","a"))
-    position_band(nav,2,(2.32,3.08),("s","w"))
-    p=settled(nav,len(nav.log()),True);at=len(nav.log())
-    nav.key("v",True)
+    # Use the remaining real raised natural support as a steering guide.
+    # Land south of the trunk at y=1. North pressure against its solid
+    # y=1 face physically clips Z while shallow yaw slides the body into
+    # the center x=[5.31,5.69]. Ordinary jump-forward can then enter the
+    # 2-high gap; neither an airborne y target nor east ledge pixels.
+    landed,outside=descend_to_support(nav,"south natural support did not cancel flight")
+    assert abs(outside[1]-1.)<.02 and abs(outside[2]-3.30)<.015,("wrong actual south support",outside)
+    p=outside
+    for attempt in range(3):
+        if 5.31<=p[0]<=5.69:break
+        sign=1. if p[0]<5.31 else -1.
+        nav.aim(math.asin(sign*.10),0.)
+        movement_until(nav,"w",lambda r:(r["feet"][0]>=5.31 if sign>0 else r["feet"][0]<=5.69),
+                       "grounded steering along actual support did not center",flying=False)
+        p=settled(nav,len(nav.log()),False)
+        assert abs(p[1]-1.)<.02 and abs(p[2]-3.30)<.025
+    assert 5.31<=p[0]<=5.69,("actual support-guided center missed",p)
+    nav.aim(0.,0.)
+    at=len(nav.log());nav.key("j",True);nav.key("w",True)
     try:
-        landed=nav.wait(lambda:next((e for e in rows(nav.log()[at:],FLIGHT) if wanted(e,True,False,ground=True)),None),
-                        "did not physically land on natural east support",8)
-    finally:nav.key("v",False)
-    outside=settled(nav,len(nav.log()),False)
-    assert abs(outside[1]-2.)<.02 and 6.30<outside[0]<7.30 and 2.30<outside[2]<3.20,("wrong natural east support",outside)
-    position_band(nav,0,(5.10,5.90),("d","a"),flying=False)
-    position_band(nav,2,(2.10,2.90),("s","w"),flying=False)
+        nav.wait(lambda:(rr:=rows(nav.log()[at:],STREAM)) and rr[-1]["feet"][2]<=2.40,
+                 "ordinary centered jump did not enter natural roof gap",8)
+    finally:nav.key("w",False);nav.key("j",False)
+    time.sleep(.48)
     p=settled(nav,len(nav.log()),False)
-    assert abs(p[1]-2.)<.02 and 5.0<p[0]<6.0 and 2.0<p[2]<3.0
-    assert math.hypot(p[0]-outside[0],p[2]-outside[2])>.4
+    assert abs(p[1]-2.)<.02 and 5.0<p[0]<6.0 and 2.0<p[2]<3.0,("wrong actual raised natural floor under roof",p)
+    assert all(not r["flying"] for r in rows(nav.log()[at:],STREAM))
+    assert len([r for r in rows(nav.log()[at:],FLIGHT) if r["edge"]])==1
     sight=nav.aim(0.,1.50,(5,4,2))
     # Two new physical J rising edges under the roof must toggle; the
     # grounded ray and real y=2 floor are independent of the squeeze test.
@@ -323,7 +380,7 @@ def body_contacts(nav,report):
     assert len(hits)>=3 and all(r["flying"] and r["feet"][1]<=2.202 for r in rr) and hits[-1]["feet"][1]-p[1]>.15
     assert all(math.hypot(r["feet"][0]-p[0],r["feet"][2]-p[2])<.05 for r in rr)
     assert all(r["flying_before"] and r["flying_after"] for r in rows(nav.log()[at:],FLIGHT))
-    report["natural_ceiling"]={"before_sight":sight,"grounded_before":p,"outside_contact":landed,"outside_pose":outside,
+    report["natural_ceiling"]={"before_sight":sight,"grounded_before":p,"outside_contact":landed,"outside_pose":outside,"entry":"ordinary centered jump from south while guide support clips Z",
                                "enable_under_roof":roof_toggle,"capped":hits[-1],"held_contact_frames":len(hits)}
     nav.frame("creative-flying-tree-ceiling")
     return hits[-1]["feet"]
@@ -459,6 +516,17 @@ def self_test():
     assert not in_band([4.99,2.95,4.35],0,(5.06,5.94))
     assert not in_band([5.5,1.91,4.35],1,(2.20,3.15))
     assert not in_band([5.5,3.6602,4.3885],1,(2.20,3.15))
+    # Exact signed Windows native flight failure 52162115973: each
+    # correction had TWO real sampled displacements. Seven of the eight
+    # first movement receipts passed the old altitude band, then the
+    # second legitimately moved the physical body out of it. This is
+    # not stale rendering or ignored input; the route no longer chases y.
+    win_pairs=[(2.20980,1.02574),(2.42190,3.84610),(2.29912,1.15262),
+               (2.35511,3.82693),(2.69990,1.49418),(2.70194,4.16708),
+               (2.97098,1.78907),(3.19236,2.058955430984497)]
+    old_y=(2.20,3.15)
+    assert sum(in_band([0.,a,0.],1,old_y) for a,_ in win_pairs)==7
+    assert not any(in_band([0.,b,0.],1,old_y) for _,b in win_pairs)
     print("Physical-flight incremental parser, ordered physical-sample replay, captured late-gap and overshoot negative controls passed; not a native test.")
 
 if __name__=="__main__":
