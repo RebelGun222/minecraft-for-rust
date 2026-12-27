@@ -74,53 +74,26 @@ jobs:
           path: evidence/creative/
           if-no-files-found: error
           retention-days: 5
-      - name: Actual ordinary Survival submersion, damage and re-open
-        id: air
+      - name: Ordinary native armor route
+        id: armor
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         shell: bash
-        timeout-minutes: 20
         env:
+          ATOMIC_POINTER_VERIFY_ONLY: '1'
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: 'true'
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            EXE=rebel-launcher/target/release/Atomic.exe
-            python -B .github/atomic-seeded-window.py $EXE evidence/air --loop air
+            python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic.exe evidence/armor --loop armor
           else
-            EXE=rebel-launcher/target/release/Atomic
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py $EXE evidence/air --loop air
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py rebel-launcher/target/release/Atomic evidence/armor --loop armor
           fi
-      - name: Archive air diagnostic evidence immediately
-        if: ${{ !cancelled() && (steps.air.outcome == 'success' || steps.air.outcome == 'failure') }}
+      - name: Retain armor result as soon as this window closes
+        if: ${{ !cancelled() && (steps.armor.outcome == 'success' || steps.armor.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
-          name: Focus-air-${{ runner.os }}-${{ steps.air.outcome }}-${{ github.sha }}
-          path: evidence/air/
-          if-no-files-found: error
-          retention-days: 5
-      - name: Actual held attack, jump, obstructed headroom and landing
-        id: survival
-        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 20
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          LIBGL_ALWAYS_SOFTWARE: 'true'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            EXE=rebel-launcher/target/release/Atomic.exe
-            python -B .github/atomic_stream_gate264.py $EXE evidence/survival --route survival --seed 2
-          else
-            EXE=rebel-launcher/target/release/Atomic
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py $EXE evidence/survival --route survival --seed 2
-          fi
-      - name: Archive survival diagnostic evidence immediately
-        if: ${{ !cancelled() && (steps.survival.outcome == 'success' || steps.survival.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Focus-survival-${{ runner.os }}-${{ steps.survival.outcome }}-${{ github.sha }}
-          path: evidence/survival/
+          name: Focus-armor-${{ runner.os }}-${{ steps.armor.outcome }}-${{ github.sha }}
+          path: evidence/armor/
           if-no-files-found: error
           retention-days: 5

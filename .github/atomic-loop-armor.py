@@ -69,6 +69,66 @@ def _mine_signal(text,slot,cell,key):
     return None
 
 
+def _panel_mouse_edge(text,button,held):
+    """Only accept an independent native frame press or release in a stable panel."""
+    assert button in ("left","right")
+    for row in _complete(text).splitlines():
+        if not row.startswith("Atomic native pointer edge: "):
+            continue
+        fields=dict(re.findall(r"\b([a-z_]+)=(true|false)\b",row))
+        if fields.get("captured")!="false" or fields.get("switched")!="false":
+            continue
+        pressed,released,down=(fields.get(button+"_"+k) for k in ("pressed","released","down"))
+        if held and (pressed,released,down)==("true","false","true"):
+            return True
+        if not held and (pressed,released,down)==("false","true","false"):
+            return True
+    return None
+
+def _stack_amount(stack,item):
+    if stack is None:return 0
+    assert stack["item"]==item and type(stack["count"]) is int and stack["count"]>0, (item,stack)
+    assert stack["wear"]==0,stack
+    return stack["count"]
+
+def _smelt_stock(doc,cell,transfers):
+    inventory=doc["slots"]+doc.get("storage",[])
+    furnace=dict((tuple(k),v) for k,v in doc["thermal"])[tuple(cell)]
+    counts={}
+    for src,n,item in transfers:
+        assert _stack_amount(inventory[src],item)>=n,("earned source missing",src,n,item,inventory[src])
+        counts[item]=sum(_stack_amount(s,item) for s in inventory if s and s["item"]==item)
+    assert all(furnace[k] is None for k in ("input","fuel","output")),furnace
+    assert furnace["lit"]==0 and furnace["cook"]==0 and not furnace["used"],furnace
+    return counts
+
+def _smelt_loaded(doc,cell,transfers,before):
+    inventory=doc["slots"]+doc.get("storage",[])
+    furnace=dict((tuple(k),v) for k,v in doc["thermal"])[tuple(cell)]
+    assert furnace["version"]=="26.4" and furnace["station"]=="furnace",furnace
+    deltas={}
+    for _,n,item in transfers:
+        remaining=sum(_stack_amount(s,item) for s in inventory if s and s["item"]==item)
+        deltas[item]=before[item]-remaining
+        assert deltas[item]==n,("exact native furnace source transfer differs",item,n,deltas[item],furnace)
+    raw=_stack_amount(furnace["input"],"minecraft:raw_copper")
+    output=_stack_amount(furnace["output"],"minecraft:copper_ingot")
+    fuel=_stack_amount(furnace["fuel"],"minecraft:oak_planks")
+    assert raw+output==4,("native furnace lost raw copper",furnace)
+    # Fuel may have begun burning before the UI save. An oak plank supplies
+    # 300 ticks, and copper takes 200. The persisted clocks distinguish a
+    # real partial transfer from the slow native software-render clock.
+    spent=furnace["cook"]+200*output
+    remaining=furnace["lit"]+300*fuel
+    assert furnace["cook_total"]==200 and furnace["lit_total"] in (0,300),furnace
+    # The donor consumes the first fuel tick and initializes burn=300
+    # before incrementing cook, so one newly lit tick can overlap.
+    assert 0<=spent<=800 and 0<=remaining<=900 and spent+remaining<=901,furnace
+    # No fuel can be extinguished/replaced on this unchanged route; prove
+    # sufficient remaining fuel for all four before accepting the wait.
+    assert remaining>=200*raw-furnace["cook"],("native furnace lacks fuel",furnace)
+    return {"source_debits":deltas,"thermal":furnace,"raw_plus_output":raw+output}
+
 def read_armor(path):
     """Count real Atlas foreground half-pips; no screenshot editing.
     At 2× GUI scale, a 24x24 source is sampled into 18x18 pixels."""
@@ -138,6 +198,25 @@ def run(gui, win, log, out, win32, nav):
         nav.mouse(button,True)
         try:time.sleep(.14)
         finally:nav.mouse(button,False)
+    def smelt_click(x,y,right=False):
+        # Wait for actual native held/down then separately released frame;
+        # a same-frame down+up was observed on 4 of 7 old Windows deposits.
+        # The physical OS pointer remains at the exact visible slot.
+        px=round((w-320*scale)/2+x*scale);py=round((h-232*scale)/2+y*scale)
+        to(px,py);time.sleep(.35)
+        button="right" if right else "left"
+        label=f"smelt-{px}-{py}-{button}"
+        at=len(log())
+        try:
+            if win32:
+                observed=pointer.sample()
+                assert observed["safe"] and observed["client"]==[px,py],observed
+            pointer.down(button,label)
+            nav.wait(lambda:_panel_mouse_edge(log()[at:],button,True),"native furnace held press not observed "+label,8)
+            at=len(log())
+        finally:
+            pointer.up(button,label)
+        nav.wait(lambda:_panel_mouse_edge(log()[at:],button,False),"native furnace released frame not observed "+label,8)
     def source(i):
         return (41+29*i,216) if i<9 else (41+29*((i-9)%9),130+26*((i-9)//9))
     def aim(c):
@@ -409,14 +488,23 @@ def run(gui, win, log, out, win32, nav):
         elif kind=='smelt':
             c,transfers=v
             # Adjacent bench and furnace were earned and placed with a real ray.
+            # Read only the ordinary disposable save, created through UI.
+            old_slot=selected
+            stock=nav.save_and_reopen();stock_counts=_smelt_stock(stock,c,transfers)
+            (out/'armor-smelt-stock.json').write_text(json.dumps({"counts":stock_counts,"slots":stock["slots"],"thermal":stock["thermal"]},indent=2))
+            selected=None;select(old_slot)
             open_panel(c,True)
             for j,(src,n,_) in enumerate(transfers):
-                click(*source(src))
-                for _ in range(n):click(105,41 if j==0 else 93,True)
-                click(*source(src))
+                smelt_click(*source(src))
+                for _ in range(n):smelt_click(105,41 if j==0 else 93,True)
+                smelt_click(*source(src))
             close()
+            loaded=nav.save_and_reopen()
+            (out/'armor-smelt-loaded.json').write_text(json.dumps({"slots":loaded["slots"],"thermal":loaded["thermal"]},indent=2))
+            smelt_receipt=_smelt_loaded(loaded,c,transfers,stock_counts)
+            selected=None;select(old_slot)
             nav.wait(lambda:sum(map(int,re.findall(r'Atomic normal furnace: produced (\d+)',log())))>=4,'four ingots from natural copper',100)
-            open_panel(c,True);click(215,67);close()
+            open_panel(c,True);smelt_click(215,67);close()
         elif kind=='equip':
             before=nav.save_and_reopen();assert_gear(before,False)
             source_id=next(i for i,a in enumerate(before['slots']+before.get('storage',[])) if a and a['item']==BOOTS)
@@ -439,4 +527,48 @@ def run(gui, win, log, out, win32, nav):
             assert read_armor(out/'armor-05-returned-to-bag.png')==[0]*10
         else:raise AssertionError(('unknown action',event))
     assert broken==96 and events[-1][0]=='equip'
-    return {'seed':2,'os_input_digs':broken,'armor_points':[0,1,1,0],'slot':'feet','earned_item':BOOTS,'hover_receipt':hover_receipt,'route':'empty spawn -> tree -> picks -> copper -> furnace -> boots -> equip -> reopen -> unequip -> reopen'}
+    return {'seed':2,'os_input_digs':broken,'armor_points':[0,1,1,0],'slot':'feet','earned_item':BOOTS,'hover_receipt':hover_receipt,'smelt_loaded':smelt_receipt,'route':'empty spawn -> tree -> picks -> copper -> furnace -> boots -> equip -> reopen -> unequip -> reopen'}
+
+
+def replay_smelt_evidence(windows_zip, linux_zip):
+    """Offline checks on the original 2c22c839 Windows red and Linux green.
+    Real native logs only; no reconstruction of missing historical save state,
+    no simulated GUI input, and no claim of rerunning the physical route.
+    """
+    import hashlib
+    import zipfile
+
+    cases = [(windows_zip,
+              "7869f46ff1565c8aea9ff25cbe1c0f6507fb3323e86612af84adcc7db6186fda",
+              3, 4),
+             (linux_zip,
+              "66725102110f503d78185085718e815c5f4d183223ad5cab2a933d12c4825a30",
+              4, 0)]
+    for path, digest, ingots, collapsed in cases:
+        assert hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest
+        with zipfile.ZipFile(path) as archive:
+            text = archive.read("events-tail.txt").decode("utf8")
+            panel = text.split("Atomic normal furnace: opened", 1)[1].split("Atomic container closed", 1)[0]
+            rows = [r for r in panel.splitlines() if r.startswith("Atomic native pointer edge:") and "switched=false" in r]
+            same = [r for r in rows if "right_pressed=true right_released=true right_down=false" in r]
+            held = [r for r in rows if "right_pressed=true right_released=false right_down=true" in r]
+            release = [r for r in rows if "right_pressed=false right_released=true right_down=false" in r]
+            assert len(same) == collapsed and len(held) == 7-collapsed and release
+            assert all(not _panel_mouse_edge(r+"\n", "right", True)
+                       and not _panel_mouse_edge(r+"\n", "right", False) for r in same)
+            assert all(_panel_mouse_edge(r+"\n", "right", True)
+                       and not _panel_mouse_edge(r+"\n", "right", False) for r in held)
+            assert all(_panel_mouse_edge(r+"\n", "right", False)
+                       and not _panel_mouse_edge(r+"\n", "right", True) for r in release)
+            assert sum(map(int, re.findall(r"Atomic normal furnace: produced (\d+)", text))) == ingots
+            print(f"{Path(path).name}: {len(held)} independent press frames, "
+                  f"{len(same)} ambiguous combined frames rejected, actual ingots={ingots}")
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Replay exact archived furnace input evidence; no native input.")
+    parser.add_argument("windows_zip")
+    parser.add_argument("linux_zip")
+    args = parser.parse_args()
+    replay_smelt_evidence(args.windows_zip,args.linux_zip)

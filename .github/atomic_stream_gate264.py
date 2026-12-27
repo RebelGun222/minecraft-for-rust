@@ -171,7 +171,24 @@ def terrain(doc):
     return doc.get("world",doc)["terrain"]
 
 
-def save(nav, edit, minimum_abs_x=None, placed=None, pending=False):
+def verify_far_edits(doc, placed, far_removed):
+    """Strict independent far removal and placement in an ordinary saved world."""
+    w=doc.get("world",doc)
+    d=w["terrain"]
+    placed,far_removed=tuple(placed),tuple(far_removed)
+    assert abs(placed[0])>64 and abs(far_removed[0])>64
+    # Neither the wood itself nor its natural supporting column can be the
+    # independent mining witness. Require horizontally separated cells.
+    assert abs(placed[0]-far_removed[0])+abs(placed[2]-far_removed[2])>=2
+    assert list(far_removed) in d["removed"],("far natural removal lost",far_removed,d["removed"])
+    assert list(placed) not in d["removed"],("far wood is not an independent placement",placed,d["removed"])
+    assert list(placed) in w["blocks"] and [list(placed),"wood"] in w.get("materials",[]),("far wood lost",placed,w)
+    assert list(far_removed) not in w["blocks"],("far natural hole refilled",far_removed,w["blocks"])
+    assert all(tuple(c)!=far_removed for field in ("materials","shared_cubes","wood_axes","gates")
+               for c,_ in w.get(field,[])),("far natural hole has explicit replacement metadata",far_removed,w)
+
+
+def save(nav, edit, minimum_abs_x=None, placed=None, pending=False, far_removed=None):
     mark=len(nav.log())
     doc=nav.save_and_quit()
     save_rows=[line for line in nav.log()[mark:].splitlines() if line.startswith("Atomic stream save pending ")]
@@ -186,13 +203,17 @@ def save(nav, edit, minimum_abs_x=None, placed=None, pending=False):
     if placed is not None:
         w=doc.get("world",doc)
         assert [list(placed),"wood"] in w.get("materials",[]),("placed wood absent from persisted ordinary world",placed,w.get("materials"))
+    if far_removed is not None:
+        assert placed is not None
+        verify_far_edits(doc,placed,far_removed)
+        verify_far_edits(nav.read_save(),placed,far_removed)
     def reopened():
         rows=list(json_rows(nav.log()[before_mark:],PREFIX))
         # The actual launcher/menu driver also requires a new first-frame marker.
         return rows[-1] if rows and math.dist(rows[-1]["feet"],p)<.06 else None
     r=nav.wait(reopened,"saved signed position not actually presented on reopen",75)
     return {"saved_feet":p,"reopened_feet":r["feet"],"removed":d["removed"],"terrain_version":d["version"],
-            "placed":placed,"pending_save_receipts":save_rows,
+            "placed":placed,"far_removed":far_removed,"pending_save_receipts":save_rows,
             "pending_save_requested":pending,"pending_save_verified":witnessed_pending}
 
 
@@ -311,7 +332,7 @@ def verify_removed_sight(p, cell):
     return interior,returned
 
 
-def check_ray_misses_original(nav, cell):
+def check_ray_misses_original(nav, cell, label="creative-evicted-edit-returned"):
     p=nav.pose(); eye=(p[0],p[1]+1.62,p[2])
     delta=tuple(c+.5-e for c,e in zip(cell,eye))
     distance=math.sqrt(sum(d*d for d in delta))
@@ -319,16 +340,81 @@ def check_ray_misses_original(nav, cell):
     nav.aim(math.atan2(delta[0],-delta[2]), math.atan2(delta[1],math.hypot(delta[0],delta[2])))
     p=nav.pose()
     interior,returned=verify_removed_sight(p,cell)
-    nav.frame("creative-evicted-edit-returned")
+    nav.frame(label)
     return {"feet":p[:3],"yaw_pitch":p[3:5],"removed_cell":cell,"observed_hit":tuple(p[5:]),
             "removed_interior_entry_exit":interior,"visible_voxel_entry_exit":returned}
+
+
+def far_natural_target(p, placed, require_interior=True):
+    """Only a real focused ray on a clearly independent nearby natural cell."""
+    cell=tuple(p[5:])
+    if min(cell)<=MISS or abs(cell[0])<=64:return None
+    if abs(cell[0]-placed[0])+abs(cell[2]-placed[2])<2:return None
+    eye=(p[0],p[1]+1.62,p[2])
+    delta=tuple(c+.5-e for c,e in zip(cell,eye))
+    # In ordinary creative flight mine below feet from outside the player
+    # body; six-block reach and the later 5.4 margin both remain strict.
+    if not 1.0 < p[1]-cell[1] or math.sqrt(sum(d*d for d in delta))>=5.4:return None
+    yaw,pitch=p[3:5]
+    direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
+    interior=ray_box(eye,direction,cell,.07)
+    return (cell,interior) if interior is not None or not require_interior else None
+
+
+def mine_far_natural(nav, placed, placed_pose):
+    """Continue the authentic +97 wood route with a separate physical mining edit.
+
+    Focus run 52140978105 actual ground anchors were [97,20,3] (Linux)
+    and [97,20,4] (Windows). Move a few blocks east of the verified wood,
+    before the next +112 worker boundary, and discover the new target by
+    actual live downward sight only. Never read/generate hidden terrain.
+    """
+    nav.aim(0.,-.4)
+    move_axis(nav,1,placed_pose[1]+4.,.35,45)
+    move_axis(nav,0,placed[0]+4.5,.35,45)
+    nav.aim(0.,-1.40)
+    nav.key("shift",True)
+    try:
+        nav.wait(lambda:(p:=nav.pose()) and far_natural_target(p,placed,require_interior=False),
+                 "no separate actual far natural target in reachable downward ray",65)
+    finally:nav.key("shift",False)
+    time.sleep(.35)
+    p=nav.pose(); candidate=far_natural_target(p,placed,require_interior=False)
+    assert candidate,("far natural ray lost after physical descent",p,placed)
+    cell,_=candidate
+    # The near-vertical descending sight may legitimately graze a voxel edge.
+    # Re-aim by native mouse toward the *observed* cell center before mining;
+    # retain the strict 0.07-inset witness, do not broaden geometry tolerance.
+    eye=(p[0],p[1]+1.62,p[2])
+    dx,dy,dz=(c+.5-e for c,e in zip(cell,eye))
+    p=nav.aim(math.atan2(dx,-dz),max(-1.53,math.atan2(dy,math.hypot(dx,dz))))
+    candidate=far_natural_target(p,placed)
+    assert candidate and candidate[0]==cell,("far natural center ray not precisely acquired",p,cell)
+    cell,interior=candidate
+    assert frame(nav)["flying"] and tile(cell) in columns(frame(nav),"mesh_ready")
+    nav.frame("creative-far-natural-before-mining")
+    mark=len(nav.log())
+    nav.mouse("left",True)
+    try:
+        edit_row=nav.wait(lambda:next((r for r in json_rows(nav.log()[mark:],EDIT) if tuple(r["cell"])==cell),None),
+                         "far physical left click did not remove actual natural cube",30)
+    finally:nav.mouse("left",False)
+    assert tile(cell) in columns(edit_row),("far edit was not in actual resident geometry",edit_row)
+    nav.wait(lambda:nav.pose() and tuple(nav.pose()[5:])!=cell,"far removed natural target still hit",20)
+    settle(nav)
+    immediate=check_ray_misses_original(nav,cell,"creative-far-natural-after-mining")
+    return cell,list(p[:3]),{"before_sight":p,"before_interior_entry_exit":interior,
+                             "edit_receipt":edit_row,"immediate_removed_sight":immediate}
 
 
 def creative(gui,win,log,out,win32,nav):
     out=Path(out); nav.capture_menus=True
     settle(nav)
+    initial_mark=len(log())
     before_edit,cell=edit_creative(nav)
+    initial_end=len(log())
     initial_save=save(nav,cell)
+    flight_mark=len(log())
     origin=tile(cell)
     nav.aim(0.,-.4)
     if not frame(nav)["flying"]:nav.press("f")
@@ -361,6 +447,7 @@ def creative(gui,win,log,out,win32,nav):
     nav.frame("creative-positive-eviction")
     positive_end=len(log())
     placed, placed_pose=place_far_wood(nav)
+    far_removed,far_removed_pose,far_mining=mine_far_natural(nav,placed,placed_pose)
     elevation=max(before_edit[1]+26.,55.)
     nav.aim(0.,-.4)
     move_axis(nav,1,elevation,1.2,65)
@@ -375,31 +462,41 @@ def creative(gui,win,log,out,win32,nav):
     move_axis(nav,0,125.,.6,150,reverse=pending_request)
     assert pending_request(None),"physical move did not trigger save-time worker request"
     pending_end=len(log())
-    far_positive=save(nav,cell,64.0,placed,pending=True)
+    far_positive=save(nav,cell,64.0,placed,pending=True,far_removed=far_removed)
     nav.aim(0.,-.4)
     negative_mark=len(log())
     move_axis(nav,0,-98.,1.0)
     negative=settle(nav)
     assert negative["feet"][0]<-64 and origin not in columns(negative) and origin not in columns(negative,"mesh_ready"),negative
     assert tile(placed) not in columns(negative) and tile(placed) not in columns(negative,"mesh_ready")
+    assert tile(far_removed) not in columns(negative) and tile(far_removed) not in columns(negative,"mesh_ready")
     nav.frame("creative-negative-eviction")
     negative_end=len(log())
-    far_negative=save(nav,cell,64.0,placed)
+    negative_retirements={tuple(c) for r in json_rows(log()[negative_mark:negative_end],MESH) for c in r["removed"]}
+    assert tile(placed) in negative_retirements and tile(far_removed) in negative_retirements,("far edit geometry was never actually retired",negative_retirements)
+    far_negative=save(nav,cell,64.0,placed,far_removed=far_removed)
     far_return_mark=len(log())
     return_near(nav,placed_pose)
     far_returned=settle(nav)
     assert tile(placed) in columns(far_returned) and tile(placed) in columns(far_returned,"mesh_ready")
-    far_return_end=len(log())
     placed_ray=check_placed_ray(nav,placed)
+    return_near(nav,far_removed_pose)
+    far_removed_return_frame=settle(nav)
+    assert tile(far_removed) in columns(far_removed_return_frame) and tile(far_removed) in columns(far_removed_return_frame,"mesh_ready")
+    far_removed_ray=check_ray_misses_original(nav,far_removed,"creative-far-natural-evicted-returned")
     nav.aim(0.,-.4)
     move_axis(nav,1,elevation,1.2,65)
+    far_return_end=len(log())
+    far_additions={tuple(c) for r in json_rows(log()[far_return_mark:far_return_end],MESH) for c in r["added"]}
+    assert tile(placed) in far_additions and tile(far_removed) in far_additions,("far edits geometry never actually returned",far_additions)
     return_mark=len(log())
     return_near(nav,before_edit)
     returned=settle(nav)
     assert origin in columns(returned) and origin in columns(returned,"mesh_ready"),returned
-    return_end=len(log())
     ray=check_ray_misses_original(nav,cell)
-    final_save=save(nav,cell,placed=placed)
+    return_end=len(log())
+    final_save=save(nav,cell,placed=placed,far_removed=far_removed)
+    assert nav.reopens==4,("all four ordinary save/reopen transactions are required",nav.reopens)
     events=lifecycle(log())
     # Preserve granular independent proof even if the strict reversal check fails.
     report={"route":"ordinary Creative native F (existing flight), physical movement, Save & Reopen",
@@ -407,13 +504,28 @@ def creative(gui,win,log,out,win32,nav):
             "positive":positive,"negative":negative,"returned":returned,"return_ray":ray,
             "far_placed_wood":placed,"far_placed_column":tile(placed),"far_placed_pose":placed_pose,
             "far_placed_return_frame":far_returned,"far_placed_return_ray":placed_ray,
+            "far_removed":far_removed,"far_removed_column":tile(far_removed),"far_removed_pose":far_removed_pose,
+            "far_mining":far_mining,"far_removed_return_frame":far_removed_return_frame,
+            "far_removed_return_ray":far_removed_ray,"ordinary_save_reopens":nav.reopens,
+            "negative_native_mesh_retirements":sorted(negative_retirements),"far_native_mesh_additions":sorted(far_additions),
             "far_positive_save":far_positive,"far_negative_save":far_negative,"final_save":final_save,
             "reversal_events":lifecycle(log()[reversal_mark:reversal_end]),"lifecycle":events,"java_runtime_pair":False}
     (out/"stream-route-partial.json").write_text(json.dumps(report,indent=2))
     # Timing only during active traversals, not launcher/menu or forced sleep.
     # Preserve all events plus commit frames for independent downstream review.
-    phases=[log()[a:b] for a,b in ((reversal_mark,positive_end),(negative_mark,negative_end),(far_return_mark,far_return_end),(return_mark,return_end))]
+    phase_bounds=[("origin_natural_edit",initial_mark,initial_end),
+                  ("ordinary_flight_ascent",flight_mark,reversal_mark),
+                  ("reversal_and_positive_traverse",reversal_mark,positive_end),
+                  ("far_placement_mining_and_pending_worker",positive_end,pending_end),
+                  ("negative_traverse",negative_mark,negative_end),
+                  ("far_return_both_edit_rays",far_return_mark,far_return_end),
+                  ("origin_return_and_edit_ray",return_mark,return_end)]
+    snapshot=log()
+    phases=[snapshot[a:b] for _,a,b in phase_bounds]
     (out/"stream-active-travel-raw.txt").write_text("\n".join(phases))
+    report["timing_phases"]=[{"phase":name,"presented_frames":len(list(json_rows(phase,PREFIX)))}
+                             for (name,_,_),phase in zip(phase_bounds,phases)]
+    assert all(p["presented_frames"]>0 for p in report["timing_phases"])
     report["metrics"]=summarize(phases)
     (out/"stream-route-partial.json").write_text(json.dumps(report,indent=2))
     # A pending request was observed and matched to the same generation at
@@ -570,6 +682,23 @@ def self_test():
     rejects(lambda:verify_removed_sight(eye+(-3,15,5),target))  # closer true occluder
     rejects(lambda:verify_removed_sight(eye+(-40,14,7),target))  # false hit off ray
     rejects(lambda:verify_removed_sight(eye+(MISS,14,7),target))  # corrupted sentinel
+    # Fixture checks for the independent far edits, not evidence that the
+    # proposed mining route has executed. The original wood coordinate is
+    # an actually recorded Windows location; far removed is a test fixture.
+    far_wood=(97,21,4); far_hole=(101,20,4)
+    good={"terrain":{"removed":[[-4,14,6],list(far_hole)]},
+          "blocks":[list(far_wood)],"materials":[[list(far_wood),"wood"]]}
+    verify_far_edits(good,far_wood,far_hole)
+    rejects(lambda:verify_far_edits(good,far_wood,far_wood))
+    rejects(lambda:verify_far_edits(good,far_wood,(-4,14,6)))
+    rejects(lambda:verify_far_edits(dict(good,terrain={"removed":[[-4,14,6]]}),far_wood,far_hole))
+    rejects(lambda:verify_far_edits(dict(good,blocks=[list(far_wood),list(far_hole)]),far_wood,far_hole))
+    rejects(lambda:verify_far_edits(dict(good,materials=[[list(far_wood),"wood"],[list(far_hole),"grass"]]),far_wood,far_hole))
+    rejects(lambda:verify_far_edits(dict(good,terrain={"removed":[list(far_hole),list(far_wood)]}),far_wood,far_hole))
+    # Exact focused Windows wood ray must never qualify as an independent
+    # natural mining target (same column/placement), even in native replay.
+    assert far_natural_target((97.3984,24.8,4.9011,.20520,-1.4884,97,21,4),far_wood) is None
+
     rejects(lambda:validate_frame(dict(a,feet=[999.,1.,0.])))
     rejects(lambda:validate_frame(dict(a,mesh_queued=[])))
     rejects(lambda:validate_frame(dict(a,dt_ms=float("nan"))))
