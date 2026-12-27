@@ -54,6 +54,17 @@ def _release(nav):
         nav.key(name, False)
 
 
+def _lake_settle_patch(feet):
+    # Seed42 generated tiles: the complete x=-33..-31,z=-5..-3 patch has
+    # a solid floor with feet at y=-2 and two WATER cells over it. Stay
+    # at least one player half-width (0.3) inside its cell bounds.
+    # In particular the native Windows route passed (-30.4753,0.1,-4.2467)
+    # above this safe floor while jumping and overshot the intended lake
+    # by continuing to hold W until its first actual wet event.
+    x,_,z=feet[:3]
+    return -32.65<=x<=-30.35 and -4.65<=z<=-2.35
+
+
 def enter_water(nav, log):
     """Reusable fresh seed42 spawn → actual lake floor; never edits world/camera pose."""
     start = tuple(nav.pose())
@@ -76,6 +87,15 @@ def enter_water(nav, log):
                 break
             if rows and rows[-1]["hp"] <= 0:
                 raise AssertionError(("died before natural lake entry", rows[-1], nav.pose()))
+            # Real observed feet can be above the lake during a jump. Stop
+            # in the verified deep patch and let ordinary gravity settle
+            # rather than jumping repeatedly past it. Acceptance below
+            # still requires actual head submersion, decaying breath and
+            # the original 3D distance tolerance.
+            pose = tuple(nav.pose())
+            if _lake_settle_patch(pose):
+                history.append(pose[:3])
+                break
             now = time.monotonic()
             if now >= next_jump:
                 _jump(nav)

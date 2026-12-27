@@ -148,7 +148,7 @@ def move_axis(nav, axis, target, tolerance=1.0, timeout=260, reverse=None):
                     return r
                 if (r["feet"][axis]>=target-tolerance if pos else r["feet"][axis]<=target+tolerance):
                     return r
-            time.sleep(.025 if reverse else .13)
+            time.sleep(.025 if reverse or tolerance<=.3 else .13)
         raise AssertionError(("native movement target not reached",axis,target,latest(nav.log())))
     finally:
         nav.key(key,False)
@@ -196,16 +196,31 @@ def save(nav, edit, minimum_abs_x=None, placed=None, pending=False):
             "pending_save_requested":pending,"pending_save_verified":witnessed_pending}
 
 
+def safe_edit_target(p):
+    cell=tuple(p[5:])
+    # Same existing exclusion: never mine the standing block or a nearby
+    # player-body intersection. A ray miss is not an editable target.
+    return min(cell)>MISS and math.hypot(cell[0]+.5-p[0],cell[2]+.5-p[2])>1.4
+
+
 def choose_edit(nav, mode):
     # A natural ray target revealed by actual camera; no hidden terrain reads.
     initial=nav.pose()
-    for yaw,pitch in ((0.,-.52),(0.,-.75),(.8,-.67),(-.8,-.67),(math.pi,-.60)):
+    if nav.seed==42 and math.dist(initial[:3],(-2.5,14.,5.5))<.10:
+        # Actual Linux native observation from run 52137755056, ZIP
+        # sha256 e0f8bbbecdca46223b82ce290b43e53247d033430324ebbaef70e99c95bbde85.
+        # The old sparse sweep passed THROUGH this valid ray at a transient
+        # yaw, then continued to a closer rejected target. Aim at that exact
+        # observed natural face with the original native mouse driver.
+        observed=(-4,14,6)
+        try:p=nav.aim(3.95399,-.60200,observed)
+        except RuntimeError:p=None
+        if p and tuple(p[5:])==observed and safe_edit_target(p):
+            return p,observed
+    for yaw,pitch in ((0.,-.52),(0.,-.75),(.8,-.67),(-.8,-.67),(3.95399,-.602),(math.pi,-.60)):
         p=nav.aim(yaw,pitch)
-        cell=tuple(p[5:])
-        if min(cell)<=MISS:continue
-        # Avoid standing block, nearby player-body intersections, and distant ray.
-        if math.hypot(cell[0]+.5-p[0],cell[2]+.5-p[2])>1.4:
-            return p,cell
+        if safe_edit_target(p):
+            return p,tuple(p[5:])
     raise AssertionError(("no natural editable ray target",initial))
 
 
@@ -316,7 +331,16 @@ def creative(gui,win,log,out,win32,nav):
     assert requested(None),"physical flight never issued a worker request"
     reversal=frame(nav)
     move_axis(nav,0,reversal["feet"][0]-8.,.5,65)
-    time.sleep(.4)
+    # Cold worker stripe completion is not bounded by an arbitrary 0.4s
+    # sleep. Hold the actual reversed position, then observe the first
+    # requested generation's explicit terminal decision before re-advancing.
+    # A committed result remains a failure; waiting cannot relabel it stale.
+    first_request=next(x for x in lifecycle(log()[reversal_mark:]) if x["event"]=="request")
+    first_generation=re.search(r"generation=(\d+)",first_request["line"])[1]
+    nav.wait(lambda:any(x["event"] in ("stale","commit") and
+                        re.search(r"generation=(\d+)",x["line"])[1]==first_generation
+                        for x in lifecycle(log()[reversal_mark:])),
+             "first reversed request has no terminal native decision",45)
     reversal_end=len(log())
     move_axis(nav,0,98.,1.0)
     positive=settle(nav)
@@ -327,13 +351,15 @@ def creative(gui,win,log,out,win32,nav):
     elevation=max(before_edit[1]+26.,55.)
     nav.aim(0.,-.4)
     move_axis(nav,1,elevation,1.2,65)
-    # Begin travel away from the far edit, then save via the real pause
-    # menu as soon as the next worker request is observed. Only a live
-    # pending-generation save receipt counts, never a wall-time inference.
+    # Continue east toward the first *cold* boundary after the far edit
+    # (+112 center threshold). A westward reversal would mostly reuse cached
+    # columns. Save via actual pause menu as soon as the worker request is
+    # observed. Only a matching, live pending-generation save receipt counts,
+    # never a wall-time inference.
     pending_mark=len(log())
     def pending_request(_):
         return any(x["event"]=="request" for x in lifecycle(log()[pending_mark:]))
-    move_axis(nav,0,72.,.6,150,reverse=pending_request)
+    move_axis(nav,0,125.,.6,150,reverse=pending_request)
     assert pending_request(None),"physical move did not trigger save-time worker request"
     pending_end=len(log())
     far_positive=save(nav,cell,64.0,placed,pending=True)
@@ -505,6 +531,11 @@ def self_test():
     assert latest(complete)==b and latest(line(a)+line(b)[:-3])==a
     assert latest(line(a)[:-1]) is None and list(json_rows(line(a)[:-1],PREFIX))==[]
     assert tile([-0.01,0.,-32.01])==(-1,-2)
+    # Exact real sight rows from the authenticated failed Linux CI trace:
+    # the transient correct ray originally fell between the sparse samples.
+    assert safe_edit_target((-2.5,14.,5.5,3.95399,-.602,-4,14,6))
+    assert not safe_edit_target((-2.5,14.,5.5,3.29159,-.602,-3,15,6))
+    assert not safe_edit_target((-2.5,14.,5.5,4.72199,-.61160,MISS,MISS,MISS))
     assert len(validate_frame(a))==16
     def rejects(fn):
         try:fn()

@@ -1,0 +1,126 @@
+name: Atomic focused stream controls (diagnostics only)
+on:
+  push:
+    branches: [atomic/next-movement-stream264]
+    paths: ['.github/stream-focus-checkpoint']
+permissions:
+  contents: read
+jobs:
+  focused:
+    name: ${{ matrix.os }} · physical route diagnostics
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: {os: [ubuntu-24.04, windows-2025]}
+    timeout-minutes: 85
+    env:
+      CARGO_INCREMENTAL: '0'
+      ATOMIC_RELEASE_BUILD: '2641706'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: rustup override set 1.101.0
+      - run: python -B .github/atomic_stream_gate264.py --self-test
+      - name: Build candidate locally for input tests only
+        run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - name: Native runtime on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash .github/atomic-native-linux-deps264.sh
+      - name: Native runtime on Windows (CI-only Mesa, no redistribution)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir=Resolve-Path rebel-launcher/target/release
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-seeded-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive "-o$dir" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path "$dir/opengl32.dll")){throw 'CI Mesa unavailable'}
+          $env:GALLIUM_DRIVER='llvmpipe'
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $env:LIBGL_ALWAYS_SOFTWARE='true'
+      - name: Mark native runtime ready
+        id: runtime
+        shell: bash
+        run: echo "Native test runtime ready; no packaging in this workflow."
+      - name: Actual ordinary Creative signed traversal, eviction, reversal and save
+        id: creative
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 35
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            EXE=rebel-launcher/target/release/Atomic.exe
+            python -B .github/atomic_stream_gate264.py $EXE evidence/creative --route creative --seed 42
+          else
+            EXE=rebel-launcher/target/release/Atomic
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py $EXE evidence/creative --route creative --seed 42
+          fi
+      - name: Archive creative diagnostic evidence immediately
+        if: ${{ !cancelled() && (steps.creative.outcome == 'success' || steps.creative.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Focus-creative-${{ runner.os }}-${{ steps.creative.outcome }}-${{ github.sha }}
+          path: evidence/creative/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Actual ordinary Survival submersion, damage and re-open
+        id: air
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 20
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            EXE=rebel-launcher/target/release/Atomic.exe
+            python -B .github/atomic-seeded-window.py $EXE evidence/air --loop air
+          else
+            EXE=rebel-launcher/target/release/Atomic
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic-seeded-window.py $EXE evidence/air --loop air
+          fi
+      - name: Archive air diagnostic evidence immediately
+        if: ${{ !cancelled() && (steps.air.outcome == 'success' || steps.air.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Focus-air-${{ runner.os }}-${{ steps.air.outcome }}-${{ github.sha }}
+          path: evidence/air/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Actual held attack, jump, obstructed headroom and landing
+        id: survival
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 20
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            EXE=rebel-launcher/target/release/Atomic.exe
+            python -B .github/atomic_stream_gate264.py $EXE evidence/survival --route survival --seed 2
+          else
+            EXE=rebel-launcher/target/release/Atomic
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py $EXE evidence/survival --route survival --seed 2
+          fi
+      - name: Archive survival diagnostic evidence immediately
+        if: ${{ !cancelled() && (steps.survival.outcome == 'success' || steps.survival.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Focus-survival-${{ runner.os }}-${{ steps.survival.outcome }}-${{ github.sha }}
+          path: evidence/survival/
+          if-no-files-found: error
+          retention-days: 5
