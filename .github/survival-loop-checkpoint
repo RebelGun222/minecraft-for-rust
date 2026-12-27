@@ -1,1 +1,1 @@
-14: V2 candidate 2641706; baseline requires version 2 on actual new worlds, while the independent recorded legacy V1 save must reserialize byte-for-byte. No stable release.
+15: Full six-runner release gate after exact Linux/Windows ray-receipt regression. V1 legacy unchanged. The V2 native routes now run first after building for quicker independent evidence; all original checks still required.

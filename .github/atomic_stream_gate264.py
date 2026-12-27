@@ -279,6 +279,38 @@ def check_placed_ray(nav,cell):
     return {"feet":p[:3],"ray_hit":p[5:],"yaw_pitch":p[3:5]}
 
 
+def ray_box(eye, direction, cell, inset=0.):
+    """Near/far distances to an actual voxel box within creative reach."""
+    assert 0. <= inset < .5
+    near,far=0.,6.
+    for e,d,n in zip(eye,direction,cell):
+        if abs(d)<1e-8:
+            if not n+inset<e<n+1.-inset:return None
+            continue
+        a,b=sorted(((n+inset-e)/d,(n+1.-inset-e)/d))
+        near=max(near,a);far=min(far,b)
+    return (near,far) if near<far else None
+
+
+def verify_removed_sight(p, cell):
+    yaw,pitch=p[3:5]
+    eye=(p[0],p[1]+1.62,p[2])
+    direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
+    # The *removed* cube must be pierced through its interior, not just grazed.
+    interior=ray_box(eye,direction,cell,.07)
+    hit=tuple(p[5:])
+    assert interior is not None and hit!=tuple(cell),("actual return ray did not cross the missing cube",p,cell)
+    returned=None
+    if hit!=(MISS,MISS,MISS):
+        assert len(hit)==3 and min(hit)>MISS,("incomplete native ray hit",p)
+        # The real engine may legitimately hit the next cube near a corner.
+        # Test its true full AABB, NOT a shrunken duplicate. Its first visible
+        # surface must lie beyond the entire proven interior segment.
+        returned=ray_box(eye,direction,hit)
+        assert returned is not None and returned[0]>interior[1],("return ray occluded before edited cube",p,cell,interior,returned)
+    return interior,returned
+
+
 def check_ray_misses_original(nav, cell):
     p=nav.pose(); eye=(p[0],p[1]+1.62,p[2])
     delta=tuple(c+.5-e for c,e in zip(cell,eye))
@@ -286,29 +318,10 @@ def check_ray_misses_original(nav, cell):
     assert distance<5.4,("return not close enough to verify removed cell",p,cell)
     nav.aim(math.atan2(delta[0],-delta[2]), math.atan2(delta[1],math.hypot(delta[0],delta[2])))
     p=nav.pose()
-    # Independently calculate the actual camera ray intersects the original cube.
-    yaw,pitch=p[3:5]
-    eye=(p[0],p[1]+1.62,p[2]); direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
-    def intersects(c):
-        lo,hi=0.,6.
-        for e,d,n in zip(eye,direction,c):
-            # Use cube interior inset, not ambiguous voxel boundary grazing.
-            if abs(d)<1e-8:
-                if not n+.07<e<n+.93:return None
-                continue
-            a,b=sorted(((n+.07-e)/d,(n+.93-e)/d))
-            lo=max(lo,a);hi=min(hi,b)
-        return lo if lo<hi else None
-    t=intersects(cell)
-    hit=tuple(p[5:])
-    assert t is not None and hit!=tuple(cell),("actual return ray did not cross the missing cube",p,cell)
-    if min(hit)>MISS:
-        # If the returning ray is occluded by another nearer solid, the
-        # non-hit alone is not proof; require a deeper actual visible hit.
-        other=intersects(hit)
-        assert other is not None and other>t,("return ray occluded before edited cube",p,cell)
+    interior,returned=verify_removed_sight(p,cell)
     nav.frame("creative-evicted-edit-returned")
-    return {"feet":p[:3],"yaw_pitch":p[3:5],"removed_cell":cell,"observed_hit":hit,"ray_entry":t}
+    return {"feet":p[:3],"yaw_pitch":p[3:5],"removed_cell":cell,"observed_hit":tuple(p[5:]),
+            "removed_interior_entry_exit":interior,"visible_voxel_entry_exit":returned}
 
 
 def creative(gui,win,log,out,win32,nav):
@@ -541,6 +554,22 @@ def self_test():
         try:fn()
         except (AssertionError,ValueError,TypeError,KeyError):return
         raise AssertionError("deliberate parser fixture did not reject")
+    # Real focused Linux sight from CI 52140978105, archive SHA-256
+    # 04f0afd77b217d23acc5a830dde42f66fd695286418a28a3d628609eaa3ebbba.
+    eye=(-2.6136,13.8238,5.2441,3.76199,-.554)
+    target=(-4,14,6)
+    inside,behind=verify_removed_sight(eye+(-4,14,7),target)
+    assert 1.19<inside[0]<1.20 and 2.43<inside[1]<2.44 and 2.53<behind[0]<2.55
+    # Independent native Windows failure in the same run (SHA-256
+    # bc0068f9ac2f62fb743c00ceb7716a0690bda5bc5b9e07f41086f88372454536).
+    win=(-2.8022,13.7,5.7606,3.91239,-.6788,-4,13,6)
+    win_inside,win_behind=verify_removed_sight(win,target)
+    assert .62<win_inside[0]<.63 and 1.99<win_inside[1]<2.0 and 2.10<win_behind[0]<2.11
+    assert verify_removed_sight(eye+(MISS,MISS,MISS),target)[1] is None
+    rejects(lambda:verify_removed_sight(eye+target,target))  # removed target still hit
+    rejects(lambda:verify_removed_sight(eye+(-3,15,5),target))  # closer true occluder
+    rejects(lambda:verify_removed_sight(eye+(-40,14,7),target))  # false hit off ray
+    rejects(lambda:verify_removed_sight(eye+(MISS,14,7),target))  # corrupted sentinel
     rejects(lambda:validate_frame(dict(a,feet=[999.,1.,0.])))
     rejects(lambda:validate_frame(dict(a,mesh_queued=[])))
     rejects(lambda:validate_frame(dict(a,dt_ms=float("nan"))))

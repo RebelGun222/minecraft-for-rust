@@ -63,6 +63,46 @@ jobs:
         id: ready
         shell: bash
         run: echo "Native game, input and capture tooling are ready."
+      - name: Physical V2 creative signed travel, far edits, persistent save and reversal
+        id: stream_creative
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 30
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic.exe evidence/stream-creative --route creative --seed 42
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic evidence/stream-creative --route creative --seed 42
+          fi
+      - name: Physical V2 survival held Space, attack, natural ceiling, landing and reopen
+        id: stream_survival
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 20
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic.exe evidence/stream-survival --route survival --seed 2
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic evidence/stream-survival --route survival --seed 2
+          fi
+      - name: Preserve native evidence even for an incomplete V2 run (never package a failed candidate)
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Streaming-gates-${{ runner.os }}-${{ steps.stream_creative.outcome }}-${{ steps.stream_survival.outcome }}-${{ github.sha }}
+          path: |
+            evidence/stream-creative/
+            evidence/stream-survival/
+          if-no-files-found: error
+          retention-days: 10
       - name: Validate actual displayed native control receipts
         if: matrix.suite == 'menu'
         run: python -B .github/atomic_menu_receipts.py
@@ -318,46 +358,6 @@ jobs:
         with:
           name: Survival-baseline-${{ runner.os }}-${{ steps.baseline.outcome }}-${{ github.sha }}
           path: evidence/baseline/
-          if-no-files-found: error
-          retention-days: 10
-      - name: Physical V2 creative signed travel, far edits, persistent save and reversal
-        id: stream_creative
-        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 30
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          LIBGL_ALWAYS_SOFTWARE: 'true'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic.exe evidence/stream-creative --route creative --seed 42
-          else
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic evidence/stream-creative --route creative --seed 42
-          fi
-      - name: Physical V2 survival held Space, attack, natural ceiling, landing and reopen
-        id: stream_survival
-        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 20
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          LIBGL_ALWAYS_SOFTWARE: 'true'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic.exe evidence/stream-survival --route survival --seed 2
-          else
-            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic evidence/stream-survival --route survival --seed 2
-          fi
-      - name: Preserve native evidence even for an incomplete V2 run (never package a failed candidate)
-        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Streaming-gates-${{ runner.os }}-${{ steps.stream_creative.outcome }}-${{ steps.stream_survival.outcome }}-${{ github.sha }}
-          path: |
-            evidence/stream-creative/
-            evidence/stream-survival/
           if-no-files-found: error
           retention-days: 10
       - name: Require an actual pass for every declared route
