@@ -38,6 +38,41 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def world_display_name(sign):
+    # Ordinary user-visible world names must satisfy the existing strict
+    # no-debug-control menu predicate. Fixture provenance is always disclosed
+    # in immutable fixture bytes, artifact paths and fixture-receipt.json.
+    return {"positive":"Eastern Meadow","negative":"Western Meadow"}[sign]
+
+
+def replay_menu_name(text,sign):
+    """Counterfactual parser regression against an actual failed native log.
+
+    Only the world-row label is changed in memory. Original source log/PNG,
+    menu geometry, controls, helper and negative predicate remain untouched.
+    This is not a new native result.
+    """
+    from dataclasses import replace
+    from atomic_menu_receipts import read_menus,clean
+    menus=[m for m in read_menus(text) if m.screen=="solo"]
+    assert menus,"no actual logged Select World frame"
+    old_name="far-1024-"+sign+"-fixture"
+    m=menus[-1]
+    row=m.control("solo.world.0")
+    assert row and row.label==old_name and row.enabled
+    try:clean(m)
+    except AssertionError as e:
+        assert e.args==(("test/debug/practice control exposed on ordinary menu","solo",[(row.id,old_name)]),),e
+    else:raise AssertionError("old incorrectly named world escaped unchanged strict predicate")
+    renamed=replace(m,controls=tuple(replace(c,label=world_display_name(sign)) if c.id==row.id else c for c in m.controls))
+    clean(renamed)
+    assert renamed.control(row.id).label==world_display_name(sign)
+    assert all(c.id==r.id and c.rect==r.rect and c.enabled==r.enabled
+               for c,r in zip(m.controls,renamed.controls))
+    return {"old_name_rejected":old_name,"normal_name_parser_accepted":world_display_name(sign),
+            "menu":"solo","actual_control_count":len(m.controls),"native_run":False}
+
+
 def owned(doc):
     return Counter((s["item"],s.get("wear",0)) for k in ("slots","storage","equipped")
                    for s in doc.get(k,[]) if s for _ in range(s["count"]))
@@ -197,7 +232,7 @@ def native_route(exe,out,sign):
     from atomic_win_pointer import PhysicalPointer
     manifest,spec,raw=read_fixture(sign)
     out.mkdir(parents=True,exist_ok=True)
-    name="far-1024-"+sign+"-fixture"
+    name=world_display_name(sign)
     with tempfile.TemporaryDirectory() as td:
         root=Path(td);data=root/"data"
         profile=data/"AtomicIntegration26.4"/"standalone"/"worlds"/"created"/"world-0001"
@@ -350,14 +385,25 @@ def self_test():
     rejects(lambda:validate_walk([rows[0]]*25+[rows[-1]],spec))
     rejects(lambda:validate_walk(rows[:-1]+[dict(rows[-1],flying=True)],spec))
     rejects(lambda:exact_fixture(doc,dict(spec,mine_cell=[1027,1,4]))) # outside pickup radius
-    for sign in ("positive","negative"):read_fixture(sign)
-    print("Near-boundary Survival fixture hashes, signed paths and continuity negative checks passed; no native game run.")
+    from atomic_menu_receipts import PREFIX as MENU_PREFIX
+    for sign in ("positive","negative"):
+        read_fixture(sign)
+        # Synthetic parser unit fixture only; real failed CI replay uses
+        # --replay-menu-log and retains the raw source independently.
+        raw=MENU_PREFIX+json.dumps({"screen":"solo","language":"en","controls":[
+            {"id":"solo.world.0","label":"far-1024-"+sign+"-fixture","enabled":True,"rect":[1,2,3,4]}]})+"\n"
+        assert replay_menu_name(raw,sign)["normal_name_parser_accepted"]==world_display_name(sign)
+    print("Near-boundary Survival fixture hashes, signed paths, menu name and continuity negative checks passed; no native game run.")
 
 
 if __name__=="__main__":
     ap=argparse.ArgumentParser();ap.add_argument("exe",type=Path,nargs="?");ap.add_argument("out",type=Path,nargs="?")
     ap.add_argument("--sign",choices=("positive","negative"),default="positive");ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--replay-menu-log",type=Path,help="parser-only recovery check using an actual failed native raw log")
     args=ap.parse_args()
     if args.self_test:self_test();sys.exit(0)
+    if args.replay_menu_log:
+        print(json.dumps(replay_menu_name(args.replay_menu_log.read_text(encoding="utf-8"),args.sign)))
+        sys.exit(0)
     if not args.exe or not args.out:ap.error("exe and output folder required")
     native_route(args.exe.resolve(),args.out.resolve(),args.sign)
