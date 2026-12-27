@@ -1,0 +1,566 @@
+"""Native V2 streaming gate: actual Play/Create, OS input, presentation and Save/Reopen.
+No fixture save, commands, world write, teleport, input injection into the engine,
+camera mutation, simulated frames or Java-world equivalence claim.
+"""
+from pathlib import Path
+from types import SimpleNamespace
+import argparse
+import importlib.util
+import json
+import math
+import os
+import re
+import sys
+import time
+import traceback
+
+PREFIX = "Atomic stream frame: "
+MESH = "Atomic stream mesh: "
+EDIT = "Atomic stream edit: "
+LIFECYCLE = re.compile(r"^Atomic stream (request|ready|stale|commit|initial)\b(.*)$")
+MISS = -2147483648
+
+
+def json_rows(text, prefix):
+    for line in text.splitlines(keepends=True):
+        if line.endswith("\n") and line.startswith(prefix):
+            row = json.loads(line[len(prefix):])
+            assert isinstance(row, dict), line
+            yield row
+
+
+def latest(log):
+    # A newline is the commit: never consume a truncated concurrent output.
+    end=log.rfind("\n")
+    if end<0:return None
+    # Avoid splitting the entire long native log on every feedback sample.
+    start=log.rfind("\n"+PREFIX,0,end)
+    if start>=0:start+=1
+    elif log.startswith(PREFIX):start=0
+    else:return None
+    stop=log.find("\n",start,end+1)
+    assert stop>=0
+    return json.loads(log[start+len(PREFIX):stop])
+
+
+def tile(cell):
+    return (math.floor(cell[0]) // 32, math.floor(cell[2]) // 32)
+
+
+def columns(row, key="columns"):
+    values = row[key]
+    assert all(len(pair) == 2 and all(type(x) is int for x in pair) for pair in values)
+    out = set(map(tuple, values))
+    assert len(out) == len(values)
+    return out
+
+
+def validate_frame(row):
+    p = row["feet"]
+    assert len(p) == 3 and all(math.isfinite(x) for x in p)
+    assert math.isfinite(row["dt_ms"]) and row["dt_ms"] >= 0
+    resident = columns(row)
+    low = min(x for x,z in resident), min(z for x,z in resident)
+    assert resident == {(x,z) for x in range(low[0], low[0]+4) for z in range(low[1],low[1]+4)}, resident
+    ready, queued = columns(row,"mesh_ready"), columns(row,"mesh_queued")
+    assert ready <= resident and queued <= resident, (ready,queued,resident)
+    assert ready | queued == resident, ("holes in tracked geometry coverage", row)
+    assert tile(p) in resident, ("player escaped committed terrain", row)
+    assert type(row["flying"]) is bool
+    return resident
+
+
+def lifecycle(text):
+    result = []
+    for line in text.splitlines(keepends=True):
+        if line.endswith("\n") and (m := LIFECYCLE.match(line.rstrip())):
+            result.append({"event":m[1], "detail":m[2].strip(), "line":line.strip()})
+    return result
+
+
+def percentile(xs, q):
+    xs = sorted(xs)
+    return xs[max(0, math.ceil(q * len(xs))-1)]
+
+
+def summarize(texts):
+    # Inputs are individually marked active traversal phases. Do not mix
+    # pause/save/reload or disjoint phase boundaries into timing statistics.
+    sessions = [list(json_rows(text,PREFIX)) for text in texts]
+    rows = [row for session in sessions for row in session]
+    assert len(rows) >= 10, "insufficient physically presented frames"
+    for r in rows:
+        validate_frame(r)
+    mesh = [row for text in texts for row in json_rows(text,MESH)]
+    assert mesh, "no actual mesh build/commit evidence"
+    dts = [r["dt_ms"] for r in rows]
+    def timings(xs):
+        return dict(count=len(xs),median_ms=percentile(xs,.5),p95_ms=percentile(xs,.95),
+                    p99_ms=percentile(xs,.99),max_ms=max(xs),
+                    over_16_7ms=sum(x>16.7 for x in xs),over_33_3ms=sum(x>33.3 for x in xs),
+                    over_50ms=sum(x>50 for x in xs),over_100ms=sum(x>100 for x in xs))
+    # The first presented frame after a resident-set change includes the
+    # actual commit/render frame; do not compare a worker CPU duration to FPS.
+    boundaries = [r["dt_ms"] for session in sessions for previous,r in zip(session,session[1:]) if columns(previous) != columns(r)]
+    assert boundaries, "no actual changed committed window"
+    return {"presented_frame_interval":timings(dts),"commit_frame_interval":timings(boundaries),
+            "mesh_stage_duration":timings([m["ms"] for m in mesh]),
+            "mesh_commit_stage_duration":timings([m["ms"] for m in mesh if m.get("added") or m.get("removed")]),
+            "window_changes_after_present":len(boundaries),
+            "samples_over_50ms":sum(x>50 for x in dts), "samples_over_100ms":sum(x>100 for x in dts),
+            "host_note":"Native runner graphics/CPU only, not user GPU or Java parity"}
+
+
+def sibling(name):
+    spec=importlib.util.spec_from_file_location(name,Path(__file__).with_name(name+".py"))
+    mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
+
+
+def frame(nav):
+    return nav.wait(lambda:latest(nav.log()),"no actual post-present streaming frame",40)
+
+
+def settle(nav):
+    def check():
+        r=latest(nav.log())
+        return r if r and not columns(r,"mesh_queued") and columns(r,"mesh_ready")==columns(r) else None
+    r=nav.wait(check,"no complete actually presented resident geometry",120)
+    validate_frame(r)
+    return r
+
+
+def move_axis(nav, axis, target, tolerance=1.0, timeout=260, reverse=None):
+    # Physical cardinal controls; feedback reads only normal presented position.
+    # Y uses normal creative flight Space/Shift, not a state-setting mechanism.
+    keys = [("d","a"), ("space","shift"), ("s","w")]
+    start=frame(nav)
+    if abs(start["feet"][axis]-target)<=tolerance:
+        return start
+    pos=target>start["feet"][axis]
+    key=keys[axis][0 if pos else 1]
+    deadline=time.monotonic()+timeout
+    nav.key(key,True)
+    try:
+        while time.monotonic()<deadline:
+            r=latest(nav.log())
+            if r:
+                if reverse and reverse(r):
+                    return r
+                if (r["feet"][axis]>=target-tolerance if pos else r["feet"][axis]<=target+tolerance):
+                    return r
+            time.sleep(.025 if reverse else .13)
+        raise AssertionError(("native movement target not reached",axis,target,latest(nav.log())))
+    finally:
+        nav.key(key,False)
+
+
+def return_near(nav, initial):
+    # Use ordinary timed key transitions and actual feedback, allowing the
+    # tolerance required by software-rendering frame cadence and OS key latency.
+    nav.aim(0.,-.4)
+    for axis in (0,2,1):
+        for _ in range(5):
+            r=frame(nav)
+            if abs(r["feet"][axis]-initial[axis])<=.45:break
+            move_axis(nav,axis,initial[axis],.24,260)
+            time.sleep(.45)
+        assert abs(frame(nav)["feet"][axis]-initial[axis])<=.85,(axis,frame(nav),initial)
+
+
+def terrain(doc):
+    return doc.get("world",doc)["terrain"]
+
+
+def save(nav, edit, minimum_abs_x=None, placed=None, pending=False):
+    mark=len(nav.log())
+    doc=nav.save_and_quit()
+    save_rows=[line for line in nav.log()[mark:].splitlines() if line.startswith("Atomic stream save pending ")]
+    witnessed_pending=any("generation=" in line for line in save_rows)
+    before_mark=len(nav.log())
+    assert nav.reopen()==doc, "ordinary reopen changed the persisted document"
+    d=terrain(doc)
+    assert d["version"]==2 and d["seed"]==nav.seed
+    assert list(edit) in d["removed"],("ordinary persisted removal missing",edit,d["removed"])
+    p=d["pose"]["feet"]
+    if minimum_abs_x is not None:assert abs(p[0])>=minimum_abs_x,p
+    if placed is not None:
+        w=doc.get("world",doc)
+        assert [list(placed),"wood"] in w.get("materials",[]),("placed wood absent from persisted ordinary world",placed,w.get("materials"))
+    def reopened():
+        rows=list(json_rows(nav.log()[before_mark:],PREFIX))
+        # The actual launcher/menu driver also requires a new first-frame marker.
+        return rows[-1] if rows and math.dist(rows[-1]["feet"],p)<.06 else None
+    r=nav.wait(reopened,"saved signed position not actually presented on reopen",75)
+    return {"saved_feet":p,"reopened_feet":r["feet"],"removed":d["removed"],"terrain_version":d["version"],
+            "placed":placed,"pending_save_receipts":save_rows,
+            "pending_save_requested":pending,"pending_save_verified":witnessed_pending}
+
+
+def choose_edit(nav, mode):
+    # A natural ray target revealed by actual camera; no hidden terrain reads.
+    initial=nav.pose()
+    for yaw,pitch in ((0.,-.52),(0.,-.75),(.8,-.67),(-.8,-.67),(math.pi,-.60)):
+        p=nav.aim(yaw,pitch)
+        cell=tuple(p[5:])
+        if min(cell)<=MISS:continue
+        # Avoid standing block, nearby player-body intersections, and distant ray.
+        if math.hypot(cell[0]+.5-p[0],cell[2]+.5-p[2])>1.4:
+            return p,cell
+    raise AssertionError(("no natural editable ray target",initial))
+
+
+def edit_creative(nav):
+    p,cell=choose_edit(nav,"creative")
+    nav.frame("creative-natural-before-edit")
+    mark=len(nav.log())
+    nav.mouse("left",True)
+    try:
+        nav.wait(lambda:any(tuple(r["cell"])==cell for r in json_rows(nav.log()[mark:],EDIT)),
+                 "physical creative removal not witnessed by actual mesh edit",25)
+    finally:
+        nav.mouse("left",False)
+    nav.wait(lambda:nav.pose() and tuple(nav.pose()[5:])!=cell,"edited natural target still hit",20)
+    nav.frame("creative-natural-after-edit")
+    return list(p[:3]),cell
+
+
+def place_far_wood(nav):
+    """Reach an actual natural surface, place via ordinary slot4 & right mouse."""
+    nav.aim(0.,-1.50)
+    nav.key("shift",True)
+    try:
+        nav.wait(lambda:(p:=nav.pose()) and min(p[5:])>MISS,
+                 "no actual terrain surface detected while descending",65)
+    finally:
+        nav.key("shift",False)
+    time.sleep(.35)
+    pose=nav.pose()
+    anchor=tuple(pose[5:])
+    assert abs(anchor[0])>64 and min(anchor)>MISS,("far placement has no actual natural anchor",pose)
+    # Select the default native wood hotbar slot; no inventory seeding.
+    nav.press("4")
+    nav.frame("creative-far-before-placement")
+    mark=len(nav.log())
+    nav.mouse("right",True)
+    try:
+        rows=nav.wait(lambda:list(json_rows(nav.log()[mark:],EDIT)),
+                      "far physical right click did not edit a cell",30)
+    finally:
+        nav.mouse("right",False)
+    placed=tuple(rows[0]["cell"])
+    assert abs(placed[0])>64 and sum(abs(a-b) for a,b in zip(anchor,placed))==1,(anchor,placed)
+    p=nav.pose();dx,dy,dz=(placed[i]+.5-(p[i]+(1.62 if i==1 else 0.)) for i in range(3))
+    p=nav.aim(math.atan2(dx,-dz),math.atan2(dy,math.hypot(dx,dz)),placed)
+    assert tuple(p[5:])==placed
+    nav.frame("creative-far-wood-presented")
+    return placed,list(p[:3])
+
+
+def check_placed_ray(nav,cell):
+    p=nav.pose();dx,dy,dz=(cell[i]+.5-(p[i]+(1.62 if i==1 else 0.)) for i in range(3))
+    p=nav.aim(math.atan2(dx,-dz),math.atan2(dy,math.hypot(dx,dz)),cell)
+    assert tuple(p[5:])==tuple(cell)
+    nav.frame("creative-far-wood-returned")
+    return {"feet":p[:3],"ray_hit":p[5:],"yaw_pitch":p[3:5]}
+
+
+def check_ray_misses_original(nav, cell):
+    p=nav.pose(); eye=(p[0],p[1]+1.62,p[2])
+    delta=tuple(c+.5-e for c,e in zip(cell,eye))
+    distance=math.sqrt(sum(d*d for d in delta))
+    assert distance<5.4,("return not close enough to verify removed cell",p,cell)
+    nav.aim(math.atan2(delta[0],-delta[2]), math.atan2(delta[1],math.hypot(delta[0],delta[2])))
+    p=nav.pose()
+    # Independently calculate the actual camera ray intersects the original cube.
+    yaw,pitch=p[3:5]
+    eye=(p[0],p[1]+1.62,p[2]); direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
+    def intersects(c):
+        lo,hi=0.,6.
+        for e,d,n in zip(eye,direction,c):
+            # Use cube interior inset, not ambiguous voxel boundary grazing.
+            if abs(d)<1e-8:
+                if not n+.07<e<n+.93:return None
+                continue
+            a,b=sorted(((n+.07-e)/d,(n+.93-e)/d))
+            lo=max(lo,a);hi=min(hi,b)
+        return lo if lo<hi else None
+    t=intersects(cell)
+    hit=tuple(p[5:])
+    assert t is not None and hit!=tuple(cell),("actual return ray did not cross the missing cube",p,cell)
+    if min(hit)>MISS:
+        # If the returning ray is occluded by another nearer solid, the
+        # non-hit alone is not proof; require a deeper actual visible hit.
+        other=intersects(hit)
+        assert other is not None and other>t,("return ray occluded before edited cube",p,cell)
+    nav.frame("creative-evicted-edit-returned")
+    return {"feet":p[:3],"yaw_pitch":p[3:5],"removed_cell":cell,"observed_hit":hit,"ray_entry":t}
+
+
+def creative(gui,win,log,out,win32,nav):
+    out=Path(out); nav.capture_menus=True
+    settle(nav)
+    before_edit,cell=edit_creative(nav)
+    initial_save=save(nav,cell)
+    origin=tile(cell)
+    nav.aim(0.,-.4)
+    if not frame(nav)["flying"]:nav.press("f")
+    nav.wait(lambda:(r:=latest(log())) and r["flying"],"ordinary creative flight control did not activate",20)
+    move_axis(nav,1,max(before_edit[1]+26.,55.),1.2,65)
+    nav.aim(0.,-.4)
+    # Reverse at the first actual request after starting a new positive leg, not
+    # after an arbitrary timer. A stale/cancel receipt is required later.
+    reversal_mark=len(log())
+    def requested(_):
+        return any(x["event"]=="request" for x in lifecycle(log()[reversal_mark:]))
+    move_axis(nav,0,49.,.6,150,reverse=requested)
+    assert requested(None),"physical flight never issued a worker request"
+    reversal=frame(nav)
+    move_axis(nav,0,reversal["feet"][0]-8.,.5,65)
+    time.sleep(.4)
+    reversal_end=len(log())
+    move_axis(nav,0,98.,1.0)
+    positive=settle(nav)
+    assert positive["feet"][0]>64 and origin not in columns(positive) and origin not in columns(positive,"mesh_ready"),positive
+    nav.frame("creative-positive-eviction")
+    positive_end=len(log())
+    placed, placed_pose=place_far_wood(nav)
+    elevation=max(before_edit[1]+26.,55.)
+    nav.aim(0.,-.4)
+    move_axis(nav,1,elevation,1.2,65)
+    # Begin travel away from the far edit, then save via the real pause
+    # menu as soon as the next worker request is observed. Only a live
+    # pending-generation save receipt counts, never a wall-time inference.
+    pending_mark=len(log())
+    def pending_request(_):
+        return any(x["event"]=="request" for x in lifecycle(log()[pending_mark:]))
+    move_axis(nav,0,72.,.6,150,reverse=pending_request)
+    assert pending_request(None),"physical move did not trigger save-time worker request"
+    pending_end=len(log())
+    far_positive=save(nav,cell,64.0,placed,pending=True)
+    nav.aim(0.,-.4)
+    negative_mark=len(log())
+    move_axis(nav,0,-98.,1.0)
+    negative=settle(nav)
+    assert negative["feet"][0]<-64 and origin not in columns(negative) and origin not in columns(negative,"mesh_ready"),negative
+    assert tile(placed) not in columns(negative) and tile(placed) not in columns(negative,"mesh_ready")
+    nav.frame("creative-negative-eviction")
+    negative_end=len(log())
+    far_negative=save(nav,cell,64.0,placed)
+    far_return_mark=len(log())
+    return_near(nav,placed_pose)
+    far_returned=settle(nav)
+    assert tile(placed) in columns(far_returned) and tile(placed) in columns(far_returned,"mesh_ready")
+    far_return_end=len(log())
+    placed_ray=check_placed_ray(nav,placed)
+    nav.aim(0.,-.4)
+    move_axis(nav,1,elevation,1.2,65)
+    return_mark=len(log())
+    return_near(nav,before_edit)
+    returned=settle(nav)
+    assert origin in columns(returned) and origin in columns(returned,"mesh_ready"),returned
+    return_end=len(log())
+    ray=check_ray_misses_original(nav,cell)
+    final_save=save(nav,cell,placed=placed)
+    events=lifecycle(log())
+    # Preserve granular independent proof even if the strict reversal check fails.
+    report={"route":"ordinary Creative native F (existing flight), physical movement, Save & Reopen",
+            "edit":cell,"edit_column":origin,"initial_save":initial_save,
+            "positive":positive,"negative":negative,"returned":returned,"return_ray":ray,
+            "far_placed_wood":placed,"far_placed_column":tile(placed),"far_placed_pose":placed_pose,
+            "far_placed_return_frame":far_returned,"far_placed_return_ray":placed_ray,
+            "far_positive_save":far_positive,"far_negative_save":far_negative,"final_save":final_save,
+            "reversal_events":lifecycle(log()[reversal_mark:reversal_end]),"lifecycle":events,"java_runtime_pair":False}
+    (out/"stream-route-partial.json").write_text(json.dumps(report,indent=2))
+    # Timing only during active traversals, not launcher/menu or forced sleep.
+    # Preserve all events plus commit frames for independent downstream review.
+    phases=[log()[a:b] for a,b in ((reversal_mark,positive_end),(negative_mark,negative_end),(far_return_mark,far_return_end),(return_mark,return_end))]
+    (out/"stream-active-travel-raw.txt").write_text("\n".join(phases))
+    report["metrics"]=summarize(phases)
+    (out/"stream-route-partial.json").write_text(json.dumps(report,indent=2))
+    # A pending request was observed and matched to the same generation at
+    # the actual save, not merely an incidental worker log during a menu.
+    def generation(line):
+        m=re.search(r"generation=(\d+)",line)
+        return int(m[1]) if m else None
+    pending_reqs={generation(x["line"]) for x in lifecycle(log()[pending_mark:pending_end]) if x["event"]=="request"}
+    saved_pending={generation(x) for x in far_positive["pending_save_receipts"]}
+    assert far_positive["pending_save_verified"] and (pending_reqs & (saved_pending-{None})),("actual native save lacked pending request evidence",far_positive)
+    reversal_events=lifecycle(log()[reversal_mark:reversal_end])
+    requested_generations=[generation(x["line"]) for x in reversal_events if x["event"]=="request"]
+    stale_generations={generation(x["line"]) for x in reversal_events if x["event"]=="stale"}
+    committed_generations={generation(x["line"]) for x in reversal_events if x["event"]=="commit"}
+    assert requested_generations and requested_generations[0] in stale_generations and requested_generations[0] not in committed_generations,("reversal did not demonstrably reject its first requested generation",reversal_events)
+    return report
+
+
+def survival(gui,win,log,out,win32,nav):
+    out=Path(out);nav.capture_menus=True
+    jump=sibling("atomic_dry_jump_contract264")
+    sight=sibling("atomic_sight264")
+    settle(nav)
+    nav.aim(0.,0.)
+    mark=len(log())
+    nav.key("space",True);nav.mouse("left",True)
+    try:
+        time.sleep(2.6)
+    finally:
+        nav.release()
+    time.sleep(.6)
+    ticks=jump.read_rows(log()[mark:],jump.TICK)
+    starts=[i for i,t in enumerate(ticks) if t["started"]]
+    ends=[i for i,t in enumerate(ticks) if t["landed"]]
+    assert starts and ends,"no actual held-space powered jump landed"
+    assert starts[0]==0 and ends[0]>starts[0]
+    first=jump.validate_arc(ticks[:ends[0]+1],stationary=True)
+    pointer=[line for line in log()[mark:].splitlines() if line.startswith("Atomic native pointer edge: ") and
+             "left_pressed=true" in line and "bind_attack_down=true" in line and "active=true" in line]
+    assert pointer, "actual held attack edge not observed"
+    nav.frame("survival-held-space-hit-landed")
+    # Proven native seed-2 natural tree route: move with physical A/D, ray acquire.
+    # No test-only blocks or inventory. Target from independent past GUI evidence.
+    nav.aim(0.,-.22)
+    for _ in range(28):
+        x=nav.pose()[0]
+        if 5.08<=x<=5.95:break
+        nav.press("d" if x<5.08 else "a",min(.30,max(.07,abs(5.4-x)/4.5)))
+        time.sleep(.3)
+    target=(5,2,2)
+    p=nav.pose(); dx,dz=5.5-p[0],2.5-p[2]
+    nav.aim(math.atan2(dx,-dz),math.atan2(2.5-p[1]-1.62,math.hypot(dx,dz)),target)
+    nav.frame("survival-natural-log-target")
+    edit_mark=len(log())
+    nav.mouse("left",True)
+    try:
+        nav.wait(lambda:"Atomic GUI ordinary broken: atomic:wood at [5, 2, 2]" in log()[edit_mark:],
+                 "physical seed2 natural tree removal failed",40)
+    finally:nav.mouse("left",False)
+    nav.wait(lambda:"Atomic GUI ordinary pickup:" in log()[edit_mark:],"natural log pickup not observed",25)
+    saved=save(nav,target)
+    report={"route":"ordinary Survival seed 2, held Space + Attack, natural log removal, Save & Reopen",
+            "held_space_duration_s":2.6,"accepted_starts":starts,"actual_landings":ends,
+            "first_jump_scalar":first,"native_pointer":pointer,"repeat_parity":"not compared to Java",
+            "edited_cell":target,"save":saved,"java_runtime_pair":False}
+    (out/"survival-stream-partial.json").write_text(json.dumps(report,indent=2))
+    # Attempt the naturally suspended trunk clearance. Collision from positive
+    # requested motion must be actually witnessed; absence is an explicit failure.
+    # Ground and ceiling are sampled solely via native ray. If the route cannot
+    # reach the natural obstruction, do not substitute a controlled fixture.
+    # Natural seed-2 tree has three logs at Y=2,3,4 on support Y=1.
+    # Earn a second removal at Y=3, keep Y=4 as the actual low roof.
+    # This constructs no blocks; the tree and floor remain generated terrain.
+    second=(5,3,2)
+    p=nav.pose(); dx,dz=5.5-p[0],2.5-p[2]
+    nav.aim(math.atan2(dx,-dz),math.atan2(3.5-p[1]-1.62,math.hypot(dx,dz)),second)
+    mark=len(log());nav.mouse("left",True)
+    try:
+        nav.wait(lambda:"Atomic GUI ordinary broken: atomic:wood at [5, 3, 2]" in log()[mark:],
+                 "second natural log removal not observed",40)
+    finally:nav.mouse("left",False)
+    nav.aim(0.,0.)
+    # Native jump onto the actual one-block raised support and settle under
+    # the remaining log. Slow software rendering may require short corrections.
+    for _ in range(18):
+        p=nav.pose()
+        if abs(p[2]-2.5)<=.19 and abs(p[0]-5.5)<=.19 and abs(p[1]-2.)<.08:break
+        axis=0 if abs(p[0]-5.5)>.19 else 2
+        delta=(5.5 if axis==0 else 2.5)-p[axis]
+        key=("d" if delta>0 else "a") if axis==0 else ("s" if delta>0 else "w")
+        if p[1]<1.9:
+            nav.key("space",True);nav.key(key,True)
+            try:time.sleep(min(.38,max(.13,abs(delta)/4.5)))
+            finally:nav.release()
+            time.sleep(.75)
+        else:
+            nav.press(key,min(.18,max(.04,abs(delta)/4.5)));time.sleep(.28)
+    ceiling_pose=nav.aim(0.,1.50)
+    ceiling=tuple(ceiling_pose[5:])
+    report["ceiling_candidate"]={"feet":ceiling_pose[:3],"native_ray":ceiling}
+    (out/"survival-stream-partial.json").write_text(json.dumps(report,indent=2))
+    assert ceiling==(5,4,2) and math.floor(ceiling_pose[0])==5 and math.floor(ceiling_pose[2])==2 and \
+           1.7<=ceiling[1]-ceiling_pose[1]<=3.05,("no natural nearby ceiling",ceiling_pose)
+    nav.aim(0.,0.)
+    mark=len(log())
+    nav.press("space",.2)
+    def landed():
+        rows=jump.read_rows(log()[mark:],jump.TICK)
+        return rows if rows and rows[-1]["landed"] else None
+    rows=nav.wait(landed,"native ceiling jump did not land",20)
+    assert any(r["requested"][1]>0 and r["moved"][1]<r["requested"][1] for r in rows),("no actual positive clipping",rows)
+    assert abs(rows[-1]["after"][1]-rows[0]["before"][1])<.05,("native ceiling jump did not land at the same support",rows)
+    report["ceiling_ticks"]=rows
+    nav.frame("survival-ceiling-landed")
+    report["final_save"]=save(nav,target)
+    return report
+
+
+def self_test():
+    # Parser-only controlled fixtures. Explicitly NOT native game evidence.
+    def row(x,low,dt):
+        cs=[[a,b] for a in range(low,low+4) for b in range(-2,2)]
+        return {"feet":[x,1.,0.], "dt_ms":dt, "columns":cs,
+                "mesh_ready":cs[:-1],"mesh_queued":cs[-1:],"flying":True}
+    a,b=row(0.,-2,1.),row(17.,-1,16.)
+    def line(r,prefix=PREFIX):return prefix+json.dumps(r)+"\n"
+    complete=line(a)+line(b)
+    assert latest(complete)==b and latest(line(a)+line(b)[:-3])==a
+    assert latest(line(a)[:-1]) is None and list(json_rows(line(a)[:-1],PREFIX))==[]
+    assert tile([-0.01,0.,-32.01])==(-1,-2)
+    assert len(validate_frame(a))==16
+    def rejects(fn):
+        try:fn()
+        except (AssertionError,ValueError,TypeError,KeyError):return
+        raise AssertionError("deliberate parser fixture did not reject")
+    rejects(lambda:validate_frame(dict(a,feet=[999.,1.,0.])))
+    rejects(lambda:validate_frame(dict(a,mesh_queued=[])))
+    rejects(lambda:validate_frame(dict(a,dt_ms=float("nan"))))
+    rejects(lambda:validate_frame(dict(a,columns=a["columns"]+[a["columns"][0]])))
+    rejects(lambda:list(json_rows(PREFIX+"{bad}\n",PREFIX)))
+    log=line(a)*5+line({"ms":3.,"added":[[2,0]],"removed":[[-2,0]]},MESH)+line(b)*5
+    audit=summarize([log])
+    assert audit["commit_frame_interval"]=={"count":1,"median_ms":16.,"p95_ms":16.,"p99_ms":16.,"max_ms":16.,
+        "over_16_7ms":0,"over_33_3ms":0,"over_50ms":0,"over_100ms":0}
+    assert audit["presented_frame_interval"]["count"]==10
+    assert lifecycle("Atomic stream request generation=2 low=-1,-2\nAtomic stream stale generation=2 low=-1,-2 wanted=-2,-2\n")[-1]["event"]=="stale"
+    print("Native stream diagnostic parser fixtures passed; no game boot or native result.")
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("exe",type=Path,nargs="?");parser.add_argument("out",type=Path,nargs="?")
+    parser.add_argument("--route",choices=["all","creative","survival"],default="all")
+    parser.add_argument("--seed",type=int);parser.add_argument("--self-test",action="store_true")
+    args=parser.parse_args()
+    if args.self_test:
+        self_test();sys.exit(0)
+    parser.error("exe and output folder required") if not args.exe or not args.out else None
+    assert args.seed is None or args.route!="all","select one explicit route to override seed"
+    args.out=args.out.resolve();args.out.mkdir(parents=True,exist_ok=True)
+    os.environ["ATOMIC_TEST_STREAM"]="1"
+    os.environ["ATOMIC_TEST_SIGHT"]="1"
+    driver=sibling("atomic-seeded-window")
+    errors={}
+    routes=["creative","survival"] if args.route=="all" else [args.route]
+    # Execute the independent routes even if one fails, so the artifact
+    # distinguishes signed traversal from dry movement evidence.
+    for route in routes:
+        try:
+            seed=args.seed if args.seed is not None else (42 if route=="creative" else 2)
+            assert route!="survival" or seed==2,"This survival natural-log route is preregistered for seed 2"
+            if route=="survival":os.environ["ATOMIC_TEST_DRY_JUMP"]="1"
+            else:os.environ.pop("ATOMIC_TEST_DRY_JUMP",None)
+            target=args.out/route if args.route=="all" else args.out
+            target.mkdir(parents=True,exist_ok=True)
+            def preserve(gui,win,log,out,win32,nav):
+                try:
+                    return (creative if route=="creative" else survival)(gui,win,log,out,win32,nav)
+                finally:
+                    prefixes=("Atomic stream ","Atomic sight:", "Atomic dry jump ",
+                              "Atomic GUI ordinary broken:", "Atomic native pointer edge:")
+                    (Path(out)/"diagnostic-trace.txt").write_text("\n".join(
+                        line for line in log().split("\n")[:-1] if line.startswith(prefixes))+"\n")
+            driver.run(args.exe.resolve(),target,seed,route,extension=SimpleNamespace(run=preserve))
+        except Exception:
+            errors[route]=traceback.format_exc()
+            print(errors[route],flush=True)
+    (args.out/"route-status.json").write_text(json.dumps({"routes":routes,"errors":errors,"native_gate_passed":not errors},indent=2))
+    if errors:sys.exit(1)

@@ -200,7 +200,7 @@ impl World {
     }
 
     pub fn for_exploration(seed:i64)->Result<Self,Failure>{
-        let mut w=World::starter();w.blocks=sections::Sections::default();w.terrain=Some(exploration264::Terrain::new(seed)?);Ok(w)
+        let mut w=World::starter();w.blocks=sections::Sections::default();w.terrain=Some(exploration264::Terrain::new_streamed(seed)?);Ok(w)
     }
     pub fn create_exploration(path:&Path, seed:i64)->Result<(),Failure>{
         if path.try_exists()?{return Err("World already exists".into())}
@@ -297,12 +297,12 @@ impl World {
             || (doc.version == 1 && !doc.materials.is_empty())
             || (!exp && !shared && !doc.shared_cubes.is_empty())
             || doc.shared_cubes.len() > MAX_SHARED_CUBES
-            || doc.blocks.iter().any(|&cell| if exp {!exploration264::within(cell)}else{!Self::allowed_for(cell,geology,ore_geology)})
+            || doc.blocks.iter().any(|&cell| if exp {!doc.terrain.as_ref().is_some_and(|t|exploration264::within_version(t.version,cell))}else{!Self::allowed_for(cell,geology,ore_geology)})
         {
             return Err("Unsupported save version or coordinates".into());
         }
         let terrain=doc.terrain.map(exploration264::Terrain::load).transpose()?;
-        if terrain.as_ref().is_some_and(|t|doc.blocks.iter().any(|&c|t.voxel(c).is_some())){return Err("Placed block overlaps unedited generated terrain".into())}
+        if let Some(t)=&terrain { t.validate_placements(&doc.blocks)?; }
         let raw_block_count = doc.blocks.len();
         let blocks: BTreeSet<_> = doc.blocks.into_iter().collect();
         if raw_block_count != blocks.len() {
@@ -471,7 +471,7 @@ impl World {
         let mut creative_backup = None;
         if let Some(bytes) = read_existing_save(path, WORLD_SAVE_LIMIT)? {
             let previous: WorldDoc = serde_json::from_slice(&bytes)?;
-            if previous.terrain.as_ref().map(|t|t.seed)!=next.terrain.as_ref().map(|t|t.seed){return Err("Cannot replace world with another terrain identity".into())}
+            if previous.terrain.as_ref().map(|t|(t.version,t.seed))!=next.terrain.as_ref().map(|t|(t.version,t.seed)){return Err("Cannot replace world with another terrain identity".into())}
             let version = previous.version;
             Self::decode_document(previous, format)?;
             if next.terrain.is_some(){ /* same independent exploration identity */ }else if version == 8 {
@@ -506,7 +506,25 @@ impl World {
         ||(ore&&(-16..16).contains(&cell[0])&&(-16..16).contains(&cell[2])&&(ore_geology264::MIDDLE_BOTTOM..ordinary_geology264::BOTTOM).contains(&cell[1]))
         ||(ore&&(-16..0).contains(&cell[0])&&(-16..0).contains(&cell[2])&&(ore_geology264::BOTTOM..ore_geology264::MIDDLE_BOTTOM).contains(&cell[1]))
     }
-    pub(crate) fn allowed(&self, cell: Cell) -> bool { if self.terrain.is_some(){exploration264::within(cell)}else{Self::allowed_for(cell,self.deep_geology,self.ore_geology)} }
+    pub(crate) fn allowed(&self, cell: Cell) -> bool { if let Some(t)=&self.terrain {t.contains(cell)} else {Self::allowed_for(cell,self.deep_geology,self.ore_geology)} }
+    // Save bounds describe the whole world. An unloaded column must never be mistaken for empty
+    // space by a gameplay edit; the immutable one-cell rim is for read-only meshing/collision.
+    fn editable(&self, cell: Cell) -> bool {
+        self.allowed(cell) && self.terrain.as_ref().is_none_or(|t| t.resident_contains(cell))
+    }
+    pub(crate) fn is_streaming(&self) -> bool { self.terrain.as_ref().is_some_and(|t|t.version()==2) }
+    pub(crate) fn poll_stream_window(&mut self, feet:[f32;3]) -> Option<exploration264::WindowDelta> {
+        self.terrain.as_mut()?.poll_stream_window(feet)
+    }
+    pub(crate) fn stream_columns(&self) -> Vec<[i32;2]> {
+        self.terrain.as_ref().map_or_else(Vec::new, |t|t.stream_columns())
+    }
+    pub(crate) fn render_cells_in_column(&self, column:[i32;2]) -> Vec<Cell> {
+        let mut cells=Vec::new();
+        self.blocks.append_column(column,&mut cells);
+        if let Some(t)=&self.terrain { t.append_visible_column(column,&mut cells); }
+        cells.sort_unstable(); cells.dedup(); cells
+    }
     pub(crate) fn void_y(&self)->f32 { if self.terrain.is_some(){-100.}else if self.ore_geology{(ore_geology264::BOTTOM-4) as f32}else if self.deep_geology { (ordinary_geology264::BOTTOM-4) as f32 } else { -12. } }
 
     fn budget_can_insert(&self,cell:Cell,block:Option<BlockAt>)->bool{
@@ -517,6 +535,7 @@ impl World {
     }
 
     pub fn set(&mut self, cell: Cell, solid: bool) -> bool {
+        if !self.editable(cell) { return false; }
         if solid {
             return self.place(cell, Material::Grass);
         }
@@ -544,8 +563,8 @@ impl World {
         against: Cell,
         cube: &'static CubeEntry,
     ) -> bool {
-        if !self.allowed(cell) || self.solid(cell)
-            || !self.allowed(against)
+        if !self.editable(cell) || self.solid(cell)
+            || !self.editable(against)
             || !self.solid(against)
             || Axis::from_hit(against, cell).is_none()
             || (crate::ordinary_stochastic_ore264::admitted(cube.java_key())&&!self.stochastic_ore_geology)
@@ -567,7 +586,7 @@ impl World {
 
     fn place_base(&mut self, cell: Cell, kind: Material) -> bool {
         let block=(kind != Material::Grass).then_some(BlockAt::Legacy(kind));
-        self.allowed(cell)&&!self.solid(cell)&&self.budget_can_insert(cell,block)&&self.blocks.insert(cell,block)
+        self.editable(cell)&&!self.solid(cell)&&self.budget_can_insert(cell,block)&&self.blocks.insert(cell,block)
     }
 
     fn place_mineral_against(&mut self, cell: Cell, against: Cell, kind: Material) -> bool {
@@ -658,7 +677,7 @@ impl World {
     }
 
     fn put_slab_with_material(&mut self, cell: Cell, form: SlabKind, base: Material) -> bool {
-        if !self.allowed(cell)
+        if !self.editable(cell)
             || (self.terrain.is_none() && cell[1] < 1)
             || self.slab(cell) == Some(form)
             || (self.slab(cell).is_none() && !self.place(cell, base))
@@ -675,7 +694,7 @@ impl World {
     }
 
     pub(crate) fn put_stair(&mut self, cell: Cell, state: stair_practice::State) -> bool {
-        if !self.allowed(cell)
+        if !self.editable(cell)
             || (self.terrain.is_none() && cell[1] < 1)
             || self.stair(cell) == Some(state)
             || (self.stair(cell).is_none() && !self.place(cell, Material::Stone))
@@ -734,7 +753,7 @@ impl World {
     }
 
     pub fn cells(&self) -> impl Iterator<Item = Cell> + '_ {
-        let mut cells:Vec<_>=self.blocks.snapshot().into_iter().map(|(cell,_)|cell).collect();
+        let mut cells:Vec<_>=self.blocks.snapshot().into_iter().map(|(cell,_)|cell).filter(|&c|self.terrain.as_ref().is_none_or(|t|t.resident_contains(c))).collect();
         if let Some(t)=&self.terrain{t.append_visible(&mut cells);cells.sort_unstable();cells.dedup()} cells.into_iter()
     }
 }
@@ -845,7 +864,15 @@ fn write_save_bytes(path:&Path,bytes:&[u8])->Result<(),Failure>{
 
 pub fn hit(world: &World, origin: [f32; 3], direction: [f32; 3], reach: f32) -> Option<Target> {
     let magnitude = direction.iter().map(|d| d * d).sum::<f32>().sqrt();
-    if !origin.iter().all(|x| x.is_finite() && x.abs() < 1024.)
+    // V1's fixed test/practice worlds retain their exact finite-coordinate contract.
+    // V2 selection originates in resident signed space; mesh halo is not extra edit reach.
+    let origin_ok = if world.is_streaming() {
+        let [xmin,zmin,xmax,zmax]=world.terrain.as_ref().expect("streaming terrain").resident_bounds();
+        origin.iter().all(|x|x.is_finite()) && origin[1].abs()<1024.
+            && (xmin as f32..xmax as f32).contains(&origin[0])
+            && (zmin as f32..zmax as f32).contains(&origin[2])
+    } else {origin.iter().all(|x| x.is_finite() && x.abs() < 1024.)};
+    if !origin_ok
         || !magnitude.is_finite()
         || magnitude <= 0.
         || !reach.is_finite()
@@ -868,9 +895,14 @@ pub fn hit(world: &World, origin: [f32; 3], direction: [f32; 3], reach: f32) -> 
     }
     for _ in 0..4096 {
         if let Some(gate) = world.gate(cell) {
+            // Select a thin gate in its local coordinate system in V2. Only the face,
+            // not the local intersection point, is used below to return a world cell.
+            let (shape_cell,shape_origin)=if world.is_streaming() {
+                ([0;3],std::array::from_fn(|i| f64::from(origin[i])-f64::from(cell[i])))
+            }else{(cell,origin.map(f64::from))};
             if let Some(hit) = gate.shape().select(
-                cell,
-                origin.map(f64::from),
+                shape_cell,
+                shape_origin,
                 direction.map(f64::from),
                 f64::from(reach),
             ) {

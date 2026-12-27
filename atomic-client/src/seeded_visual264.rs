@@ -152,9 +152,9 @@ pub fn background(camera: &Camera3D) {
     }
     draw_mesh(&mesh)
 }
-pub fn between(
+pub fn between<'a>(
     camera: &Camera3D,
-    geometry: &[Mesh],
+    geometry: impl IntoIterator<Item=&'a Mesh>,
     material: Option<&TerrainMaterial>,
 ) {
     if material.is_some() {
@@ -164,7 +164,7 @@ pub fn between(
     set_camera(camera);
     if let Some(m) = material {
         apply(&m.opaque,camera);
-        for mesh in geometry.iter().filter(|mesh|!is_water(mesh)){draw_mesh(mesh);}
+        for mesh in geometry.into_iter().filter(|mesh|!is_water(mesh)){draw_mesh(mesh);}
         gl_use_default_material();
     } else {
         for mesh in geometry{draw_mesh(mesh);}
@@ -179,11 +179,11 @@ fn apply(mat:&macroquad::material::Material,camera:&Camera3D){
 /// Draw only after opaque world objects / bodies and before the near-depth
 /// first person hand and overlays. Nearer dry objects already in the depth
 /// buffer occlude the water; submerged objects receive its surface tint.
-pub fn water_after_entities(camera:&Camera3D,geometry:&[Mesh],material:Option<&TerrainMaterial>){
+pub fn water_after_entities<'a>(camera:&Camera3D,geometry:impl IntoIterator<Item=&'a Mesh>,material:Option<&TerrainMaterial>){
     let Some(m)=material else{return};
     set_camera(camera);
     apply(&m.water,camera);
-    let mut water:Vec<_>=geometry.iter().filter(|mesh|is_water(mesh)).map(|mesh|{
+    let mut water:Vec<_>=geometry.into_iter().filter(|mesh|is_water(mesh)).map(|mesh|{
         let center=mesh.vertices.iter().fold(Vec3::ZERO,|sum,v|sum+v.position)/mesh.vertices.len() as f32;
         (center.distance_squared(camera.position),mesh)
     }).collect();

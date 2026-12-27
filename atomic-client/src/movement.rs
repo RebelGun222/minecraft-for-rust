@@ -125,6 +125,15 @@ impl Player {
         )
     }
 
+    // The resident field, not the full world border, is the limit during a pending stream.
+    // Never run into ungenerated air on slow hardware; retain V1's exact margins.
+    fn clamp_to_resident(world:&World, position:&mut Vec3, margin:f32) {
+        if let Some(t)=&world.terrain {
+            let [xmin,zmin,xmax,zmax]=t.resident_bounds();
+            position.x=position.x.clamp(xmin as f32+margin,xmax as f32-margin);
+            position.z=position.z.clamp(zmin as f32+margin,zmax as f32-margin);
+        }
+    }
     pub fn can_place(&self, cell: Cell) -> bool {
         if self.flying {
             return cell != self.eye().floor().as_ivec3().to_array();
@@ -321,8 +330,7 @@ impl Player {
                 self.dry_jump.velocity=post_move_velocity(actual_v);
                 self.speed_y=self.dry_jump.velocity as f32/TICK_SECONDS as f32;
             }
-            let edge=crate::exploration264::R as f32-0.301;
-            self.feet.x=self.feet.x.clamp(-edge,edge);self.feet.z=self.feet.z.clamp(-edge,edge);
+            Self::clamp_to_resident(world,&mut self.feet,0.301);
             if self.feet.y<world.void_y(){*self=Self::spawn(world);break;}
             // Leave the candidate if the powered jump lands or reaches
             // liquid, handing actual unconsumed frame time to the old path.
@@ -358,7 +366,7 @@ impl Player {
         let dt = dt.clamp(0., 0.05);
         if self.flying {
             let eye = self.eye() + dir.normalize_or_zero() * 6. * dt;
-            self.feet = if world.terrain.is_some(){eye.clamp(vec3(-63.6,-96.,-63.6),vec3(63.6,159.,63.6))}else{eye.clamp(vec3(-32., -15., -32.), vec3(32., 40., 32.))} - Vec3::Y * EYE;
+            self.feet = if world.terrain.is_some(){let mut p=eye; Self::clamp_to_resident(world,&mut p,0.4);p.y=p.y.clamp(-96.,159.);p}else{eye.clamp(vec3(-32., -15., -32.), vec3(32., 40., 32.))} - Vec3::Y * EYE;
             return;
         }
         if jump && self.speed_y == 0. {
@@ -380,8 +388,7 @@ impl Player {
                 self.speed_y = 0.;
             }
             if world.terrain.is_some() {
-                let edge=crate::exploration264::R as f32-0.301;
-                self.feet.x=self.feet.x.clamp(-edge,edge);self.feet.z=self.feet.z.clamp(-edge,edge);
+                Self::clamp_to_resident(world,&mut self.feet,0.301);
             }
             if self.feet.y < world.void_y() {
                 *self = Self::spawn(world);

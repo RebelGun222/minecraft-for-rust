@@ -1134,7 +1134,7 @@ pub async fn play_with_profile(
     let hud=world.terrain.is_some().then(crate::hud_hybrid264::Hud::load);
     let mut notice=crate::hud_hybrid264::Notice::default();
     let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
-    let mut geometry = app::mesh(&world, &textures);
+    let mut geometry = app::SceneMesh::new(&world, &textures);
     let mut player = Player::for_opened_world(&world);
     let (mut yaw,mut pitch)=crate::exploration264::opening_angles(&world,player.eye());
     let mut captured = !practice && return_to_client && !state.awaiting_respawn();
@@ -1177,6 +1177,7 @@ pub async fn play_with_profile(
     let recipes: Vec<_> = catalog().recipes.iter().map(recipe_label).collect();
     loop {
         if state.awaiting_respawn() {
+            geometry.poll(&mut world,&textures,player.position().to_array());
             let start=*dead_since.get_or_insert_with(||{
                 gameplay_pointer.set(false);
                 if gui_probe {eprintln!("Atomic death screen: pending");}
@@ -1187,11 +1188,19 @@ pub async fn play_with_profile(
             let flat=vec3(yaw.sin(),0.,-yaw.cos());
             let camera=view.camera(player.eye(),flat*pitch.cos()+Vec3::Y*pitch.sin());
             clear_background(Color::from_rgba(96,115,140,255));
-            crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
+            crate::seeded_visual264::between(&camera,geometry.iter(),terrain_shader.as_ref());
             app::draw_gates(&world,&textures);
             crate::motion::draw_drops(state.drops.iter().map(|d|(d.cell,d.item)).chain(state.death_drops()),&textures,&camera,&mut drop_sprites);
-            crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
+            crate::seeded_visual264::water_after_entities(&camera,geometry.iter(),terrain_shader.as_ref());
             let (go,leave,receipt)=death_panel(view,ui_font,get_time()-start>=1.,&message,gui_probe);
+            // Present the death view before a modal respawn can move the world
+            // and its active geometry to a different streaming rectangle.
+            next_frame().await;
+            geometry.presented(&world,player.position().to_array(),player.flying);
+            if let Some(receipt)=receipt && previous_death_frame.as_ref()!=Some(&receipt){
+                eprintln!("Atomic menu frame: {receipt}");
+                previous_death_frame=Some(receipt);
+            }
             if leave {
                 match state.save(&world,&path) { Ok(())=>return,Err(e)=>message=format!("Save failed: {e}") }
             } else if go {
@@ -1211,11 +1220,9 @@ pub async fn play_with_profile(
                     }
                 }
             }
-            next_frame().await;
-            if let Some(receipt)=receipt && previous_death_frame.as_ref()!=Some(&receipt){
-                eprintln!("Atomic menu frame: {receipt}");
-                previous_death_frame=Some(receipt);
-            }
+            // If respawn (or its rollback) explicitly recentered the world,
+            // consume that delta before any subsequent death or gameplay view.
+            if go {geometry.poll(&mut world,&textures,player.position().to_array());}
             continue;
         }
         previous_death_frame=None;
@@ -1328,6 +1335,7 @@ pub async fn play_with_profile(
                 }
             }
         }
+        geometry.poll(&mut world,&textures,player.position().to_array());
         let air_before=state.air_supply();
         state.tick_air(&world,&player,ticks);
         if gui_probe && air_before!=state.air_supply(){
@@ -1540,12 +1548,14 @@ pub async fn play_with_profile(
             Mining::Idle if active && binds.pressed(Bind::Attack) && target.is_none() => MotionAction::Miss,
             _ => MotionAction::Idle,
         };
+        let mut changed_cell=None;
         let (edited, progress) = match work {
             Mining::Progress(a, b) => (false, f32::from(a) / f32::from(b)),
             Mining::Broken => {
                 if let Some((cell, key)) = observed_break {
                     eprintln!("Atomic GUI ordinary broken: {key} at {cell:?}");
                 }
+                changed_cell=target.map(|(c,_)|c);
                 (true, 0.)
             },
             Mining::Failed(e) => {
@@ -1574,6 +1584,7 @@ pub async fn play_with_profile(
                         };
                     } else if state.slots[selected].is_some_and(|s| s.item == Item::CobblestoneSlab)
                     {
+                        changed_cell=slab_target.and_then(|select|crate::slab_practice::plan(&world,select).map(|(c,_)|c));
                         changed = slab_target.is_some_and(|select| {
                             state.place_slab(&mut world, select, selected, player.body())
                         });
@@ -1582,6 +1593,7 @@ pub async fn play_with_profile(
                             message = "Cobblestone slab placed".into();
                         }
                     } else if let Some(cell) = prev {
+                        changed_cell=Some(cell);
                         if state.slots[selected].is_some_and(|s| s.item == Item::OakFenceGate) {
                             changed = state.place_gate(
                                 &mut world,
@@ -1610,7 +1622,10 @@ pub async fn play_with_profile(
             }
         };
         if edited {
-            geometry = app::mesh(&world, &textures);
+            // A successful edit always has a real target; in the legacy
+            // path refresh is unchanged even if no cell is available.
+            let cells=changed_cell.into_iter().collect::<Vec<_>>();
+            geometry.edit(&world,&textures,&cells);
         }
         if !state.has_death_lifecycle() {state.tick_vitals(ticks);}
         if gui_probe && let Some(v)=state.vitals() {
@@ -1688,7 +1703,7 @@ pub async fn play_with_profile(
             active, held: in_hand(&state, selected), action, ticks, alpha: tick_carry,
         },food_pose);
         let (camera, first_person) = avatar.camera(&world, pose, view, eye, look);
-        crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
+        crate::seeded_visual264::between(&camera,geometry.iter(),terrain_shader.as_ref());
         app::draw_gates(&world, &textures);
         crate::motion::draw_drops(state.drops.iter().map(|d|(d.cell,d.item)).chain(state.death_drops()), &textures, &camera, &mut drop_sprites);
         for cell in state.death_xp_sites() {
@@ -1697,7 +1712,7 @@ pub async fn play_with_profile(
             draw_sphere(at,0.13,None,Color::from_rgba(139,238,48,255));
         }
         if terrain_shader.is_some() && !first_person {avatar.draw(pose, &textures, false);}
-        crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
+        crate::seeded_visual264::water_after_entities(&camera,geometry.iter(),terrain_shader.as_ref());
         if let Some((cell, _)) = target {
             app::draw_target_outline(&world, cell);
         }
@@ -1937,6 +1952,7 @@ pub async fn play_with_profile(
             }
         }
         next_frame().await;
+        geometry.presented(&world,player.position().to_array(),player.flying);
         if gui_probe {
             #[cfg(feature="candidate-dry-jump264")]
             if !practice && captured { player.publish_dry_candidate_presented(); }

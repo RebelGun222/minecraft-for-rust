@@ -13,6 +13,10 @@ use crate::{
 };
 use macroquad::prelude::*;
 use std::path::PathBuf;
+use std::time::Instant;
+#[path = "stream_mesh264.rs"]
+mod stream_mesh264;
+use stream_mesh264::{Column, ColumnMeshes, WIDTH, affected_columns};
 
 pub fn config() -> Conf {
     Conf {
@@ -170,6 +174,18 @@ const AMBIENT: [[f32; 3]; 4] = [
 ];
 
 pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
+    let (meshes, cross_count)=mesh_cells(world, textures, world.cells());
+    report_cross_plants(world,cross_count);
+    meshes
+}
+
+fn report_cross_plants(world:&World,cross_count:usize) {
+    if world.terrain.is_some() && std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1") {
+        eprintln!("Atomic seeded cross-plants drawn: {cross_count}");
+    }
+}
+
+fn mesh_cells(world: &World, textures: &GpuArt, cells:impl IntoIterator<Item=crate::Cell>) -> (Vec<Mesh>,usize) {
     let mut result = Vec::new();
     let mut cross_count=0;
     let new_mesh = |tex: &Texture2D| Mesh {
@@ -210,7 +226,7 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
             0.89,
         ),
     ];
-    for [x, y, z] in world.cells() {
+    for [x, y, z] in cells {
         let block = world.block_at([x, y, z]).expect("mesh cell is occupied");
         if matches!(block, BlockAt::Legacy(crate::Material::OakFenceGate)) {
             continue;
@@ -292,9 +308,91 @@ pub(crate) fn mesh(world: &World, textures: &GpuArt) -> Vec<Mesh> {
             }
         }
     }
-    if world.terrain.is_some() && std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1"){eprintln!("Atomic seeded cross-plants drawn: {cross_count}");}
     result.extend(buckets.into_iter().filter(|m| !m.vertices.is_empty()));
-    result
+    (result,cross_count)
+}
+
+/// Native geometry is owned per active signed column. A window commit drops
+/// only retired columns, retains untouched GPU input, and spreads new/remesh
+/// work over subsequent presented frames. No whole-world traversal on V2 edits.
+pub(crate) struct SceneMesh {
+    legacy: Vec<Mesh>,
+    columns: ColumnMeshes<Vec<Mesh>>,
+    trace: bool,
+    presented: Instant,
+}
+
+impl SceneMesh {
+    pub(crate) fn new(world:&World,textures:&GpuArt)->Self {
+        let mut this=Self{legacy:Vec::new(), columns:ColumnMeshes::default(),
+            trace:world.is_streaming() && std::env::var("ATOMIC_TEST_STREAM").as_deref()==Ok("1"),
+            presented:Instant::now()};
+        if world.is_streaming() {
+            // Receipt measures plants actually emitted by every initial
+            // resident column, exactly once per plant (two crossed quads).
+            let cross_count=world.stream_columns().into_iter().map(|col|
+                this.build(world,textures,col)).sum();
+            report_cross_plants(world,cross_count);
+        } else {this.legacy=mesh(world,textures);}
+        this.presented=Instant::now();
+        this
+    }
+    fn build(&mut self,world:&World,textures:&GpuArt,col:Column)->usize {
+        self.columns.pending.remove(&col);
+        let (meshes,cross_count)=mesh_cells(world,textures,world.render_cells_in_column(col));
+        self.columns.ready.insert(col,meshes);
+        cross_count
+    }
+    fn near(feet:[f32;3])->Column {
+        [(feet[0].floor() as i32).div_euclid(WIDTH),(feet[2].floor() as i32).div_euclid(WIDTH)]
+    }
+    pub(crate) fn poll(&mut self,world:&mut World,textures:&GpuArt,feet:[f32;3]) {
+        if !world.is_streaming(){return}
+        let started=Instant::now();
+        let delta=world.poll_stream_window(feet);
+        if let Some(ref d)=delta {self.columns.commit(&d.added,&d.removed,&d.remesh);}
+        let built=self.columns.next(Self::near(feet));
+        if let Some(col)=built {self.build(world,textures,col);}
+        if self.trace && (delta.is_some() || built.is_some()) {
+            eprintln!("Atomic stream mesh: {}",serde_json::json!({
+                "added":delta.as_ref().map_or(&[][..],|d|d.added.as_slice()),
+                "removed":delta.as_ref().map_or(&[][..],|d|d.removed.as_slice()),
+                "remesh":delta.as_ref().map_or(&[][..],|d|d.remesh.as_slice()),
+                "built":built,"ms":started.elapsed().as_secs_f64()*1000.,
+            }));
+        }
+    }
+    pub(crate) fn edit(&mut self,world:&World,textures:&GpuArt,cells:&[crate::Cell]) {
+        if !world.is_streaming(){self.legacy=mesh(world,textures); return;}
+        let active=world.stream_columns();
+        let mut affected=std::collections::BTreeSet::new();
+        for &cell in cells{affected.extend(affected_columns(cell).into_iter().filter(|c|active.contains(c)));}
+        for &cell in cells {
+            let col=[cell[0].div_euclid(WIDTH),cell[2].div_euclid(WIDTH)];
+            if affected.remove(&col){self.build(world,textures,col);}
+        }
+        self.columns.pending.extend(affected);
+        if self.trace {
+            for cell in cells {
+                eprintln!("Atomic stream edit: {}",serde_json::json!({"cell":cell,"columns":active}));
+            }
+        }
+    }
+    pub(crate) fn iter(&self)->impl Iterator<Item=&Mesh> {
+        self.legacy.iter().chain(self.columns.ready.values().flat_map(|ms|ms.iter()))
+    }
+    pub(crate) fn len(&self)->usize { self.legacy.len()+self.columns.ready.values().map(Vec::len).sum::<usize>() }
+    pub(crate) fn presented(&mut self,world:&World,feet:[f32;3],flying:bool) {
+        if !self.trace{return}
+        let now=Instant::now();
+        let dt_ms=(now-self.presented).as_secs_f64()*1000.;
+        self.presented=now;
+        eprintln!("Atomic stream frame: {}",serde_json::json!({
+            "feet":feet,"dt_ms":dt_ms,"columns":world.stream_columns(),
+            "mesh_ready":self.columns.ready.keys().copied().collect::<Vec<_>>(),
+            "mesh_queued":self.columns.pending.iter().copied().collect::<Vec<_>>(),"flying":flying,
+        }));
+    }
 }
 
 pub async fn error_screen(message: &str) {
@@ -430,11 +528,13 @@ pub async fn play_with_profile(
     let hud=world.terrain.is_some().then(crate::hud_hybrid264::Hud::load);
     let mut notice=crate::hud_hybrid264::Notice::default();
     let terrain_shader=world.terrain.is_some().then(crate::seeded_visual264::terrain_material);
-    let mut geometry = mesh(&world, &textures);
+    let mut geometry = SceneMesh::new(&world, &textures);
     let mut probe=crate::exploration264::FrameProbe::new(&world);
     let view_probe=std::env::var("ATOMIC_GUI_PROBE").as_deref()==Ok("1");
     let mut previous_view=None;
     let mut previous_container=None;
+    let stream_sight=world.is_streaming() && std::env::var("ATOMIC_TEST_SIGHT").as_deref()==Ok("1");
+    let mut last_trace=-1f64;
     loop {
         let window = vec2(screen_width(), screen_height());
         let layout = PaletteLayout::new(window);
@@ -556,6 +656,7 @@ pub async fn play_with_profile(
                 get_frame_time(),
             );
         }
+        geometry.poll(&mut world,&textures,player.position().to_array());
         let pos = player.eye();
         let active = world_input && captured && !just_grabbed;
         if active {
@@ -567,6 +668,11 @@ pub async fn play_with_profile(
             status = if motion.bobbing { "View bobbing on" } else { "View bobbing off" }.into();
         }
         let target = hit(&world, pos.to_array(), forward.to_array(), 6.);
+        if stream_sight && last_trace+0.24<get_time() && captured {
+            last_trace=get_time();
+            let foot=player.position();let cell=target.map(|(c,_)|c).unwrap_or([i32::MIN;3]);
+            eprintln!("Atomic sight: {:.4} {:.4} {:.4} {:.5} {:.5} {} {} {}",foot.x,foot.y,foot.z,yaw,pitch,cell[0],cell[1],cell[2]);
+        }
         let mut action = if active && binds.pressed(Bind::Attack) && target.is_none() {
             MotionAction::Miss
         } else {
@@ -593,7 +699,8 @@ pub async fn play_with_profile(
             };
             if edited {
                 action = if binds.pressed(Bind::Attack) { MotionAction::Broken } else { MotionAction::Placed };
-                geometry = mesh(&world, &textures);
+                let changed=if binds.pressed(Bind::Attack){cell}else{previous.unwrap_or(cell)};
+                geometry.edit(&world,&textures,&[changed]);
                 status = "Edited; save from pause menu".into();
             }
         }
@@ -608,10 +715,10 @@ pub async fn play_with_profile(
             active, held: palette.slots[selected].map(Held::from), action, ticks, alpha: tick_carry,
         });
         let (camera, first_person) = avatar.camera(&world, pose, view, pos, forward);
-        crate::seeded_visual264::between(&camera,&geometry,terrain_shader.as_ref());
+        crate::seeded_visual264::between(&camera,geometry.iter(),terrain_shader.as_ref());
         draw_gates(&world, &textures);
         if terrain_shader.is_some() && !first_person {avatar.draw(pose, &textures, false);}
-        crate::seeded_visual264::water_after_entities(&camera,&geometry,terrain_shader.as_ref());
+        crate::seeded_visual264::water_after_entities(&camera,geometry.iter(),terrain_shader.as_ref());
         if let Some((cell, _)) = target {
             draw_target_outline(&world, cell);
         }
@@ -671,6 +778,7 @@ pub async fn play_with_profile(
             }
         }
         next_frame().await;
+        geometry.presented(&world,player.position().to_array(),player.flying);
         if view_probe {
             crate::container_probe264::publish(&mut previous_container,container_frame);
             view.presented("creative",&camera,russian,motion.bobbing,&mut previous_view); }

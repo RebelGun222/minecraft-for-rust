@@ -7,6 +7,9 @@ use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex, OnceLock},
 };
+mod stream;
+pub(crate) use stream::WindowDelta;
+pub(crate) const V2: u8 = stream::V2;
 pub(crate) const R: i32 = 64;
 pub(crate) const V: u8 = 1;
 pub(crate) const CREATIVE: &str = "atomic-exploration-creative-v9";
@@ -25,6 +28,18 @@ pub(crate) fn within([x, y, z]: Cell) -> bool {
     (-R..R).contains(&x)
         && (-R..R).contains(&z)
         && (-SEA_LEVEL..WORLD_HEIGHT - SEA_LEVEL).contains(&y)
+}
+/// Bounds for a persisted descriptor. V1 retains the exact old finite geometry.
+pub(crate) fn within_version(version: u8, [x, y, z]: Cell) -> bool {
+    match version {
+        V => within([x, y, z]),
+        V2 => {
+            (-stream::LIMIT..stream::LIMIT).contains(&x)
+                && (-stream::LIMIT..stream::LIMIT).contains(&z)
+                && (-SEA_LEVEL..WORLD_HEIGHT - SEA_LEVEL).contains(&y)
+        }
+        _ => false,
+    }
 }
 fn index([x, y, z]: Cell) -> usize {
     ((y + SEA_LEVEL) as usize * N + (z + R) as usize) * N + (x + R) as usize
@@ -47,12 +62,20 @@ pub(crate) struct SavedPose {
     pub(crate) flying: bool,
 }
 impl SavedPose {
-    fn valid(self) -> bool {
+    fn valid(self, version: u8) -> bool {
+        let bound = match version {
+            V => R,
+            V2 => stream::LIMIT,
+            _ => return false,
+        } as f32;
         let [x, y, z] = self.feet;
         x.is_finite()
             && z.is_finite()
-            && x.abs() < R as f32
-            && z.abs() < R as f32
+            && (if version == V {
+                x.abs() < bound && z.abs() < bound
+            } else {
+                (-bound..bound).contains(&x) && (-bound..bound).contains(&z)
+            })
             && (-97.99..160.).contains(&y)
             && self.yaw.is_finite()
             && (-1.55..=1.55).contains(&self.pitch)
@@ -122,16 +145,17 @@ impl Base {
 }
 pub(crate) struct Terrain {
     seed: i64,
-    base: Arc<Base>,
+    base: Option<Arc<Base>>,
+    stream: Option<stream::Stream>,
     removed: BTreeSet<Cell>,
     pub(crate) pose: Option<SavedPose>,
 }
 impl Terrain {
     pub(crate) fn load(d: Descriptor) -> Result<Self, Failure> {
-        if d.pose.is_some_and(|p| !p.valid())
-            || d.version != V
+        if d.pose.is_some_and(|p| !p.valid(d.version))
+            || !matches!(d.version, V | V2)
             || d.removed.len() > MAX_EDITS
-            || d.removed.iter().any(|&c| !within(c))
+            || d.removed.iter().any(|&c| !within_version(d.version, c))
         {
             return Err("Unsupported terrain version or edit bounds".into());
         }
@@ -139,6 +163,23 @@ impl Terrain {
         let removed: BTreeSet<_> = d.removed.into_iter().collect();
         if removed.len() != original {
             return Err("Duplicate terrain edit".into());
+        }
+        if d.version == V2 {
+            let s = stream::Stream::new(d.seed, d.pose.map_or([0., 0., 0.], |p| p.feet))?;
+            s.raw_validation(removed.iter().copied(), |_, v| {
+                if v.0 == b::AIR {
+                    Err("Terrain edit removes a nonexistent block".into())
+                } else {
+                    Ok(())
+                }
+            })?;
+            return Ok(Self {
+                seed: d.seed,
+                base: None,
+                stream: Some(s),
+                removed,
+                pose: d.pose,
+            });
         }
         // save validation and immediate reopen may require the same immutable field several times.
         // Keep precisely one reusable field, not an unbounded cache keyed on arbitrary input seeds.
@@ -161,7 +202,8 @@ impl Terrain {
         }
         Ok(Self {
             seed: d.seed,
-            base,
+            base: Some(base),
+            stream: None,
             removed,
             pose: d.pose,
         })
@@ -174,28 +216,99 @@ impl Terrain {
             pose: None,
         })
     }
+    pub(crate) fn new_streamed(seed: i64) -> Result<Self, Failure> {
+        Self::load(Descriptor {
+            version: V2,
+            seed,
+            removed: vec![],
+            pose: None,
+        })
+    }
+    pub(crate) fn version(&self) -> u8 {
+        if self.stream.is_some() { V2 } else { V }
+    }
+    pub(crate) fn contains(&self, c: Cell) -> bool {
+        within_version(self.version(), c)
+    }
+    pub(crate) fn resident_contains(&self, c: Cell) -> bool {
+        self.stream
+            .as_ref()
+            .map_or_else(|| within(c), |s| s.resident(c))
+    }
+    pub(crate) fn resident_bounds(&self) -> [i32; 4] {
+        self.stream.as_ref().map_or([-R, -R, R, R], |s| s.bounds())
+    }
+    pub(crate) fn stream_columns(&self) -> Vec<[i32; 2]> {
+        self.stream.as_ref().map_or_else(
+            || {
+                (-R / 32..R / 32)
+                    .flat_map(|x| (-R / 32..R / 32).map(move |z| [x, z]))
+                    .collect()
+            },
+            |s| s.keys(),
+        )
+    }
+    pub(crate) fn poll_stream_window(&mut self, feet: [f32; 3]) -> Option<WindowDelta> {
+        self.stream.as_mut()?.poll(feet)
+    }
+    pub(crate) fn recenter_for_teleport(&mut self, feet: [f32; 3]) -> Result<(), Failure> {
+        if let Some(s) = self.stream.as_mut() {
+            s.recenter(feet)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn validate_placements(&self, cells: &[Cell]) -> Result<(), Failure> {
+        if let Some(s) = self.stream.as_ref() {
+            s.raw_validation(cells.iter().copied(), |c, v| {
+                if v.0 != b::AIR && !self.removed.contains(&c) {
+                    return Err("Placed block overlaps unedited generated terrain".into());
+                }
+                Ok(())
+            })
+        } else if cells.iter().any(|&c| self.voxel(c).is_some()) {
+            Err("Placed block overlaps unedited generated terrain".into())
+        } else {
+            Ok(())
+        }
+    }
     pub(crate) fn seed(&self) -> i64 {
         self.seed
     }
     pub(crate) fn doc(&self) -> Descriptor {
+        if let Some(stream) = &self.stream {
+            stream.probe_save();
+        }
         Descriptor {
-            version: V,
+            version: self.version(),
             seed: self.seed,
             removed: self.removed.iter().copied().collect(),
             pose: self.pose,
         }
     }
     pub(crate) fn voxel(&self, c: Cell) -> Option<(u16, u8)> {
-        let v = self.base.voxel(c);
+        let v = if let Some(s) = self.stream.as_ref() {
+            s.voxel(c)?
+        } else {
+            self.base.as_ref()?.voxel(c)
+        };
         (v.0 != b::AIR && !self.removed.contains(&c)).then_some(v)
     }
     pub(crate) fn remove(&mut self, c: Cell) -> bool {
-        self.removed.len() < MAX_EDITS && self.voxel(c).is_some() && self.removed.insert(c)
+        self.removed.len() < MAX_EDITS
+            && self.resident_contains(c)
+            && self.voxel(c).is_some()
+            && self.removed.insert(c)
     }
     pub(crate) fn append_visible(&self, out: &mut Vec<Cell>) {
+        if self.stream.is_some() {
+            for k in self.stream_columns() {
+                self.append_visible_column(k, out);
+            }
+            return;
+        }
+        let base = self.base.as_ref().expect("V1 base");
         out.extend(
-            self.base
-                .visible
+            base.visible
                 .iter()
                 .filter(|c| !self.removed.contains(*c))
                 .copied(),
@@ -205,6 +318,46 @@ impl Terrain {
                 let n = std::array::from_fn(|i| c[i] + d[i]);
                 if self.voxel(n).is_some() {
                     out.push(n)
+                }
+            }
+        }
+    }
+    pub(crate) fn append_visible_column(&self, k: [i32; 2], out: &mut Vec<Cell>) {
+        if let Some(s) = self.stream.as_ref() {
+            let Some(visible) = s.visible(k) else { return };
+            out.extend(
+                visible
+                    .iter()
+                    .filter(|c| !self.removed.contains(*c))
+                    .copied(),
+            );
+        } else if let Some(base) = self.base.as_ref() {
+            out.extend(
+                base.visible
+                    .iter()
+                    .filter(|c| stream::column_key(**c) == k && !self.removed.contains(*c))
+                    .copied(),
+            );
+        }
+        // Removals in neighboring columns can expose this column. They are persisted
+        // independently of window residency, so an evicted edit remains authoritative.
+        // BTreeSet order is [x,y,z]; narrow by x to avoid scanning the global edit list.
+        let x = k[0] * 32;
+        let z = k[1] * 32;
+        for c in self
+            .removed
+            .range([x - 1, i32::MIN, i32::MIN]..=[x + 32, i32::MAX, i32::MAX])
+        {
+            if !(z - 1..=z + 32).contains(&c[2]) {
+                continue;
+            }
+            for d in DIR {
+                let n = std::array::from_fn(|i| c[i] + d[i]);
+                if stream::column_key(n) == k
+                    && self.resident_contains(n)
+                    && self.voxel(n).is_some()
+                {
+                    out.push(n);
                 }
             }
         }
@@ -312,7 +465,7 @@ mod tests {
         let t = Terrain::new(42).unwrap();
         let z = Terrain::new(43).unwrap();
         assert!(
-            t.base.ids != z.base.ids,
+            t.base.as_ref().unwrap().ids != z.base.as_ref().unwrap().ids,
             "two seeds produced an identical field"
         );
         for id in [
@@ -324,11 +477,28 @@ mod tests {
             b::STONE,
             b::COAL_ORE,
         ] {
-            assert!(t.base.ids.contains(&id), "missing {id}")
+            assert!(t.base.as_ref().unwrap().ids.contains(&id), "missing {id}")
         }
-        let below = t.base.ids.chunks_exact(N * N).nth(30).unwrap();
+        let below = t
+            .base
+            .as_ref()
+            .unwrap()
+            .ids
+            .chunks_exact(N * N)
+            .nth(30)
+            .unwrap();
         assert!(below.contains(&b::AIR));
-        assert!(t.base.visible.iter().map(|c| c[1]).max().unwrap() >= 9);
+        assert!(
+            t.base
+                .as_ref()
+                .unwrap()
+                .visible
+                .iter()
+                .map(|c| c[1])
+                .max()
+                .unwrap()
+                >= 9
+        );
     }
 }
 
@@ -566,7 +736,7 @@ mod state_contracts {
         assert_eq!(opening_angles(&reopened, p.eye()), (1.2, -0.15));
         let mut j: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        j["terrain"]["pose"]["feet"][0] = serde_json::Value::from(999.);
+        j["terrain"]["pose"]["feet"][0] = serde_json::Value::from(9999.);
         let corrupt = serde_json::to_vec(&j).unwrap();
         std::fs::write(&path, &corrupt).unwrap();
         assert!(crate::World::open_creative(&path).is_err());
@@ -601,27 +771,119 @@ pub(crate) fn surface_key(id: u16) -> Option<&'static str> {
 #[cfg(test)]
 #[test]
 fn ordinary_seed_42_sideways_route_reaches_a_real_dry_landing() {
-    use macroquad::prelude::{Vec3,vec3};
-    let world=crate::World::for_exploration(42).unwrap();
-    for dt in [1./60., 1./30., 1./20.] {
-        let mut player=crate::movement::Player::spawn(&world);
-        let (yaw,_)=opening_angles(&world,player.eye());
-        let direction=vec3(yaw.sin(),0.,-yaw.cos()).cross(Vec3::Y);
-        let mut drop=0.;
-        let mut immersed=false;
-        let mut landed=false;
-        for _ in 0..(3./dt) as usize {
-            let before=player.position();player.tick_ordinary(&world,direction,false,dt);
-            let now=player.position();drop+=(before.y-now.y).max(0.);
-            for offset in [0.1,1.1] {
-                let c=(now+Vec3::Y*offset).floor().as_ivec3().to_array();
-                if matches!(world.block_at(c),Some(crate::BlockAt::Native(atomic_voxelgen::block::WATER,_))) { immersed=true; }
+    use macroquad::prelude::{Vec3, vec3};
+    let world = crate::World::for_exploration(42).unwrap();
+    for dt in [1. / 60., 1. / 30., 1. / 20.] {
+        let mut player = crate::movement::Player::spawn(&world);
+        let (yaw, _) = opening_angles(&world, player.eye());
+        let direction = vec3(yaw.sin(), 0., -yaw.cos()).cross(Vec3::Y);
+        let mut drop = 0.;
+        let mut immersed = false;
+        let mut landed = false;
+        for _ in 0..(3. / dt) as usize {
+            let before = player.position();
+            player.tick_ordinary(&world, direction, false, dt);
+            let now = player.position();
+            drop += (before.y - now.y).max(0.);
+            for offset in [0.1, 1.1] {
+                let c = (now + Vec3::Y * offset).floor().as_ivec3().to_array();
+                if matches!(
+                    world.block_at(c),
+                    Some(crate::BlockAt::Native(atomic_voxelgen::block::WATER, _))
+                ) {
+                    immersed = true;
+                }
             }
-            if crate::survival_app::dry_grounded(&player,&world) {
-                if drop>7. { assert!(!immersed,"fixture enters water");landed=true;break; }
-                drop=0.;immersed=false;
+            if crate::survival_app::dry_grounded(&player, &world) {
+                if drop > 7. {
+                    assert!(!immersed, "fixture enters water");
+                    landed = true;
+                    break;
+                }
+                drop = 0.;
+                immersed = false;
             }
         }
-        assert!(landed,"seed 42 no longer has the dry physical fall at dt={dt}");
+        assert!(
+            landed,
+            "seed 42 no longer has the dry physical fall at dt={dt}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod stream_contract {
+    use super::*;
+    use std::time::{Duration, Instant};
+    fn shift(t: &mut Terrain, feet: [f32; 3]) -> WindowDelta {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            if let Some(d) = t.poll_stream_window(feet) {
+                return d;
+            }
+            assert!(Instant::now() < deadline, "worker timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    #[test]
+    fn v2_evicted_edit_and_placement_validation_after_save_reopen() {
+        let mut t = Terrain::new_streamed(2).unwrap();
+        let mut v = Vec::new();
+        t.append_visible_column([-2, -1], &mut v);
+        let c = v
+            .into_iter()
+            .find(|&c| {
+                t.voxel(c)
+                    .is_some_and(|v| v.0 == b::DIRT || v.0 == b::STONE)
+            })
+            .unwrap();
+        assert!(t.remove(c));
+        assert!(t.voxel(c).is_none());
+        assert!(t.validate_placements(&[c]).is_ok());
+        let unedited = [c[0], -95, c[2]];
+        assert!(t.voxel(unedited).is_some());
+        let feet = [64., 15., 0.];
+        let d = shift(&mut t, feet);
+        assert!(d.removed.contains(&[-2, -1]));
+        assert!(!t.resident_contains(c));
+        assert!(t.contains(c));
+        assert!(t.validate_placements(&[c]).is_ok());
+        assert!(
+            t.validate_placements(&[unedited]).is_err(),
+            "evicted solid cannot become AIR on save validation"
+        );
+        t.pose = Some(SavedPose {
+            feet,
+            yaw: 0.,
+            pitch: 0.,
+            flying: true,
+        });
+        let bytes = serde_json::to_vec(&t.doc()).unwrap();
+        let mut r = Terrain::load(serde_json::from_slice(&bytes).unwrap()).unwrap();
+        assert_eq!(r.resident_bounds(), [0, -64, 128, 64]);
+        assert_eq!(serde_json::to_vec(&r.doc()).unwrap(), bytes);
+        assert!(r.validate_placements(&[c]).is_ok());
+        let d = shift(&mut r, [0., 0., 0.]);
+        assert!(d.added.contains(&[-2, -1]));
+        assert!(r.resident_contains(c));
+        assert!(r.voxel(c).is_none());
+        assert!(r.voxel(unedited).is_some());
+        let mut corrupt = r.doc();
+        corrupt.removed.push([stream::LIMIT, 0, 0]);
+        assert!(Terrain::load(corrupt).is_err());
+    }
+    #[test]
+    fn v1_descriptor_bytes_and_pure_bounds_unchanged() {
+        let bytes = br#"{"version":1,"seed":42,"removed":[]}"#;
+        let mut t = Terrain::load(serde_json::from_slice(bytes).unwrap()).unwrap();
+        assert_eq!(serde_json::to_vec(&t.doc()).unwrap(), bytes);
+        assert_eq!(t.version(), V);
+        assert!(t.contains([-64, 0, -64]));
+        assert!(!t.contains([64, 0, 0]));
+        assert!(t.poll_stream_window([0., 0., 0.]).is_none());
+        assert_eq!(t.resident_bounds(), [-64, -64, 64, 64]);
+        assert!(within_version(V2, [-8192, 0, -8192]));
+        assert!(!within_version(V2, [8192, 0, 0]));
+        assert!(!within_version(3, [0, 0, 0]));
     }
 }

@@ -38,11 +38,13 @@ impl Life {
             sites: Vec::new(),
         }
     }
-    pub(super) fn valid(&self, dead: bool) -> bool {
+    pub(super) fn valid(&self, dead: bool, terrain_version:u8) -> bool {
+        // This format stores the fixed initial spawn. No bed/spawn-changing mechanic
+        // writes it. Only death sites travel with a V2 player to distant columns.
         crate::exploration264::within(self.spawn)
             && self.dead == dead
             && self.sites.iter().all(|site| {
-                crate::exploration264::within(site.cell)
+                crate::exploration264::within_version(terrain_version,site.cell)
                     && site.age < EXPIRY
                     && site.xp <= 100
                     && (site.xp > 0 || !site.stacks.is_empty())
@@ -124,6 +126,11 @@ impl Survival {
             l.dead = true;
         }
         if let Some(t) = &mut w.terrain {
+            // Respawn may already have loaded the saved spawn area. Restore the death area too
+            // if the durable write fails; keep the inventory/death transaction retryable.
+            if let Some(pose)=old.1 {
+                if let Err(e)=t.recenter_for_teleport(pose.feet) { eprintln!("Atomic respawn rollback: {e}"); }
+            }
             t.pose = old.1;
         }
     }
@@ -137,6 +144,7 @@ impl Survival {
             spawn[1] as f32,
             spawn[2] as f32 + 0.5,
         );
+        world.terrain.as_mut()?.recenter_for_teleport(feet.to_array()).ok()?;
         let p = Player::at_world_spawn(world, feet).unwrap_or_else(|| Player::spawn(world));
         let t = world.terrain.as_mut()?;
         t.pose = None;

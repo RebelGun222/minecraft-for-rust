@@ -14,10 +14,10 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
         suite: [menu, survival, drop-clock]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 95
+    timeout-minutes: 140
     env:
       CARGO_INCREMENTAL: '0'
-      ATOMIC_RELEASE_BUILD: '2641705'
+      ATOMIC_RELEASE_BUILD: '2641706'
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
@@ -320,13 +320,53 @@ jobs:
           path: evidence/baseline/
           if-no-files-found: error
           retention-days: 10
+      - name: Physical V2 creative signed travel, far edits, persistent save and reversal
+        id: stream_creative
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 30
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic.exe evidence/stream-creative --route creative --seed 42
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic evidence/stream-creative --route creative --seed 42
+          fi
+      - name: Physical V2 survival held Space, attack, natural ceiling, landing and reopen
+        id: stream_survival
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 20
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic.exe evidence/stream-survival --route survival --seed 2
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_stream_gate264.py rebel-launcher/target/release/Atomic evidence/stream-survival --route survival --seed 2
+          fi
+      - name: Preserve native evidence even for an incomplete V2 run (never package a failed candidate)
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Streaming-gates-${{ runner.os }}-${{ steps.stream_creative.outcome }}-${{ steps.stream_survival.outcome }}-${{ github.sha }}
+          path: |
+            evidence/stream-creative/
+            evidence/stream-survival/
+          if-no-files-found: error
+          retention-days: 10
       - name: Require an actual pass for every declared route
         if: always() && matrix.suite == 'survival'
         shell: bash
         run: |
           set -eu
           if [[ "$RUNNER_OS" == Windows ]]; then [[ '${{ steps.capture_edge.outcome }}' == success ]] || exit 1; fi
-          for result in '${{ steps.dry_jump.outcome }}' '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
+          for result in '${{ steps.stream_creative.outcome }}' '${{ steps.stream_survival.outcome }}' '${{ steps.dry_jump.outcome }}' '${{ steps.skin.outcome }}' '${{ steps.baseline.outcome }}' '${{ steps.air.outcome }}' '${{ steps.death.outcome }}' '${{ steps.armor.outcome }}' '${{ steps.food.outcome }}'; do [[ "$result" == success ]] || exit 1; done
 
       - name: Copy only the tested Windows executable (no release or stable update)
         if: success() && matrix.suite == 'survival' && runner.os == 'Windows'
@@ -369,7 +409,7 @@ jobs:
           name: internal-tested-input-${{ github.sha }}
           path: playtest/
       - name: Re-check artifact name, source, build, binary signature, hash and size
-        run: python3 -B .github/atomic_test_binary264.py playtest "$GITHUB_SHA" 2641705
+        run: python3 -B .github/atomic_test_binary264.py playtest "$GITHUB_SHA" 2641706
       - name: Keep only the single tested EXE for private user review
         uses: actions/upload-artifact@v4
         with:

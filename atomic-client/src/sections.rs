@@ -139,6 +139,26 @@ impl Sections {
         true
     }
 
+    /// Unpack at most the 2×2 horizontal sections for one 32-wide donor tile column.
+    /// Never traverse or allocate snapshots for edits left behind on previous visits.
+    pub(crate) fn append_column(&self, [cx,cz]:[i32;2], out:&mut Vec<Cell>) {
+        use atomic_voxelgen::{SEA_LEVEL,WORLD_HEIGHT};
+        let mut scratch=[0;SECTION_BLOCKS];
+        for sx in cx*2..cx*2+2 {
+            for sy in (-SEA_LEVEL).div_euclid(16)..=(WORLD_HEIGHT-SEA_LEVEL-1).div_euclid(16) {
+                for sz in cz*2..cz*2+2 {
+                    let key=[sx,sy,sz];
+                    if let Some(section)=self.chunks.get(&key) {
+                        section.blocks.unpack_into(&mut scratch);
+                        out.extend(scratch.iter().enumerate()
+                            .filter(|(_,id)|**id!=AIR)
+                            .map(|(i,_)|cell_at(key,i)));
+                    }
+                }
+            }
+        }
+    }
+
     // Sort only when taking a snapshot. Preserve the deterministic x/y/z
     // order of the pre-section saves and the tie-break in spawn selection.
     pub(crate) fn snapshot(&self) -> Vec<(Cell, Option<BlockAt>)> {

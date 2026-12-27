@@ -1498,7 +1498,7 @@ impl Survival {
         let checked_version = (next.version, next.world.version);
         if let Some(bytes) = read_existing_save(path, SAVE_LIMIT)? {
             let previous: Save = serde_json::from_slice(&bytes)?;
-            if previous.world.terrain.as_ref().map(|t|t.seed)!=next.world.terrain.as_ref().map(|t|t.seed){return Err("Cannot replace a different world identity".into())}
+            if previous.world.terrain.as_ref().map(|t|(t.version,t.seed))!=next.world.terrain.as_ref().map(|t|(t.version,t.seed)){return Err("Cannot replace a different world identity".into())}
             if previous.life.is_some()!=next.life.is_some() {return Err("Cannot change seeded death lifecycle format".into());}
             if previous.vitals.is_some()!=next.vitals.is_some() {
                 return Err("Cannot replace old or new seeded vitals format".into());
@@ -1656,13 +1656,14 @@ impl Survival {
         let shared_format = matches!(d.version,12|13|14|15|16|17) && !practice;
         let shared_extended_format=matches!(d.version,13|14|15|16|17)&&!practice;
         let exploration=d.version==17&&!practice;
+        let terrain_version=d.world.terrain.as_ref().map_or(0,|t|t.version);
         let drop_age_limit = if exploration && d.life.is_some() { GROUND_ITEM_LIFETIME - 1 } else { PICKUP_DELAY };
         let stochastic_ore_geology=matches!(d.version,16|17)&&!practice;
         let ore_geology=matches!(d.version,15|16)&&!practice;
         let geology=matches!(d.version,14|15|16|17)&&!practice;
         if !valid_version || (d.world.terrain.is_some()!=exploration)
             || (!crate::armor264::empty(&d.equipped) && (!exploration || d.vitals.is_none() || !crate::armor264::valid(&d.equipped)))
-            || d.life.as_ref().is_some_and(|l| !exploration || d.vitals.is_none_or(|v| !l.valid(v.view().health==0.) || v.view().health==0. && (d.experience_total!=0 || d.slots.iter().chain(&d.storage).chain(&d.equipped).any(Option::is_some))))
+            || d.life.as_ref().is_some_and(|l| !exploration || d.vitals.is_none_or(|v| !l.valid(v.view().health==0.,terrain_version) || v.view().health==0. && (d.experience_total!=0 || d.slots.iter().chain(&d.storage).chain(&d.equipped).any(Option::is_some))))
             || d.vitals.is_some_and(|v|!exploration || !v.valid())
             || d.air.is_some_and(|a|!exploration||d.vitals.is_none()||!a.valid())
             || (stochastic_ore_geology!=d.stochastic_ore_rng.is_some())
@@ -1693,7 +1694,7 @@ impl Survival {
             || d.drops.len() > MAX_DROPS
             || d.drops.iter().any(|d| {
                 (!registry_format && matches!(d.item, Item::Named(_)))
-                    || !(if exploration{crate::exploration264::within(d.cell)}else{World::allowed_for(d.cell,geology,ore_geology)})
+                    || !(if exploration{crate::exploration264::within_version(terrain_version,d.cell)}else{World::allowed_for(d.cell,geology,ore_geology)})
                     || d.age > drop_age_limit
                     || d.count == 0
                     || if d.item == Item::CobblestoneSlab {
