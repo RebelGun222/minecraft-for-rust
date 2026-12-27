@@ -581,7 +581,7 @@ def overhead_horizontal_region(row,cell):
     return row["flying"] and math.hypot(x-cell[0]-.5,z-cell[2]-.5)<=1.25
 
 
-def _return_neutral(nav,mark):
+def _return_neutral(nav,mark,seconds=5):
     # Two *new* stable post-present frames after physical release. Avoid
     # steering from the frame that still contains the prior held key.
     def stable():
@@ -589,7 +589,7 @@ def _return_neutral(nav,mark):
         if rows and not rows[-1]["flying"]:raise ReturnFlightLost(("grounded while waiting for physical release",rows[-1]))
         if len(rows)>=2 and math.dist(rows[-2]["feet"],rows[-1]["feet"])<.002:
             return rows[-1]
-    return nav.wait(stable,"no neutral native return frames after key release",5)
+    return nav.wait(stable,"no neutral native return frames after key release",seconds)
 
 
 def _approach_overhead_region(nav,cell,transit):
@@ -644,31 +644,78 @@ def overhead_height_action(row,cell):
     return "shift"
 
 
+def overhead_pulse_plan(cadence_ms,key,phase):
+    # A bounded OS held-key pulse, chosen from actual recent presentation
+    # cadence. Shift has no early held-input receipt; keep its pulse shorter
+    # than one recent frame and sweep the phase if it samples no movement.
+    # Jump has an earlier physics-start sample; cap the hold even if that
+    # sample never arrives. These are steering cues, not proof of motion.
+    assert key in ("space","shift") and phase in (0,1,2)
+    values=sorted(dt/1000. for dt in cadence_ms if math.isfinite(dt) and dt>0.)
+    assert values,"no actual recent frame cadence for vertical pulse"
+    median=values[(len(values)-1)//2]
+    phase_delay=(0.,.38,.74)[phase]*min(median,.30)
+    hold=(max(.025,min(.32,median*1.15)) if key=="space"
+          else max(.012,min(.14,values[0]*.45)))
+    return phase_delay,hold
+
+
+def overhead_pulse_release_reason(key,events,elapsed,hold):
+    # Jump down here was already consumed at physics start (not just OS
+    # timestamp/button edge). Releasing now cannot undo that frame, but
+    # avoids waiting for its expensive render and holding the next frame.
+    if key=="space" and any(prefix=="Atomic stream jump sample: " and r["down"] is True
+                            for prefix,r in events):return "consumed-jump-held"
+    if elapsed>=hold:return "preplanned-deadline"
+    return None
+
+
 def _overhead_vertical_step(nav,row,key,cell):
-    # A fresh neutral pose, one *observed* physical displacement, then
-    # immediate key release and two actual stable post-present frames. A
-    # sub-frame key tap cannot establish any movement. Space is also flight
-    # toggle; ensure the previous tap window really expired before another.
-    if key=="space":
-        mark=len(nav.log())
-        time.sleep(.45)
-        row=_return_neutral(nav,mark)
-        if usable_overhead_view(row,cell):return row
-        key=overhead_height_action(row,cell)
-    y=row["feet"][1];mark=len(nav.log())
-    nav.key(key,True)
-    try:
-        def moved():
-            rr=latest(nav.log()[mark:])
-            if rr and not rr["flying"]:raise ReturnFlightLost(("grounded during physical height correction",rr))
-            return rr if rr and ((rr["feet"][1]-y) if key=="space" else (y-rr["feet"][1]))>.02 else None
-        first=nav.wait(moved,"no actual vertical displacement in overhead correction",5)
-    finally:
-        nav.key(key,False)
-    stop=_return_neutral(nav,len(nav.log()))
-    print("Atomic QA overhead height: "+json.dumps({"cell":cell,"key":key,"before":row,"first_displacement":first,
-          "after_release":stop,"usable":usable_overhead_view(stop,cell)}),flush=True)
-    return stop
+    # Real input pulses with a preplanned release deadline: never wait for
+    # post-present displacement before keyup. On a slow render, that old
+    # policy sampled TWO vertical frames (all 12 Windows corrections in
+    # 52167206051). Use three bounded phase choices only for true zero-motion
+    # pulses, not additional motion attempts. Retain the existing 5 s budget.
+    deadline=time.monotonic()+5.
+    for phase in range(3):
+        # Expire the ordinary native Jump double-tap window before another
+        # Space edge, including a physically missed held sample.
+        if key=="space":
+            mark=len(nav.log());time.sleep(.45)
+            row=_return_neutral(nav,mark,max(.01,deadline-time.monotonic()))
+            if usable_overhead_view(row,cell):return row
+            key=overhead_height_action(row,cell)
+        if time.monotonic()>=deadline:return row
+        recent=list(json_rows(nav.log(),PREFIX))[-8:]
+        delay,hold=overhead_pulse_plan([r["dt_ms"] for r in recent],key,phase)
+        time.sleep(delay)
+        if time.monotonic()>=deadline:return row
+        before=row;clock=sibling("atomic_flight_input264")
+        with nav.log_path.open("rb",buffering=0) as fp:
+            fp.seek(0,2);tail=clock.Tail(fp)
+            started=time.monotonic();nav.key(key,True);down_return=time.monotonic()
+            try:
+                while True:
+                    tail.poll();now=time.monotonic()
+                    reason=overhead_pulse_release_reason(key,tail.events,now-started,hold)
+                    if reason or now>=deadline:
+                        reason=reason or "existing-step-deadline";break
+                    time.sleep(min(.002,max(0.,hold-(now-started))))
+            finally:
+                nav.key(key,False)
+            released=time.monotonic();tail.poll()
+        stop=_return_neutral(nav,len(nav.log()),max(.01,deadline-time.monotonic()))
+        signed=(stop["feet"][1]-before["feet"][1])*(1. if key=="space" else -1.)
+        assert (signed>=-.002 and math.hypot(stop["feet"][0]-before["feet"][0],stop["feet"][2]-before["feet"][2])<.025), ("unexpected settled vertical pulse displacement",before,stop,key)
+        print("Atomic QA overhead pulse: "+json.dumps({"cell":cell,"key":key,"phase":phase,
+              "cadence_ms":[r["dt_ms"] for r in recent],"phase_delay_ms":delay*1000.,"planned_hold_ms":hold*1000.,
+              "key_down_return_ms":(down_return-started)*1000.,"physical_release_return_ms":(released-started)*1000.,
+              "release_reason":reason,"consumed_samples":[r for pref,r in tail.events if pref==clock.JUMP],
+              "before":before,"after_release":stop,"observed_displacement":signed,
+              "usable":usable_overhead_view(stop,cell)}),flush=True)
+        if signed>.02 or usable_overhead_view(stop,cell):return stop
+        row=stop
+    return row  # missed physical sampling: never credit motion or a ray
 
 
 def _descend_return_view(nav,desired,cell):
@@ -689,7 +736,9 @@ def _descend_return_view(nav,desired,cell):
     for _ in range(4):
         key=overhead_height_action(r,cell)
         if key is None:return r
-        r=_overhead_vertical_step(nav,r,key,cell)
+        after=_overhead_vertical_step(nav,r,key,cell)
+        if math.dist(r["feet"],after["feet"])<=.02:return after
+        r=after
     # On a persistent physical miss the caller still rejects and retries a
     # different actual viewpoint; no relaxation of the acceptance bounds.
     return r
@@ -1446,6 +1495,41 @@ def self_test():
     p=(103.2964,23.2135,4.8964,.46760,-1.43720,103,21,4)
     assert mining_anchor(p,(98,20,4))==(103,21,4)
     assert far_natural_target(p,(98,20,4))[0]==(103,21,4)
+    # Actual Windows run 52167206051, exact ZIP SHA256
+    # 664bb7f88edb17309a03eddb59e623cb2cc8ca69083585360c6f569ecc514fbb.
+    # All 12 physical corrective presses were sampled for two motion
+    # frames (before/first/second). The earlier post-present release policy
+    # rejected every settled result. The first sample was already within
+    # the unchanged strict band. This is a counterfactual timing model,
+    # NOT new native result or a replay of unobserved input timestamps.
+    pulse_trace=[
+        (98.08007049560547, 4.362972259521484, 21.732341766357422, 22.995084762573242, 24.244840621948242, 205.8188, 185.4766),
+        (98.08007049560547, 4.362972259521484, 24.244840621948242, 22.78507423400879, 21.451997756958008, 238.02190000000002, 209.07139999999998),
+        (98.08007049560547, 4.362972259521484, 21.451997756958008, 22.74094581604004, 24.20221519470215, 235.05339999999998, 220.8473),
+        (98.08007049560547, 4.362972259521484, 24.20221519470215, 22.989774703979492, 21.77178955078125, 211.4393, 221.8333),
+        (98.08007049560547, 4.362972259521484, 21.32634925842285, 22.850238800048828, 24.563997268676758, 261.7836, 242.28810000000001),
+        (98.08007049560547, 4.362972259521484, 24.563997268676758, 22.848735809326172, 21.13311767578125, 273.9043, 273.4569),
+        (98.08007049560547, 4.362972259521484, 21.13311767578125, 22.741552352905273, 24.457965850830078, 285.1422, 262.9941),
+        (98.08007049560547, 4.362972259521484, 24.457965850830078, 23.192331314086914, 21.566673278808594, 279.3783, 273.3473),
+        (98.6610336303711, 4.769003391265869, 21.931625366210938, 23.36001205444336, 24.5957088470459, 218.2364, 245.43400000000003),
+        (98.6610336303711, 4.769003391265869, 24.5957088470459, 23.073875427246094, 21.54745101928711, 241.6478, 261.79269999999997),
+        (98.6610336303711, 4.769003391265869, 21.54745101928711, 23.0661678314209, 24.49053192138672, 206.8229, 236.12349999999998),
+        (98.6610336303711, 4.769003391265869, 24.49053192138672, 23.25942611694336, 21.735200881958008, 224.0249, 245.4259),
+    ]
+    sampled_jump_ticks=iter((1001,1045,1480,1534,2130,2178))
+    for x,z,before,first,second,dt1,dt2 in pulse_trace:
+        b={"feet":[x,before,z],"flying":True};one={"feet":[x,first,z],"flying":True};two={"feet":[x,second,z],"flying":True}
+        assert not usable_overhead_view(b,wood_win) and usable_overhead_view(one,wood_win) and not usable_overhead_view(two,wood_win)
+        key=overhead_height_action(b,wood_win)
+        plans=[overhead_pulse_plan([dt1,dt2],key,phase) for phase in range(3)]
+        assert len({p[0] for p in plans})==3
+        # A sampled Jump held event precedes the movement/render; the new
+        # release oracle uses it, never the first post-present displacement.
+        sample=[("Atomic stream jump sample: ",{"down":True,"pressed":True,"tick":next(sampled_jump_ticks) if key=="space" else 1001})]
+        if key=="space":assert overhead_pulse_release_reason(key,sample,.02,plans[0][1])=="consumed-jump-held"
+        else:assert overhead_pulse_release_reason(key,sample,.02,plans[0][1]) is None and plans[0][1]<min(dt1,dt2)/1000.
+        assert overhead_pulse_release_reason(key,[],plans[0][1]+.001,plans[0][1])=="preplanned-deadline"
+        assert overhead_pulse_release_reason(key,[(PREFIX,one)],.02,plans[0][1]) is None  # rendered motion does not govern release
     # Parser-only controlled fixtures. Explicitly NOT native game evidence.
     def row(x,low,dt):
         cs=[[a,b] for a in range(low,low+4) for b in range(-2,2)]

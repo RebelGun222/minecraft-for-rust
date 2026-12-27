@@ -1,0 +1,70 @@
+name: Atomic focused Windows stream on retained 2641707 bytes (no build or package)
+on:
+  push:
+    branches: [atomic/qa-windows-stream-264]
+    paths: ['.github/windows-stream-pinned-checkpoint']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  signed-route:
+    name: Actual Creative signed travel and four reopens on exact retained Windows input
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUNTIME_SOURCE: '95c07ca779bf4ed13b9c64d5494c497b1e27b65a'
+      GALLIUM_DRIVER: llvmpipe
+      LIBGL_ALWAYS_SOFTWARE: 'true'
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.13'}
+      - name: Recover only the pinned same-repository CI artifact (no user inputs)
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 52167206051
+          github-token: ${{ github.token }}
+          name: common-native-input-Windows-95c07ca779bf4ed13b9c64d5494c497b1e27b65a
+          path: exact-input
+      - name: Verify named source, AMD64 PE, byte size and independent expected digest before launching
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B .github/atomic_native_bytes264.py restore exact-input focused-runtime/Atomic.exe "$RUNTIME_SOURCE" 2641707 Windows
+          python -B -c "import hashlib,pathlib; b=pathlib.Path('focused-runtime/Atomic.exe').read_bytes(); assert len(b)==11811840 and hashlib.sha256(b).hexdigest()=='d34d9d0da292392417f7bfc3b7cf83d0b0feaea309236d2c17cbdcb9fce0ca9e'"
+          python -B .github/atomic_stream_gate264.py --self-test
+          python -B .github/atomic_flight_input264.py --self-test
+      - name: Prepare the same CI-only desktop dependencies as the full route
+        shell: pwsh
+        run: |
+          $dir=Resolve-Path focused-runtime
+          $archive=Join-Path $env:RUNNER_TEMP 'atomic-seeded-mesa.7z'
+          curl.exe -q -fsSL --retry 2 --max-time 120 -o $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08'){throw 'CI Mesa digest mismatch'}
+          7z e $archive "-o$dir" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/libglapi.dll' -y
+          if ($LASTEXITCODE -or !(Test-Path "$dir/opengl32.dll")){throw 'CI Mesa unavailable'}
+          python -m pip install pywin32==311 Pillow==12.0.0
+          if ($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Play from an empty ordinary profile; record genuine signed edits and four reopens
+        id: play
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          echo "runtime_source=$RUNTIME_SOURCE qa_source=$GITHUB_SHA" > evidence/runtime-and-driver.txt
+          set -o pipefail
+          python -B .github/atomic_stream_gate264.py focused-runtime/Atomic.exe evidence/stream-creative --route creative --seed 42 2>&1 | tee evidence/physical-driver.log
+      - name: Reverify the same input even when the ordinary route fails
+        if: ${{ !cancelled() && (steps.play.outcome == 'success' || steps.play.outcome == 'failure') }}
+        shell: bash
+        run: python -B .github/atomic_native_bytes264.py verify exact-input focused-runtime/Atomic.exe "$RUNTIME_SOURCE" 2641707 Windows
+      - name: Preserve actual native screenshots, trace, receipt and driver errors; never upload the EXE
+        if: ${{ !cancelled() && (steps.play.outcome == 'success' || steps.play.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Focus-pinned-Windows-signed-${{ steps.play.outcome }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 5
