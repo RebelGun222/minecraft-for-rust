@@ -917,7 +917,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
             nav.save_and_quit()
             paths=list(data.rglob('created/world-0001/world.json'));assert len(paths)==1,paths
             j=json.loads(paths[0].read_bytes());w=j.get('world',j);d=w['terrain']
-            assert d['seed']==seed and d['version']==1 and j['version']==(17 if mode=='survival' else 9)
+            # Strict by construction: this route physically creates a *new* V2 world.
+            # Historical V1 is gated independently with a reference save from 79e4a7c.
+            # Accepting either here would hide the old bounded-island regression.
+            assert d['seed']==seed and d['version']==2 and j['version']==(17 if mode=='survival' else 9)
             assert w['version']==(14 if mode=='survival' else 9) and len(w['blocks'])<1024
             saved_pose=d['pose']['feet']
             if seed==2 and mode=='survival':

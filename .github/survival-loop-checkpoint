@@ -1,1 +1,1 @@
-13: V2 donor stream, candidate 2641706. Preserve all six inherited jobs; new signed exploration and held-jump native routes must pass inside the actual package-producing job. Stable untouched.
+14: V2 candidate 2641706; baseline requires version 2 on actual new worlds, while the independent recorded legacy V1 save must reserialize byte-for-byte. No stable release.
