@@ -354,6 +354,118 @@ def check_ray_misses_original(nav, cell, label="creative-evicted-edit-returned")
             "removed_interior_entry_exit":interior,"visible_voxel_entry_exit":returned}
 
 
+def observe_near_return_ray(p, cell):
+    """Use the strict verifier. Only a geometrically proven obstruction or
+    a mis-aim may request another real viewpoint; a restored target, invalid
+    sentinel, or off-ray claimed voxel is terminal, never a search success."""
+    assert len(p)==8 and all(math.isfinite(v) for v in p)
+    hit=tuple(p[5:])
+    assert hit!=tuple(cell),("removed cell is selected again",p,cell)
+    assert hit==(MISS,MISS,MISS) or min(hit)>MISS,("incomplete live ray",p)
+    eye=(p[0],p[1]+1.62,p[2]);yaw,pitch=p[3:5]
+    direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
+    assert math.dist(eye,tuple(c+.5 for c in cell))<5.4,("actual viewpoint outside existing return bound",p,cell)
+    try:
+        interior,returned=verify_removed_sight(p,cell)
+        return {"removed_interior_entry_exit":interior,"visible_voxel_entry_exit":returned}
+    except AssertionError:
+        interior=ray_box(eye,direction,cell,.07)
+        blocker=None if hit==(MISS,MISS,MISS) else ray_box(eye,direction,hit)
+        # A claimed off-ray voxel or overlapping/non-orderable hit cannot
+        # be explained away by choosing another angle.
+        if hit!=(MISS,MISS,MISS) and blocker is None:raise
+        if interior is None:
+            return {"retry":"actual mouse ray missed removed interior", "blocker":blocker}
+        if blocker is not None and blocker[1]<=interior[0]:
+            return {"retry":"actual unrelated voxel completely before removed interior",
+                    "blocker":blocker,"removed_interior_entry_exit":interior}
+        raise
+
+
+def _fresh_sight(nav):
+    at=len(nav.log());sight=sibling("atomic_sight264")
+    return nav.wait(lambda:sight.latest(nav.log()[at:]),
+                    "no fresh complete physical sight after viewpoint change",20)
+
+
+def _align_viewpoint_axis(nav, axis, target, tolerance=.25):
+    # A software-rendered OS key release can arrive one frame after crossing
+    # the target. Re-check the actual stopped body, not the requested position.
+    for _ in range(6):
+        r=frame(nav)
+        assert r["flying"],("ordinary flight lost during return inspection",r)
+        if abs(r["feet"][axis]-target)<=tolerance:return r
+        move_axis(nav,axis,target,.15,35)
+        time.sleep(.35)
+    return frame(nav)
+
+
+def check_near_removed_from_independent_view(nav, cell, label="creative-evicted-edit-returned"):
+    # The original near return can be blocked by a real hillside voxel:
+    # seed 42 [−4,14,6] is top grass with [−3,14,6] dirt in front from
+    # (−2.1815,13.6645,5.2188). The genuine Linux failure (52147216387)
+    # must remain red at that ray. Approach from open height instead of
+    # accepting a near miss or changing any geometric verifier threshold.
+    # Every candidate is relative to the actually edited voxel, not a
+    # fixture block, and reached by ordinary flight keys/native mouse.
+    center=(cell[0]+.5,cell[1]+3.35,cell[2]+.5)
+    candidates=(center,(center[0]-.75,center[1]-.10,center[2]),
+                (center[0],center[1]-.10,center[2]-.75))
+    attempts=[]
+
+    def inspect(desired):
+        p=_fresh_sight(nav);eye=(p[0],p[1]+1.62,p[2])
+        delta=tuple(c+.5-e for c,e in zip(cell,eye))
+        if math.sqrt(sum(d*d for d in delta))>=5.4:
+            attempts.append({"desired_feet":desired,"actual_sight":p,
+                             "retry":"actual viewpoint outside existing bound; no ray credited"})
+            return None
+        nav.aim(math.atan2(delta[0],-delta[2]),max(-1.53,min(1.53,math.atan2(delta[1],math.hypot(delta[0],delta[2])))))
+        p=_fresh_sight(nav)
+        assert math.dist(p[:3],frame(nav)["feet"])<.10,("camera receipt and presented body diverge",p,frame(nav))
+        result=observe_near_return_ray(p,cell)
+        attempts.append({"desired_feet":desired,"actual_sight":p,**result})
+        if "retry" in result:
+            nav.frame(f"{label}-view-{len(attempts)}-occluded")
+            return None
+        # Strict verifier has passed on the fresh physical ray. Preserve the
+        # accepted PNG and every earlier rejected/obstructed actual sight.
+        nav.frame(label)
+        return {"feet":p[:3],"yaw_pitch":p[3:5],"removed_cell":cell,"observed_hit":tuple(p[5:]),
+                **result,"viewpoint_attempts":attempts}
+
+    # The ordinary previously attained return remains a valid first attempt:
+    # multiple authentic Linux/Windows receipts passed there. Only actual
+    # obstruction/mis-aim or out-of-reach starts use the physical fallback.
+    first=settle(nav)
+    if proof:=inspect(first["feet"]):return proof
+    for desired in candidates:
+        nav.aim(0.,-.4)
+        current=frame(nav)
+        assert current["flying"],("return inspection requires ordinary Creative flight",current)
+        # First ascend at the current horizontal position, then translate
+        # above the edited column and descend only after actual alignment.
+        transit=max(current["feet"][1],cell[1]+9.5)
+        up=_align_viewpoint_axis(nav,1,transit,.3)
+        assert up["feet"][1]>=cell[1]+8.,("did not reach overhead transit",up,cell)
+        _align_viewpoint_axis(nav,0,desired[0])
+        _align_viewpoint_axis(nav,2,desired[2])
+        landed=frame(nav)
+        if any(abs(landed["feet"][a]-desired[a])>.40 for a in (0,2)):
+            attempts.append({"desired_feet":desired,"actual_feet":landed["feet"],
+                             "retry":"overhead alignment not attained; no descent"})
+            continue
+        _align_viewpoint_axis(nav,1,desired[1],.25)
+        r=settle(nav)
+        assert tile(cell) in columns(r) and tile(cell) in columns(r,"mesh_ready"),r
+        if any(abs(r["feet"][a]-desired[a])>.40 for a in (0,1,2)):
+            attempts.append({"desired_feet":desired,"actual_feet":r["feet"],
+                             "retry":"physical viewpoint not attained"})
+            continue
+        if proof:=inspect(desired):return proof
+    raise AssertionError(("no independent real return ray through removed interior",cell,attempts))
+
+
 def far_natural_target(p, placed, require_interior=True):
     """Only a real focused ray on a clearly independent nearby natural cell."""
     cell=tuple(p[5:])
@@ -508,7 +620,7 @@ def creative(gui,win,log,out,win32,nav):
     return_near(nav,before_edit)
     returned=settle(nav)
     assert origin in columns(returned) and origin in columns(returned,"mesh_ready"),returned
-    ray=check_ray_misses_original(nav,cell)
+    ray=check_near_removed_from_independent_view(nav,cell)
     return_end=len(log())
     final_save=save(nav,cell,placed=placed,far_removed=far_removed)
     assert nav.reopens==4,("all four ordinary save/reopen transactions are required",nav.reopens)
@@ -750,6 +862,22 @@ def self_test():
     rejects(lambda:verify_removed_sight(eye+(-3,15,5),target))  # closer true occluder
     rejects(lambda:verify_removed_sight(eye+(-40,14,7),target))  # false hit off ray
     rejects(lambda:verify_removed_sight(eye+(MISS,14,7),target))  # corrupted sentinel
+    # Authenticated native return rows, not simulated movement. The exact
+    # Linux failure CI 52147216387 (ZIP SHA256 21c1cf946dfecdfface9403219c2d7940f9a7883f7f95d0f8377bc276c3b25ed)
+    # remains rejected by the verifier, and qualifies only as a reason to try
+    # a different physically attained viewpoint. Prior real Linux/Windows
+    # successes remain accepted without changing the verifier.
+    failed=(-2.1815,13.6645,5.2188,3.94439,-.4004,-3,14,6)
+    rejects(lambda:verify_removed_sight(failed,target))
+    obstructed=observe_near_return_ray(failed,target)
+    assert "retry" in obstructed and obstructed["blocker"][1]<obstructed["removed_interior_entry_exit"][0]
+    for old in [(-2.8448,13.7041,5.4384,3.70439,-.5828,-4,14,7),
+                win,(-2.8272,13.6919,5.7806,3.89639,-.6884,-4,13,6)]:
+        proof=observe_near_return_ray(old,target)
+        assert "retry" not in proof and proof["visible_voxel_entry_exit"][0]>proof["removed_interior_entry_exit"][1]
+    rejects(lambda:observe_near_return_ray(eye+target,target))
+    rejects(lambda:observe_near_return_ray(eye+(-40,14,7),target))
+    rejects(lambda:observe_near_return_ray(eye+(MISS,14,7),target))
     # Fixture checks for the independent far edits, not evidence that the
     # proposed mining route has executed. The original wood coordinate is
     # an actually recorded Windows location; far removed is a test fixture.
