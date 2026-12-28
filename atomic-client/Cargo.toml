@@ -11,6 +11,7 @@ publish = false
 [features]
 motion-evidence = []
 candidate-dry-jump264 = []
+candidate-pack-stack264 = []
 
 [dependencies]
 atomic-voxelgen = { path = "../third_party/atomic-voxelgen" }

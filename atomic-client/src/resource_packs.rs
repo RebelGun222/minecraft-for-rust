@@ -455,7 +455,13 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
     if zip.len() != count || zip.central_directory_start() != central as u64 || zip.offset() != 0 {
         return Err(Problem::Archive);
     }
-    let descriptor = read_member(&mut zip, "pack.mcmeta", MAX_METADATA)
+    load_texture_members(|name,cap|read_member(&mut zip,name,cap))
+}
+
+// Same key allowlist, PNG validation, asset priority and quality decisions
+// for ZIP and ordinary user-selected directory. No extraction.
+fn load_texture_members(mut member:impl FnMut(&str,u64)->io::Result<Option<Vec<u8>>>) -> Result<ScannedImages,Problem> {
+    let descriptor = member( "pack.mcmeta", MAX_METADATA)
         .map_err(|_| Problem::Metadata)?
         .ok_or(Problem::Metadata)?;
     let value: serde_json::Value =
@@ -471,7 +477,7 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
         .chain(Key::SUPPLEMENTAL_FROM_PACK)
     {
         let name = format!("assets/minecraft/textures/{}", key.relative_path());
-        match read_member(&mut zip, &name, MAX_PNG_BYTES) {
+        match member( &name, MAX_PNG_BYTES) {
             Ok(None) => {}
             Ok(Some(bytes)) => match decode_png(&bytes) {
                 Some(loaded) => {
@@ -486,7 +492,7 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
     // cannot degrade or inflate the established 12+3 pack accounting.
     for key in Key::ADDITIONAL_ITEM_FROM_PACK.into_iter().chain(Key::NATURE_ITEM_FROM_PACK) {
         let name=format!("assets/minecraft/textures/{}",key.relative_path());
-        if let Ok(Some(bytes))=read_member(&mut zip,&name,MAX_PNG_BYTES)
+        if let Ok(Some(bytes))=member(&name,MAX_PNG_BYTES)
             && let Some(image)=decode_png(&bytes) {
             images.insert(key,image);
         }
@@ -504,7 +510,7 @@ fn open(path: &Path) -> Result<ScannedImages, Problem> {
             continue;
         }
         let name = format!("assets/minecraft/textures/{key}");
-        if let Ok(Some(bytes)) = read_member(&mut zip, &name, MAX_PNG_BYTES)
+        if let Ok(Some(bytes)) = member( &name, MAX_PNG_BYTES)
             && let Some(image) = decode_png(&bytes)
         {
             shared.insert(key, image);
@@ -599,3 +605,7 @@ pub(crate) fn read_owned_atelier_sprite(root:&Path,path:&str)->Option<RgbaImage>
     if !crate::atelier264::ICONS.lines().any(|k|k==path) {return None;}
     read_exact_owned_path(root,path)
 }
+
+#[cfg(feature="candidate-pack-stack264")]
+#[path="resource_pack_selection264.rs"]
+pub mod selection264;
