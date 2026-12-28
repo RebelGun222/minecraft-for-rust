@@ -2,7 +2,7 @@
 Read-only QA telemetry. No movement, flight state, damage, clocks or poses are injected.
 Diagnostic mode records a product mismatch without passing it off as an accepted build.
 """
-import argparse, importlib.util, json, os, time
+import argparse, importlib.util, json, math, os, time
 from pathlib import Path
 from types import SimpleNamespace
 import atomic_flight_input264 as inp
@@ -42,6 +42,12 @@ def run(gui,win,log,out,win32,nav):
             expected=hold*.006;error=abs(dy-expected)
             result["pulses"].append({"requested_ms":milliseconds,"native_ms":hold,"dispatch_ms":dispatch*1000,"raw":changes,"max_presented_ms":max(f["dt_ms"] for f in frames),"before":before["feet"],"after":after["feet"],"actual_dy":dy,"expected_dy":expected,"error_blocks":error,"within_one_ms":error<=.0061})
         nav.frame("pulse-flight-final")
+        prior=stream._return_neutral(nav,len(log()))
+        doc=nav.save_and_reopen()
+        saved=doc.get("world",doc)["terrain"]["pose"]; restored=inp.fresh(nav,len(log()))
+        assert prior["flying"] and saved["flying"] and restored["flying"]
+        assert math.dist(saved["feet"],prior["feet"])<.05 and math.dist(restored["feet"],saved["feet"])<.05
+        result["normal_save_reopen"]={"before":prior["feet"],"saved":saved,"after":restored["feet"],"count":nav.reopens}
         result["acceptance_passed"]=all(r["within_one_ms"] for r in result["pulses"])
         if os.environ.get("ATOMIC_REQUIRE_PULSE")=="1":assert result["acceptance_passed"],result["pulses"]
     finally:

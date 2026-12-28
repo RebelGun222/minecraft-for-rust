@@ -58,12 +58,16 @@ def _support_sight(nav,log,feet):
     attempts=[]
     def inspect(p,desired):
         hit=tuple(p[5:])
-        eye=(p[0],p[1]+1.62,p[2]);yaw,pitch=p[3:5]
+        # "Atomic sight" prints XYZ at four decimals. The streamed stable
+        # body uses full precision; Windows actually stood at z=1.000008225
+        # although the sight record says 1.0000. Do not credit a boundary
+        # graze: steer again for a demonstrated interior ray instead.
+        eye=(feet[0],feet[1]+1.62,feet[2]);yaw,pitch=p[3:5]
         direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
-        segment=None if min(hit)<=stream.MISS else stream.ray_box(eye,direction,hit)
-        if min(hit)>stream.MISS:assert segment is not None,("claimed native support hit outside live ray",p)
-        attempts.append({"desired":desired,"actual_sight":p,"visible_voxel_entry_exit":segment})
-        return hit in actual_support_cells(p[:3]) and segment is not None and segment[0]<4.5
+        segment=None if min(hit)<=stream.MISS else stream.ray_box(eye,direction,hit,.001)
+        attempts.append({"desired":desired,"actual_sight":p,"precise_eye":eye,"required_voxel_inset":.001,
+                         "visible_voxel_entry_exit":segment,"credited":hit in actual_support_cells(feet) and segment is not None and segment[0]<4.5})
+        return attempts[-1]["credited"]
     # Preserve the original real center-down sight even if a lower cell is
     # seen. Native body support can be an adjacent higher ledge.
     nav.aim(3*math.pi/2,-1.50)

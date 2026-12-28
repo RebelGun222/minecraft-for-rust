@@ -22,3 +22,14 @@ assert (-3,2,1) in actual_support_cells(p)
 assert (-3,1,0) not in actual_support_cells(p)
 assert len(actual_support_cells(p))==2
 print("Baseline dry-fall route: exact real wet negative, HP threshold, and qualified geometry passed.")
+
+# Real Windows native sight in 52336112284. Its downward ray lies on a voxel
+# seam and must not be used as evidence; an actual deliberate re-aim is needed.
+from atomic_stream_gate264 import ray_box
+import math
+eye=(-2.5,4.62,1.000008225440979); yaw,pitch=4.71239,-1.482
+direction=(math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch))
+assert ray_box(eye,direction,(-3,2,1),.001) is None
+# The physical fallback aims into the footprint shared with THIS voxel.
+d=(0.,2.55-eye[1],1.15-eye[2]);length=math.sqrt(sum(q*q for q in d))
+assert ray_box(eye,tuple(q/length for q in d),(-3,2,1),.001)[0]<4.5
