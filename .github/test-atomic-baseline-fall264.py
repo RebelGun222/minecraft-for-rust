@@ -10,7 +10,7 @@ assert dry_fall_hurt(wet+"Atomic survival vitals: health=10.0000 food=20 saturat
 # Original Linux report's real hurt value and valid landed region.
 assert dry_fall_hurt("Atomic survival vitals: health=10.0000 food=20 saturation=5.0000 exhaustion=0.1000\n")== (10.,20,5.,.1)
 assert dry_fall_hurt("Atomic survival vitals: health=14.1000 food=20 saturation=5.0000 exhaustion=0.1000\n") is None
-assert BRAKE_Z==1.4
+assert BRAKE_Z==1.65
 assert dry_region((-2.5,3.,1.0)) and dry_region((-2.4,1.,.551))
 assert not dry_region((-2.5,-2.,-.3046))
 assert not dry_region((-2.5,3.,-.35))

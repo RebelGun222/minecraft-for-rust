@@ -2795,3 +2795,7 @@ fn seeded_vitals_v2_north_cliff_braking_qualifies_native_dry_route() {
       }
     }
 }
+
+#[cfg(test)]
+#[path = "seed42_visible_support264.rs"]
+mod seed42_visible_support264;

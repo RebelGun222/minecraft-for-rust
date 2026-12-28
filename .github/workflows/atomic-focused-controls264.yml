@@ -29,7 +29,8 @@ jobs:
           run-id: 52167206051
           github-token: ${{ github.token }}
           path: suite-input/
-      - name: Restore exact sealed original run executable
+      - id: restored
+        name: Restore exact sealed original run executable
         shell: bash
         run: |
           set -euo pipefail
@@ -61,6 +62,16 @@ jobs:
           else
             xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_flight_pulse264.py rebel-launcher/target/release/Atomic evidence/pulse
           fi
+      - name: Check unchanged binary's real seed-42 dry fall, reach, hearts and save
+        if: ${{ !cancelled() && steps.restored.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/baseline42
+          file=Atomic; cmd=()
+          if [[ "$RUNNER_OS" == Windows ]]; then file=Atomic.exe
+          else cmd=(xvfb-run -a -s '-screen 0 1366x900x24 -nolisten tcp +extension GLX'); fi
+          "${cmd[@]}" python -B -c "import runpy,sys; from pathlib import Path; runpy.run_path('.github/atomic-seeded-window.py')['run'](Path(sys.argv[1]).resolve(),Path('evidence/baseline42').resolve(),42,'survival')" "rebel-launcher/target/release/$file"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

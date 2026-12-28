@@ -8,7 +8,10 @@ import time
 import atomic_sight264
 import atomic_stream_gate264 as stream
 
-BRAKE_Z=1.4
+# The older 1.4 cue could leave the body inside a non-colliding but selectable
+# sugar cane at (-3,1,0). Stop above the adjacent grass ledge instead. Do not
+# skip the sight, ignore the plant or substitute Y for an actual ray hit.
+BRAKE_Z=1.65
 SPAWN=(-2.5,14.,5.5)
 AIR=re.compile(r"Atomic survival air: supply=(-?\d+) submerged=(true|false) health=([0-9.]+)")
 VITALS=re.compile(r"Atomic survival vitals: health=([0-9.]+) food=(\d+) saturation=([0-9.]+) exhaustion=([0-9.]+)")
@@ -31,7 +34,7 @@ def dry_region(feet):
     x,y,z=feet
     # Whole-body safe generated dry landing along x=-2.5. The production
     # V2 test qualifies 48 schedules: yaw ±.022, 16.67..320 ms, 0/1
-    # additional movement frame after actual braking at z<=1.4.
+    # additional movement frame after real braking; the old 1.4 test stays intact.
     return -2.75<=x<=-2.25 and .35<=z<=1.65 and .999<=y<=4.001 and abs(y-round(y))<.02
 
 
