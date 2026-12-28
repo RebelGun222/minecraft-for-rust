@@ -34,7 +34,7 @@ class Probe:
         p.picture('packs','chosen-folder-before-zip',required=('packs.selected.0.name','packs.selected.1.name','packs.done'))
         p.open('packs','packs.done','settings');assert json.loads(self.doc.read_bytes())=={'version':1,'topFirst':[A,B]}
     def pause(self):
-        p=self.panel;m=p.wait('packs');assert self.row(m,'selected')==[A,B]
+        p=self.panel;m=p.wait('packs');assert m.control('packs.search').label=='Search...' and self.row(m,'selected')==[A,B],('stale input or committed priority lost on entering Pause',m.control('packs.search').label,self.row(m,'selected'))
         self.same('packs.selected.0.remove',lambda m:self.row(m,'selected')==[B])
         mark=p.mark();self.gui.press('Escape');p.wait('settings',after=mark)
         assert json.loads(self.doc.read_bytes())['topFirst']==[A,B], 'Escape committed a draft'

@@ -33,6 +33,10 @@ fn chosen(panel:&PackPanel)->std::io::Result<Vec<String>>{
  Ok(panel.read_choice()?.unwrap_or_else(||panel.pack.name.clone().into_iter().collect()))
 }
 pub(super) async fn screen(fonts:&Fonts,prefs:Options,panel:&mut PackPanel,paused:bool){
+ // Keyboard characters accumulated in the game (e.g. inventory or a rebound
+ // key) belong to the previous input context, not this new search field.
+ // Only text is discarded: mouse, held keys and new post-opening text still work.
+ macroquad::input::clear_input_queue();
  let l=prefs.lang;panel.refresh();let list=directory(panel);let initial=chosen(panel);
  let readable=list.is_ok()&&initial.is_ok();
  let mut note=if !readable{l.text("Не удалось прочитать список. Исходные файлы не изменены.","Cannot read the pack list. Original files were not changed.").into()}
