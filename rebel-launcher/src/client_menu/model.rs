@@ -48,7 +48,7 @@ pub enum Action {
     Tab(CreateTab),
     ListPage(i8),
     SetLang(Lang),
-    Fov,
+    Fov, SetFov(u16),
     Scale,
     ToggleViewBobbing,
     Name,
@@ -113,8 +113,16 @@ pub struct Row {
     pub id: String,
     pub selected: bool,
     pub custom_label: Option<String>,
+    pub fov_value: Option<u16>,
 }
 impl Row {
+    pub fn show_fov(&mut self, value:u16, lang:Lang) {
+        self.fov_value=Some(value);
+        self.detail=match value {
+            70=>lang.text("Нормально","Normal").to_owned(),110=>lang.text("Quake-про","Quake Pro").to_owned(),
+            n=>n.to_string()
+        };
+    }
     fn new(place: Rect, ru: &'static str, en: &'static str, action: Option<Action>) -> Self {
         Self {
             action,
@@ -126,6 +134,7 @@ impl Row {
             id: String::new(),
             selected: false,
             custom_label: None,
+            fov_value: None,
         }
     }
     fn value(mut self, detail: impl Into<String>) -> Self {
@@ -185,6 +194,16 @@ impl Options {
 }
 fn advance(steps: &[u16], value: u16) -> u16 {
     steps[(steps.iter().position(|v| *v == value).map_or(0, |i| i + 1)) % steps.len()]
+}
+// Pinned 26.4 donor: 80 integer increments over [30,110], not ten presets.
+pub fn fov_handle_x264(r:Rect,scale:f32,value:u16)->f32{
+    let inset=(4.*scale).min(r.w*0.5);
+    r.x+inset+((value.clamp(30,110)-30)as f32/80.)*(r.w-2.*inset)
+}
+pub fn fov_at_x264(r:Rect,scale:f32,x:f32)->u16{
+    let first=fov_handle_x264(r,scale,30);let last=fov_handle_x264(r,scale,110);
+    if last<=first||!x.is_finite(){return 70}
+    30+(((x-first)/(last-first)).clamp(0.,1.)*80.).round() as u16
 }
 pub const WIDTH: f32 = 480.;
 pub const HEIGHT: f32 = 340.;
@@ -537,6 +556,7 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
     };
     let mut result=option_rows(page,entries);
     match page {
+        Settings if cfg!(feature="candidate-menu-slider264") => result[0].show_fov(prefs.fov,prefs.lang),
         Settings => result[0].detail=format!("{}°",prefs.fov),
         Graphics => {
             for (i,row) in result.iter_mut().take(entries.len()).enumerate() {

@@ -90,8 +90,14 @@ async fn enter_at(
 struct Input {
     focus: Option<usize>,
     arm: Option<usize>,
+    fov_drag: Option<u16>,
+    fov_key_edit:bool,
 }
 impl Input {
+    fn show_fov_draft(&self,rows:&mut [Row],lang:Lang){
+        if let Some(value)=self.fov_drag
+        && let Some(row)=rows.iter_mut().find(|r|r.fov_value.is_some()){row.show_fov(value,lang);}
+    }
     fn frame(
         &mut self,
         rows: &[Row],
@@ -100,8 +106,12 @@ impl Input {
     ) -> (theme::FrameState, Option<Action>) {
         let mouse = Vec2::from(mouse_position());
         let hover = model::row_at(rows, layout, mouse);
+        let slider=rows.iter().position(|r|r.fov_value.is_some() && r.enabled);
+        let was_armed=self.arm;
         if is_mouse_button_pressed(MouseButton::Left) {
             self.arm = hover;
+            self.fov_drag=None;
+            self.fov_key_edit=slider.is_some() && hover==slider;
             if hover.is_some() {
                 self.focus = hover;
             }
@@ -112,6 +122,13 @@ impl Input {
         } else {
             None
         };
+        if let Some(i)=slider {
+            let at=model::fov_at_x264(layout.rect(rows[i].place),layout.scale,mouse.x);
+            if self.arm==Some(i) && is_mouse_button_down(MouseButton::Left){self.fov_drag=Some(at);}
+            if release && (was_armed==Some(i)||self.fov_drag.is_some()||action==Some(Action::Fov)){
+                action=Some(Action::SetFov(at));self.fov_drag=None;
+            }else if !release && !is_mouse_button_down(MouseButton::Left){self.fov_drag=None;}
+        }else{self.fov_drag=None;self.fov_key_edit=false;}
         let moved = [
             (KeyCode::Left, -1., 0.),
             (KeyCode::Right, 1., 0.),
@@ -127,12 +144,16 @@ impl Input {
                     self.focus,
                     is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift),
                 );
+                self.fov_key_edit=slider.is_some()&&self.focus==slider;
                 if action.is_none(){
                     action=self.focus.and_then(|i|rows.get(i)).and_then(|r|r.action)
                         .filter(|a|matches!(a,Action::Name|Action::Seed|Action::WorldSearch));
                 }
             } else if let Some((_, dx, dy)) = moved {
-                self.focus = model::directional(rows, self.focus, dx, dy);
+                if keys && slider.is_some() && self.focus==slider && self.fov_key_edit && dy==0. {
+                    let value=rows[slider.unwrap()].fov_value.unwrap();
+                    action=Some(Action::SetFov((i32::from(value)+(if dx<0.{-1}else{1})).clamp(30,110)as u16));
+                }else{self.focus = model::directional(rows, self.focus, dx, dy);self.fov_key_edit=false;}
             }
             if action.is_none()
                 && (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space))
@@ -143,6 +164,9 @@ impl Input {
                     .and_then(|i| rows.get(i))
                     .filter(|r| r.enabled)
                     .and_then(|r| r.action);
+                if slider.is_some() && action==Some(Action::Fov) {
+                    self.focus=slider;self.fov_key_edit=!self.fov_key_edit;action=None;
+                }
             }
         }
         (
@@ -388,6 +412,7 @@ pub(super) async fn run() {
             input.focus=rows.iter().position(|r|r.action==Some(Action::Back));
         }
         let (mut visual,mut action)=input.frame(&rows,&layout,!editing_now);
+        input.show_fov_draft(&mut rows,l);
         if leaving_tab{
             let current=old_field.and_then(|field|rows.iter().position(|r|r.action==Some(field.action())));
             input.focus=model::tab(&rows,current,is_key_down(KeyCode::LeftShift)||is_key_down(KeyCode::RightShift));
@@ -498,9 +523,9 @@ pub(super) async fn run() {
                     }
                 }
             }
-            Some(Action::SetLang(_)|Action::Fov|Action::Scale|Action::ToggleViewBobbing)=>{
+            Some(Action::SetLang(_)|Action::Fov|Action::SetFov(_)|Action::Scale|Action::ToggleViewBobbing)=>{
                 let mut candidate=prefs;
-                match action.expect("already present"){Action::SetLang(lang)=>candidate.lang=lang,Action::Fov=>candidate.advance_fov(),Action::Scale=>candidate.advance_scale(),Action::ToggleViewBobbing=>candidate.toggle_view_bobbing(),_=>unreachable!()}
+                match action.expect("already present"){Action::SetLang(lang)=>candidate.lang=lang,Action::Fov=>candidate.advance_fov(),Action::SetFov(value)=>candidate.fov=value,Action::Scale=>candidate.advance_scale(),Action::ToggleViewBobbing=>candidate.toggle_view_bobbing(),_=>unreachable!()}
                 if candidate!=prefs{
                     match store::write_options(&prefs_path,candidate){
                         Ok(())=>{prefs=candidate;note.clear();eprintln!("Atomic client menu prefs: {:?} {} {}",prefs.lang,prefs.fov,prefs.scale);}

@@ -151,8 +151,29 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 paths=list(data.rglob('client-options.json'))
                 assert len(paths)==1,('ordinary settings not written',paths)
                 doc=json.loads(paths[0].read_bytes())
-                assert doc['version']==2 and doc['language'] in ('ru','en') and type(doc['viewBobbing']) is bool
+                if os.environ.get('ATOMIC_EXPECT_SLIDER264')=='1' and doc['version']==3:
+                    assert doc.get('fovControl')=='integerDegrees' and set(doc)=={'version','language','fov','menuScale','viewBobbing','fovControl'},doc
+                else: assert doc['version']==2,doc
+                assert doc['language'] in ('ru','en') and type(doc['viewBobbing']) is bool
                 return doc
+            def fov_mouse(value):
+                # Physical OS pointer on the actual presented slider. The 200-unit
+                # row has a 4-unit handle inset, with 80 integer positions.
+                m=panel.wait('settings');c=panel.semantic('settings','settings.fov')
+                x,y,w,h=c.rect; vw,vh=panel.bounds()
+                assert 0<=x<x+w<=vw+.01 and 0<=y<y+h<=vh+.01
+                f=.02+.96*(value-30)/80
+                mark=panel.mark();gui.click(win,round(x+w*f),round(y+h*.5))
+                expected=({'ru':'Нормально','en':'Normal'}[m.language] if value==70 else
+                          {'ru':'Quake-про','en':'Quake Pro'}[m.language] if value==110 else str(value))
+                panel.wait('settings',after=mark,predicate=lambda v:v.control('settings.fov').detail==expected)
+                gui.wait_for(lambda:options()['fov']==value,'actual slider release not persisted',8)
+                return mark
+            def same_final_options(initial):
+                d=options()
+                if os.environ.get('ATOMIC_EXPECT_SLIDER264')=='1' and d['version']==3 and initial['version']==2:
+                    return d==dict(initial,version=3,fovControl='integerDegrees')
+                return d==initial
             title_flags={'title.singleplayer':True,'title.multiplayer':False,'title.realms':False,
                          'title.friends':False,'title.language':True,'title.accessibility':True,
                          'title.settings':True,'title.quit':True}
@@ -579,7 +600,9 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 panel.open('graphics','graphics.done','settings')
                 if mode=='survival':restore_inventory()
                 set_bobbing(False,'en')
-                at=panel.click('settings','settings.fov');panel.wait('settings',after=at)
+                if os.environ.get('ATOMIC_EXPECT_SLIDER264')=='1':fov_mouse(80)
+                else:
+                    at=panel.click('settings','settings.fov');panel.wait('settings',after=at)
                 assert options()['fov']==80
                 menu_picture('settings','pause-fov80',('settings.fov','settings.done'))
                 panel.open('settings','settings.language','language')
@@ -599,14 +622,25 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 panel.open('pause','pause.settings','settings',language='ru')
                 set_bobbing(True,'ru')
                 assert options()['fov']==80
-                for fov in (90,100,110,30,40,45,50,60,70):
-                    at=panel.click('settings','settings.fov');panel.wait('settings',after=at)
-                    assert options()['fov']==fov
+                if os.environ.get('ATOMIC_EXPECT_SLIDER264')=='1':
+                    for fov in (90,100,110,30,31,40,45,50,60,73):fov_mouse(fov)
+                    # Preserve keyboard-only accessibility after pointer focus:
+                    # edit the same real slider, then wait for the real file.
+                    for key,fov in [('Right',74),('Left',73)]:
+                        mark=panel.mark();gui.press(key)
+                        panel.wait('settings',after=mark,predicate=lambda m:m.control('settings.fov').detail==str(fov))
+                        gui.wait_for(lambda:options()['fov']==fov,'FOV key not persisted',8)
+                    menu_picture('settings','pause-fov73-keyboard',('settings.fov','settings.done'))
+                    fov_mouse(70)
+                else:
+                    for fov in (90,100,110,30,40,45,50,60,70):
+                        at=panel.click('settings','settings.fov');panel.wait('settings',after=at)
+                        assert options()['fov']==fov
                 panel.open('settings','settings.language','language')
                 at=panel.click('language','language.en');panel.wait('language',after=at,language='en')
                 panel.open('language','language.done','settings',language='en')
                 at=panel.mark();gui.press('Escape');panel.wait('pause',after=at,language='en')
-                assert options()==old,('pause settings did not restore saved preference',options(),old)
+                assert same_final_options(old),('pause settings did not restore saved preference',options(),old)
                 at=panel.click('pause','pause.resume')
                 live_en=f'Atomic world view presented: mode={mode} language=en fov=70 menu_scale=100 view_bobbing=true'
                 gui.wait_for(lambda:live_en in lines()[at:],'restored actual world camera/language did not present',35)
@@ -675,7 +709,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 gui.frame(out,win,label+'-menu-reopened-world')
                 assert saved['world']['terrain']['seed']==seed
                 assert nav.reopens==1 and binding_file()=={"version":1,"bindings":{}}
-                assert options()==old
+                assert same_final_options(old)
                 nav.save_and_quit()
                 # World management is intentionally confined to this independent
                 # --menu TemporaryDirectory. Never retire a real player save.

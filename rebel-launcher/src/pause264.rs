@@ -4,7 +4,7 @@
 use super::*;
 
 fn row(place:Rect,ru:&'static str,en:&'static str,action:Option<Action>)->Row {
-    Row{place,label:model::Label::new(ru,en),action,detail:String::new(),icon:None,enabled:action.is_some(),id:String::new(),selected:false,custom_label:None}
+    Row{place,label:model::Label::new(ru,en),action,detail:String::new(),icon:None,enabled:action.is_some(),id:String::new(),selected:false,custom_label:None,fov_value:None}
 }
 fn pause_rows()->Vec<Row>{
     // Local closed singleplayer. Original Friends control is retained as a
@@ -53,8 +53,9 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
     loop {
         let page=nav.page();
         let layout=Layout::new(screen_width(),screen_height(),prefs.scale);
-        let rows=if page==Page::Pause{pause_rows()}else{settings_rows(page,&prefs)};
+        let mut rows=if page==Page::Pause{pause_rows()}else{settings_rows(page,&prefs)};
         let (visual,input_action)=input.frame(&rows,&layout,true);
+        input.show_fov_draft(&mut rows,prefs.lang);
         let action=if is_key_pressed(KeyCode::Escape){Some(Action::Back)}else{input_action};
         let hint=if note.is_empty()&&matches!(page,Page::Graphics|Page::Language|Page::Accessibility){
             prefs.lang.text("Язык, обзор и покачивание применятся при возвращении. Масштаб меняет меню.","Language, FOV and view bobbing apply on resume. Scale affects menus.")
@@ -103,16 +104,16 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
                 nav.open(p);input=Input::default();note.clear();
                 if probe{eprintln!("Atomic client pause screen: {:?}",nav.page());}
             }
-            Some(Action::Fov|Action::Scale|Action::SetLang(_)|Action::ToggleViewBobbing)=>{
+            Some(Action::Fov|Action::SetFov(_)|Action::Scale|Action::SetLang(_)|Action::ToggleViewBobbing)=>{
                 let mut candidate=prefs;
-                match action.unwrap(){Action::Fov=>candidate.advance_fov(),Action::Scale=>candidate.advance_scale(),Action::SetLang(l)=>candidate.lang=l,Action::ToggleViewBobbing=>candidate.toggle_view_bobbing(),_=>{}}
+                match action.unwrap(){Action::Fov=>candidate.advance_fov(),Action::SetFov(value)=>candidate.fov=value,Action::Scale=>candidate.advance_scale(),Action::SetLang(l)=>candidate.lang=l,Action::ToggleViewBobbing=>candidate.toggle_view_bobbing(),_=>{}}
                 if candidate!=prefs {
                     if prefs_path.as_ref().is_some_and(|p|store::write_options(p,candidate).is_ok()){
                         prefs=candidate;
                         note=if action==Some(Action::Scale){
                             prefs.lang.text("Масштаб меню сохранён.","Menu scale saved.")
                         }else{prefs.lang.text("Сохранено. Настройки вида применятся при возвращении.","Saved. View preferences apply on resume.")}.into();
-                        input=Input::default();
+                        if !matches!(action,Some(Action::SetFov(_))) {input=Input::default();}
                     } else {note=prefs.lang.text("Настройки не сохранены.","Settings could not be saved.").into();}
                 }
             }

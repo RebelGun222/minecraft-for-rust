@@ -255,6 +255,11 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
     }
     let label = row.visible_label(l);
     let detail = row.visible_status(l);
+    if let Some(value)=row.fov_value {
+        let handle_x=super::model::fov_handle_x264(r,k,value);
+        area(Rect::new(handle_x-3.*k,r.y+2.*k,6.*k,r.h-4.*k),if glow||pressed{Theme::FOCUS}else{Theme::BEVEL_TOP});
+        center(&fonts.ui,&format!("{}: {}",label,detail),c,13.4*k,r.w-10.*k,fg);return;
+    }
     if matches!(row.action,Some(super::model::Action::KeyChange(_))){
         let label_x=layout.point(45.,0.).x;
         let caption_size=size_to_fit(&fonts.ui,label,12.8*k,224.*k);

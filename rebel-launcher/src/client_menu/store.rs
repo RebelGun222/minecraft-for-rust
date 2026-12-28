@@ -74,6 +74,10 @@ pub fn read_options(path: &Path) -> io::Result<Options> {
         Some(1)=>{check_shape(&v,&["version","language","fov","menuScale"])?;true},
         Some(2) if v.as_object().is_some_and(|o|o.len()==5 && ["version","language","fov","menuScale","viewBobbing"].iter().all(|k|o.contains_key(*k)))=>
             v["viewBobbing"].as_bool().ok_or_else(||bad("Invalid view bobbing preference"))?,
+        Some(3) if cfg!(feature="candidate-menu-slider264") && v["fovControl"]=="integerDegrees"
+            && v.as_object().is_some_and(|o|o.len()==6 && ["version","language","fov","menuScale","viewBobbing","fovControl"].iter().all(|k|o.contains_key(*k))) => {
+            v["viewBobbing"].as_bool().ok_or_else(||bad("Invalid view bobbing preference"))?
+        },
         _=>return Err(bad("Unknown Atomic settings version or keys")),
     };
     let lang = match v["language"].as_str() {
@@ -90,7 +94,9 @@ pub fn read_options(path: &Path) -> io::Result<Options> {
     };
     Ok(Options {
         lang,
-        fov: checked("fov", &FOV_STEPS)?,
+        fov: if v["version"].as_u64()==Some(3) {
+            v["fov"].as_u64().filter(|n|(30..=110).contains(n)).ok_or_else(||bad("FOV outside supported range"))? as u16
+        }else{checked("fov", &FOV_STEPS)?},
         scale: checked("menuScale", &MENU_SCALES)?,
         view_bobbing,
     })
@@ -99,16 +105,16 @@ pub fn write_options(path: &Path, value: Options) -> io::Result<()> {
     // Refuse to replace an unreadable or newer settings file even after the
     // app has opened on safe defaults. A world or launcher setting never shares this path.
     read_options(path)?;
-    if !FOV_STEPS.contains(&value.fov) || !MENU_SCALES.contains(&value.scale) {
+    if !(FOV_STEPS.contains(&value.fov) || (cfg!(feature="candidate-menu-slider264") && (30..=110).contains(&value.fov))) || !MENU_SCALES.contains(&value.scale) {
         return Err(bad("Options are out of range"));
     }
-    write_document(
-        path,
-        &json!({
-            "version":2,"language":value.lang.text("ru","en"),"fov":value.fov,"menuScale":value.scale,"viewBobbing":value.view_bobbing
-        }),
-        false,
-    )
+    // Integer values beyond the old list require a distinct persisted schema.
+    // Once upgraded, retain it on later edits instead of oscillating versions.
+    let was_v3=read_document(path)?.is_some_and(|v|v["version"].as_u64()==Some(3));
+    let version=if was_v3 || !FOV_STEPS.contains(&value.fov){3}else{2};
+    let mut doc=json!({"version":version,"language":value.lang.text("ru","en"),"fov":value.fov,"menuScale":value.scale,"viewBobbing":value.view_bobbing});
+    if version==3{doc["fovControl"]=json!("integerDegrees");}
+    write_document(path,&doc,false)
 }
 
 #[derive(Clone, Debug)]
