@@ -23,7 +23,7 @@ jobs:
         with: {python-version: '3.13'}
       - run: rustup toolchain install 1.101.0 --profile minimal
       - run: rustup override set 1.101.0
-      - run: cargo build --locked --release --features integration-preview --manifest-path rebel-launcher/Cargo.toml
+      - run: cargo build --locked --release --features integration-preview,candidate-flight-time264 --manifest-path rebel-launcher/Cargo.toml
       - name: Seal source, format, size and hash of the platform input
         shell: bash
         run: |
@@ -112,6 +112,21 @@ jobs:
         id: ready
         shell: bash
         run: echo "Native game, input and capture tooling are ready."
+      - name: Focused native timed Creative pulse + save/reopen, unchanged common input
+        if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 8
+        env:
+          ATOMIC_REQUIRE_PULSE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -B .github/atomic_flight_pulse264.py rebel-launcher/target/release/Atomic.exe evidence/pulse
+          else
+            xvfb-run -a -s "-screen 0 1366x900x24 -nolisten tcp +extension GLX" python -B .github/atomic_flight_pulse264.py rebel-launcher/target/release/Atomic evidence/pulse
+          fi
       - name: Physical V2 creative signed travel, far edits, persistent save and reversal
         id: stream_creative
         if: ${{ !cancelled() && matrix.suite == 'survival' && steps.ready.outcome == 'success' }}
