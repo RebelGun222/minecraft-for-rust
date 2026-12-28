@@ -11,6 +11,7 @@ publish = false
 [features]
 default = []
 integration-preview = ["atomic-client/candidate-dry-jump264"]
+candidate-flight-time264 = ["atomic-client/candidate-flight-time264"]
 motion-evidence = ["atomic-client/motion-evidence"]
 
 [dependencies]

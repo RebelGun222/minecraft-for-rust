@@ -686,6 +686,15 @@ pub async fn play_with_profile(
                     };
                     let jump=binds.sample(Bind::Jump);
                     if let Some(batch)=timed_button::take(watched) {
+                        #[cfg(feature="candidate-flight-time264")]
+                        {
+                            let down=match binds.get(Bind::Sneak) {
+                                Button::Key(k)=>Some(NativeButton::Key(k)),Button::Mouse(k)=>Some(NativeButton::Mouse(k)),Button::None=>None,
+                            };
+                            let spans=macroquad::miniquad::timed_vertical::take(watched,down);
+                            player.tick_creative_timed_vertical(&world,dir,jump,binds.down(Bind::Sneak),get_frame_time(),batch,spans);
+                        }
+                        #[cfg(not(feature="candidate-flight-time264"))]
                         player.tick_creative_native_actions(&world,dir,jump,binds.down(Bind::Sneak),get_frame_time(),batch);
                     } else {
                         // Backends without compatible timestamp source retain

@@ -10,6 +10,7 @@ use donor::{DryRepeat, FlightTap};
 mod native_gesture;
 use native_gesture::NativeGesture;
 use macroquad::miniquad::timed_button::Batch as NativeButtonBatch;
+use macroquad::miniquad::timed_vertical::Frame as VerticalFrame;
 const TICK: f64 = 0.05;
 const MAX_CONTINUOUS: f32 = 2.;
 #[derive(Default)]
@@ -231,14 +232,33 @@ impl Player {
     pub(crate) fn tick_creative_actions(
         &mut self, world: &World, dir: Vec3, jump: ActionSample, sneak: bool, dt: f32,
     ) {
-        self.tick_creative_inner(world,dir,jump,sneak,dt,None);
+        self.tick_creative_inner(world,dir,jump,sneak,dt,None,None);
     }
 
     pub(crate) fn tick_creative_native_actions(
         &mut self, world: &World, dir: Vec3, jump: ActionSample, sneak: bool, dt: f32,
         batch:NativeButtonBatch,
     ) {
-        self.tick_creative_inner(world,dir,jump,sneak,dt,Some(batch));
+        self.tick_creative_inner(world,dir,jump,sneak,dt,Some(batch),None);
+    }
+
+    #[cfg(any(test, feature="candidate-flight-time264"))]
+    pub(crate) fn tick_creative_timed_vertical(&mut self,world:&World,dir:Vec3,jump:ActionSample,sneak:bool,dt:f32,batch:NativeButtonBatch,frame:Option<VerticalFrame>) {
+        // Newly armed/overflowed input has no coherent interval to bill.
+        // Leave the native double-tap gesture intact but don't apply an
+        // old held bit to an entire frame during focus/bind transitions.
+        let neutral=VerticalFrame{elapsed_ms:0,spans:Vec::new()};
+        self.tick_creative_inner(world,dir,jump,sneak,dt,Some(batch),Some(frame.as_ref().unwrap_or(&neutral)));
+    }
+    fn swept_flight_slice(&mut self,world:&World,horizontal:Vec3,axis:i8,seconds:f32)->bool {
+        let request=(vec3(horizontal.x,axis as f32,horizontal.z)).normalize_or_zero()*6.*seconds;
+        self.swept_flight_request(world,request)
+    }
+    fn swept_flight_request(&mut self,world:&World,request:Vec3)->bool {
+        let moved=self.resolve(world,request,0.);
+        Self::clamp_to_resident(world,&mut self.feet,0.301);
+        self.feet.y=self.feet.y.clamp(-96.,159.-1.62);
+        (request.y<0. && moved.y>request.y+1e-6) || crate::survival_app::dry_grounded_flying(self,world)
     }
 
     fn apply_flight_toggle(&mut self,world:&World){
@@ -257,7 +277,7 @@ impl Player {
 
     fn tick_creative_inner(
         &mut self, world:&World, dir:Vec3, jump:ActionSample, sneak:bool, dt:f32,
-        native_batch:Option<NativeButtonBatch>,
+        native_batch:Option<NativeButtonBatch>,vertical:Option<&VerticalFrame>,
     ) {
         debug_assert!(world.is_streaming());
         let Some(dt) = elapsed(dt) else {
@@ -277,6 +297,7 @@ impl Player {
         }
         let native=native_batch.is_some();
         let mut native_toggled=false;
+        let began_in_flight=self.flying;
         if let Some(batch)=native_batch {
             // The physical sampled held bit still controls ascent. The
             // ordered native FIFO alone controls the double-tap gesture;
@@ -335,16 +356,32 @@ impl Player {
             if toggled {self.apply_flight_toggle(world);}
             let mut contact = false;
             if self.flying {
-                let requested = (vec3(dir.x, 0., dir.z)
-                    + Vec3::Y * (i32::from(jump.down) - i32::from(sneak)) as f32)
-                    .normalize_or_zero()
-                    * 6.
-                    * slice;
-                let moved = self.resolve(world, requested, 0.);
-                Self::clamp_to_resident(world, &mut self.feet, 0.301);
-                self.feet.y = self.feet.y.clamp(-96., 159. - 1.62);
-                contact = (requested.y < 0. && moved.y > requested.y + 1e-6)
-                    || crate::survival_app::dry_grounded_flying(self, world);
+                // Do not change the pre-existing double-Jump gesture, the ordinary
+                // grounded control path, or its launch/landing transition frame.
+                // For an already airborne player use the physical durations.
+                if let Some(v)=vertical.filter(|_|began_in_flight&&!native_toggled) {
+                    if v.elapsed_ms==0 || v.spans.iter().all(|span|span.axis==0) {
+                        // The OS milliseconds may not yet have advanced. With no
+                        // physical time to charge there is no vertical movement.
+                        contact=self.swept_flight_slice(world,dir,0,slice);
+                    } else {
+                        let scale=f64::from(v.elapsed_ms)/f64::from(dt);
+                        let a=((f64::from(dt)-remaining-f64::from(slice))*scale).max(0.);
+                        let b=((f64::from(dt)-remaining)*scale).min(f64::from(v.elapsed_ms));
+                        for span in &v.spans {
+                            let ms=b.min(f64::from(span.end_ms))-a.max(f64::from(span.begin_ms));
+                            if ms>0. {
+                                // Keep horizontal input on its original simulation time;
+                                // only the two explicitly timed action axes use native ms.
+                                let velocity=vec3(dir.x,span.axis as f32,dir.z).normalize_or_zero()*6.;
+                                let sim=(ms/scale)as f32;let held=(ms*0.001)as f32;
+                                if self.swept_flight_request(world,vec3(velocity.x*sim,velocity.y*held,velocity.z*sim)) {contact=true;break;}
+                            }
+                        }
+                    }
+                } else {
+                    contact=self.swept_flight_slice(world,dir,(i32::from(jump.down)-i32::from(sneak))as i8,slice);
+                }
                 if contact {
                     self.flying = false;
                     self.speed_y = 0.;

@@ -32,12 +32,14 @@ thread_local! { static STATE: RefCell<State> = RefCell::new(State::default()); }
 const MAX_TRANSITIONS: usize = 64;
 
 pub(crate) fn backend_epoch(epoch_ms:u32) {
+    crate::timed_vertical::epoch(epoch_ms);
     STATE.with(|s| {
         let mut s=s.borrow_mut();
         s.epoch=Some(epoch_ms);s.transitions.clear();s.reset=true;
     });
 }
 pub(crate) fn backend_focus(focused:bool) {
+    crate::timed_vertical::focus(focused);
     STATE.with(|s| {
         let mut s=s.borrow_mut();
         if s.focused!=focused {
@@ -46,6 +48,7 @@ pub(crate) fn backend_focus(focused:bool) {
     });
 }
 pub(crate) fn record(button:Button,down:bool,repeat:bool,timestamp_ms:u32) {
+    crate::timed_vertical::record(button,down,repeat,timestamp_ms);
     STATE.with(|s| {
         let mut s=s.borrow_mut();
         if !s.focused || s.epoch.is_none() || s.selected!=Some(button) {return;}
@@ -69,7 +72,7 @@ pub fn take(selected:Option<Button>) -> Option<Batch> {
         Some(Batch{epoch_ms,reset:std::mem::take(&mut s.reset),transitions:std::mem::take(&mut s.transitions)})
     })
 }
-pub fn disarm() {let _=take(None);}
+pub fn disarm() {crate::timed_vertical::disarm();let _=take(None);}
 
 #[cfg(test)]
 mod tests {

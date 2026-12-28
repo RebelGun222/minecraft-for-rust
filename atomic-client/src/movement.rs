@@ -791,6 +791,46 @@ mod controls_flight264_contract {
         let p=Player::at_world_spawn(&w,vec3(0.5,101.,0.5)).unwrap();(w,p)
     }
     #[test]
+    fn native_airborne_hold_delta_is_frame_independent_for_up_and_down() {
+        use macroquad::miniquad::{timed_button::Batch,timed_vertical::{Frame,Span}};
+        let (w,source)=flat();
+        for sign in [-1,1] {for held in [16u32,20,31,62,70,120,125,140] {
+          for (frames,sim_scale) in [(vec![250u32],1.),(vec![250],0.90),(vec![8,16,24,40,120,250],1.1),(vec![36,72,108,144,180,216,250],1.)] {
+            let mut p=Player::at_world_spawn(&w,source.feet).unwrap();p.feet.y+=4.;p.flying=true;
+            let start=p.feet;let mut prev=0;
+            for now in frames {
+                let elapsed=now-prev;let mut cuts=vec![prev,now];
+                for t in [10,10+held]{if prev<t&&t<now{cuts.push(t);}}
+                cuts.sort();let spans=cuts.windows(2).map(|t|Span{begin_ms:t[0]-prev,end_ms:t[1]-prev,
+                    axis:if (10..10+held).contains(&t[0]){sign}else{0}}).collect();
+                p.tick_creative_timed_vertical(&w,Vec3::ZERO,ActionSample::default(),false,elapsed as f32*0.001*sim_scale,
+                    Batch::default(),Some(Frame{elapsed_ms:elapsed,spans}));
+                prev=now;
+            }
+            assert!(p.flying);assert!((p.feet.y-start.y-0.006*held as f32*sign as f32).abs()<0.00015,
+                "axis {sign} held {held} scale {sim_scale} actual {:?}",p.feet-start);
+            assert_eq!(p.feet.x,start.x);assert_eq!(p.feet.z,start.z);
+          }
+        }}
+    }
+    #[test]
+    fn timed_subframe_pulse_cannot_cross_ground_or_roof_and_does_not_change_legacy_horizontal() {
+        use macroquad::miniquad::{timed_button::Batch,timed_vertical::{Frame,Span}};
+        let (mut w,start)=flat();assert!(w.place([0,105,0],Material::Stone));
+        let v=|axis:i8|Some(Frame{elapsed_ms:250,spans:vec![Span{begin_ms:0,end_ms:250,axis}]});
+        let mut p=Player::at_world_spawn(&w,start.feet).unwrap();p.feet.y+=0.25;p.flying=true;
+        p.tick_creative_timed_vertical(&w,Vec3::ZERO,ActionSample::default(),false,0.25,Batch::default(),v(-1));
+        assert!(!p.flying&&(p.feet.y-start.feet.y).abs()<0.001);
+        let mut p=Player::at_world_spawn(&w,start.feet).unwrap();p.feet.y+=1.50;p.flying=true;
+        p.tick_creative_timed_vertical(&w,Vec3::ZERO,ActionSample::default(),false,0.25,Batch::default(),v(1));
+        assert!(p.flying&&(p.feet.y-103.2).abs()<0.001,"real ceiling {:?}",p.feet);
+        let mut legacy=Player::at_world_spawn(&w,start.feet).unwrap();legacy.feet.y+=0.5;legacy.flying=true;
+        let mut actual=Player::at_world_spawn(&w,start.feet).unwrap();actual.feet.y+=0.5;actual.flying=true;
+        for dt in [0.017,0.049,0.05,0.11,0.25]{legacy.tick_creative_actions(&w,Vec3::X,ActionSample::default(),false,dt);
+            actual.tick_creative_timed_vertical(&w,Vec3::X,ActionSample::default(),false,dt,Batch::default(),v(0));
+            assert_eq!(legacy.feet,actual.feet);}
+    }
+    #[test]
     fn held_jump_action_repeats_on_normal_dry_surface(){
         let (w,mut p)=flat();let mut starts=Vec::new();
         // Real V2 action controller with a single front-edge and sustained

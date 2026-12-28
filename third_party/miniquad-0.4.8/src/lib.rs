@@ -13,6 +13,7 @@ pub mod fs;
 pub mod graphics;
 pub mod native;
 pub mod timed_button;
+pub mod timed_vertical;
 use std::collections::HashMap;
 use std::ops::{Index, IndexMut};
 
