@@ -48,9 +48,13 @@ else:
         def press(key,secs=.12):
             vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75,'F7':0x76,'BackSpace':8,'Tab':9,'Page_Up':0x21,'Page_Down':0x22,'Home':0x24,'End':0x23,'Left':0x25,'Up':0x26,'Right':0x27,'Down':0x28}.get(key)
             if vk is None:vk=ord(key.upper())
-            sc=api.MapVirtualKey(vk,0);api.keybd_event(vk,sc,0,0)
+            sc=api.MapVirtualKey(vk,0)
+            # Win32's cursor/navigation cluster uses E0 scan codes; without extended
+            # flags, miniquad correctly decodes Right/Left as numpad 6/4 instead.
+            flags=k.KEYEVENTF_EXTENDEDKEY if 0x21<=vk<=0x28 else 0
+            api.keybd_event(vk,sc,flags,0)
             try:time.sleep(secs)
-            finally:api.keybd_event(vk,sc,k.KEYEVENTF_KEYUP,0)
+            finally:api.keybd_event(vk,sc,flags|k.KEYEVENTF_KEYUP,0)
             time.sleep(.24)
         @staticmethod
         def click(hwnd,x,y):
