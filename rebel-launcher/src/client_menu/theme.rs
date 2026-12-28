@@ -272,6 +272,14 @@ fn button(fonts: &Fonts, layout: &Layout, row: &Row, l: Lang, glow: bool, presse
         // A list entry uses the save's actual display name and mode, with
         // the 26.4 gray hover outline rather than a separate Play button.
         if glow && !row.selected{draw_rectangle_lines(r.x,r.y,r.w,r.h,1.2*k,Color::from_hex(0xa2a2ab));}
+        #[cfg(feature="candidate-world-rows264")]
+        if let Some((folder_date,mode_format))=detail.split_once('\n') {
+            for (s,y,h,col) in [(label,-5.7,10.8,fg),(folder_date,3.8,9.0,Theme::MUTED),(mode_format,12.7,9.0,Theme::MUTED)]{
+                let size=size_to_fit(&fonts.ui,s,h*k,r.w-18.*k);
+                text(&fonts.ui,s,r.x+9.*k,c.y+y*k,size,col);
+            }
+            return;
+        }
         let name_size=size_to_fit(&fonts.ui,label,13.8*k,r.w-18.*k);
         text(&fonts.ui,label,r.x+9.*k,c.y-1.*k,name_size,fg);
         let mode_size=size_to_fit(&fonts.ui,detail,10.4*k,r.w-18.*k);

@@ -11,11 +11,14 @@ publish = false
 [features]
 default = []
 candidate-menu-slider264 = []
+candidate-world-rows264 = ["dep:serde", "dep:libc"]
 candidate-pack-stack264 = ["atomic-client/candidate-pack-stack264"]
 integration-preview = ["atomic-client/candidate-dry-jump264"]
 motion-evidence = ["atomic-client/motion-evidence"]
 
 [dependencies]
+serde = {version = "1", optional = true}
+libc = {version = "0.2", optional = true}
 atomic-client = { path = "../atomic-client" }
 serde_json = "=1.0.157"
 macroquad = "=0.4.14"

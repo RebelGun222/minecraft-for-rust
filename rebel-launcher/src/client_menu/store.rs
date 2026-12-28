@@ -140,13 +140,28 @@ pub fn write_options(path: &Path, value: Options) -> io::Result<()> {
     write_document(path,&doc,false)
 }
 
+#[cfg(feature="candidate-world-rows264")]
+#[path="world_facts264.rs"] pub mod world_facts;
 #[derive(Clone, Debug)]
 pub struct NamedWorld {
+    #[cfg(feature="candidate-world-rows264")] pub facts:world_facts::Facts,
     pub path: PathBuf,
     pub name: String,
     pub survival: bool,
     /// Named-world metadata is managed; older standalone files are playable but not renamed/deleted.
     pub managed: bool,
+}
+impl NamedWorld{
+    pub fn details(&self,l:Lang)->String{
+        let mode=l.text(if self.survival{"Выживание"}else{"Творческий"},if self.survival{"Survival"}else{"Creative"});
+        #[cfg(not(feature="candidate-world-rows264"))] {mode.to_owned()}
+        #[cfg(feature="candidate-world-rows264")] {
+            let f=&self.facts;
+            let name_date=f.date.as_ref().map_or_else(||f.folder.clone(),|date|format!("{} ({date})",f.folder));
+            let format=f.schema.map_or_else(||l.text("формат неизвестен","format unknown").into(),|v|format!("Atomic v{v}"));
+            format!("{name_date}\n{mode} · {format}")
+        }
+    }
 }
 pub fn valid_name(name: &str) -> bool {
     let n = name.trim();
@@ -221,6 +236,7 @@ pub fn create_world_with_seed(worlds: &Path, name: &str, survival: bool, seed:i6
             name,
             survival,
             managed:true,
+            #[cfg(feature="candidate-world-rows264")] facts:Default::default(),
         });
     }
     Err(io::Error::other("No free Atomic world ID"))
@@ -268,6 +284,7 @@ pub fn list_worlds(worlds: &Path) -> io::Result<Vec<NamedWorld>> {
             name: name.to_owned(),
             survival,
             managed:true,
+            #[cfg(feature="candidate-world-rows264")] facts:Default::default(),
         });
     }
     found.sort_by(|a, b| b.path.cmp(&a.path));
@@ -286,7 +303,12 @@ pub fn playable_worlds(worlds:&Path)->io::Result<Vec<NamedWorld>>{
         let Ok(v)=serde_json::from_slice::<Value>(&bytes)else{continue};
         let doc=if survival{&v["world"]}else{&v};
         if doc["version"].as_u64().is_none()||!doc["blocks"].is_array()||survival&&!v["slots"].is_array(){continue}
-        found.push(NamedWorld{path,name:name.into(),survival,managed:false});
+        found.push(NamedWorld{path,name:name.into(),survival,managed:false,
+          #[cfg(feature="candidate-world-rows264")] facts:Default::default()});
+    }
+    #[cfg(feature="candidate-world-rows264")] {
+        for w in &mut found{w.facts=world_facts::Facts::read(&w.path,w.managed);}
+        found.sort_by(|a,b| b.facts.modified.cmp(&a.facts.modified).then_with(||a.path.cmp(&b.path)));
     }
     Ok(found)
 }

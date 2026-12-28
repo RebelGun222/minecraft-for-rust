@@ -387,7 +387,7 @@ pub(super) async fn run() {
             Page::Solo=>{
                 let labels=named.iter().map(|w|model::WorldRow{
                     name:if w.managed{w.name.clone()}else if w.survival{l.text("Прежний мир выживания","Legacy Survival").into()}else{l.text("Прежний творческий мир","Legacy Creative").into()},
-                    detail:l.text(if w.survival{"Выживание"}else{"Творческий"},if w.survival{"Survival"}else{"Creative"}).into(),
+                    detail:w.details(l),
                     managed:w.managed,
                 }).collect::<Vec<_>>();
                 model::solo_filtered(&prefs,&labels,&matching,list,selected_index,recreate.is_some(),&caret(Field::Search,&query))

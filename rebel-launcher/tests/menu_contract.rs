@@ -404,7 +404,7 @@ fn recreate_rejects_legacy_fake_seed_descriptor_and_symlink(){
         let target=dir.join("world.json");
         std::os::unix::fs::symlink(&selected.path,&target).unwrap();
         std::fs::write(dir.join("meta.json"),r#"{"version":1,"name":"Link","mode":"creative"}"#).unwrap();
-        let injected=store::NamedWorld{path:target.clone(),name:"Link".into(),managed:true,survival:false};
+        let injected=store::NamedWorld{path:target.clone(),name:"Link".into(),managed:true,survival:false, #[cfg(feature="candidate-world-rows264")] facts:Default::default()};
         assert!(store::recreate_options(worlds,&injected,Lang::En).is_err());
         assert!(atomic_client::World::verified_recreate_seed(&target,false).is_err());
         assert!(store::check_recreate_target(worlds,&injected).is_err());

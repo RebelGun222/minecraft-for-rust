@@ -733,7 +733,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert json.loads(original_meta)=={'version':1,'name':name,'mode':mode}
                 assert not retired.exists()
                 panel.open('title','title.singleplayer','solo')
-                solo_contract(menu_picture('solo','solo-populated',solo_ids))
+                populated=solo_contract(menu_picture('solo','solo-populated',solo_ids))
+                if os.environ.get('ATOMIC_EXPECT_WORLD_ROWS264')=='1':
+                    from atomic_world_rows264 import check as verify_world_rows
+                    verify_world_rows(data,populated,out,'first')
                 create_origin='solo'
                 panel.open('solo','solo.create','create');game_tab(menu_picture('create','populated-create-cancel',create_game))
                 panel.open('create','create.back','solo');solo_contract(panel.wait('solo'))
@@ -835,10 +838,12 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                     at=panel.mark();wheel_over(first,initial_rows[1][0],1)
                     first=panel.wait('solo',after=at,predicate=lambda m:bool(visible_worlds(m) and visible_worlds(m)[0][0]=='solo.world.0'))
                 baseline_rows=visible_worlds(first)
+                if os.environ.get('ATOMIC_EXPECT_WORLD_ROWS264')=='1':verify_world_rows(data,first,out,'first-of-five')
                 menu_picture('solo','wheel-initial',solo_ids+tuple(i for i,_ in baseline_rows))
                 at=panel.mark();wheel_over(first,baseline_rows[1][0],-1)
                 scrolled=panel.wait('solo',after=at,predicate=lambda m:visible_worlds(m)!=baseline_rows)
                 scrolled_rows=visible_worlds(scrolled)
+                if os.environ.get('ATOMIC_EXPECT_WORLD_ROWS264')=='1':verify_world_rows(data,scrolled,out,'scrolled')
                 assert len(scrolled_rows)==4 and len(set(scrolled_rows)&set(baseline_rows))==3,(baseline_rows,scrolled_rows)
                 assert scrolled_rows[0]==baseline_rows[1],(baseline_rows,scrolled_rows)
                 menu_picture('solo','wheel-next',solo_ids+tuple(i for i,_ in scrolled_rows))
