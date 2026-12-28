@@ -62,6 +62,29 @@ fn write_document(path: &Path, doc: &Value, no_overwrite: bool) -> io::Result<()
     Ok(())
 }
 
+// Independent from client-options: Title and Pause share one ordered list.
+// None means old automatic mode; Some([]) means the user switched off packs.
+#[cfg(feature="candidate-pack-stack264")]
+fn validate_pack_names(names:&[String])->io::Result<()> {
+    use atomic_client::resource_packs::selection264::{MAX_ACTIVE,valid_name};
+    let mut seen=std::collections::BTreeSet::new();
+    if names.len()>MAX_ACTIVE || !names.iter().all(|n|valid_name(n)&&seen.insert(n)) {
+        return Err(bad("Invalid resource pack priority list"));
+    }
+    Ok(())
+}
+#[cfg(feature="candidate-pack-stack264")]
+pub fn read_pack_order(path:&Path)->io::Result<Option<Vec<String>>> {
+    let Some(v)=read_document(path)? else{return Ok(None)};
+    check_shape(&v,&["version","topFirst"])?;
+    let names:Vec<String>=serde_json::from_value(v["topFirst"].clone()).map_err(|_|bad("Invalid resource pack names"))?;
+    validate_pack_names(&names)?;Ok(Some(names))
+}
+#[cfg(feature="candidate-pack-stack264")]
+pub fn write_pack_order(path:&Path,names:&[String])->io::Result<()> {
+    let empty=read_pack_order(path)?.is_none();validate_pack_names(names)?;
+    write_document(path,&json!({"version":1,"topFirst":names}),empty)
+}
 pub fn read_options(path: &Path) -> io::Result<Options> {
     let Some(v) = read_document(path)? else {
         return Ok(Options::default());

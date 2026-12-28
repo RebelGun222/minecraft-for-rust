@@ -23,15 +23,41 @@ impl PackPanel {
         out
     }
 
+    #[cfg(feature="candidate-pack-stack264")]
+    fn selection_file(&self)->io::Result<PathBuf>{
+        self.dir.parent().map(|root|root.join("client-resource-packs.json"))
+            .ok_or_else(||io::Error::other("No game directory"))
+    }
+    #[cfg(feature="candidate-pack-stack264")]
+    pub fn read_choice(&self)->io::Result<Option<Vec<String>>>{
+        super::store::read_pack_order(&self.selection_file()?)
+    }
+    #[cfg(feature="candidate-pack-stack264")]
+    pub fn apply_choice(&mut self,ordered:&[String])->io::Result<()>{
+        use atomic_client::resource_packs::selection264::selected;
+        ensure(&self.dir)?;let file=self.selection_file()?;
+        super::store::read_pack_order(&file)?;
+        // Decode and validate the whole selection before writing. A broken or
+        // removed archive leaves both the previous file and art untouched.
+        let candidate=selected(&self.dir,ordered)?;
+        super::store::write_pack_order(&file,ordered)?;
+        self.pack=Arc::new(candidate);Ok(())
+    }
+    fn read_pack(&self)->io::Result<LocalPack>{
+        ensure(&self.dir)?;
+        #[cfg(feature="candidate-pack-stack264")]
+        if let Some(ordered)=self.read_choice()?{
+            return atomic_client::resource_packs::selection264::selected(&self.dir,&ordered)
+        }
+        Ok(LocalPack::scan(&self.dir))
+    }
     pub fn refresh(&mut self) {
-        let pack = if ensure(&self.dir).is_ok() {
-            LocalPack::scan(&self.dir)
-        } else {
+        let pack = self.read_pack().unwrap_or_else(|_| {
             let mut p = LocalPack::default();
             p.status = PackStatus::Invalid;
             p.problem = Some(Problem::Directory);
             p
-        };
+        });
         eprintln!(
             "Atomic resources: {:?} {}/{} rejected={}",
             pack.status,
