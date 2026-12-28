@@ -644,30 +644,37 @@ def overhead_height_action(row,cell):
     return "shift"
 
 
+def overhead_physical_pulse_ms(row,cell):
+    # The controller steers toward the middle of the existing strict view
+    # volume at the ordinary 6 blocks/s. NOT an acceptance criterion.
+    lower,upper=overhead_vertical_band(row,cell)
+    return max(20,min(260,round(abs((lower+upper)*.5-row["feet"][1])*1000./6.)))
+
 def _overhead_vertical_step(nav,row,key,cell):
-    # A fresh neutral pose, one *observed* physical displacement, then
-    # immediate key release and two actual stable post-present frames. A
-    # sub-frame key tap cannot establish any movement. Space is also flight
-    # toggle; ensure the previous tap window really expired before another.
+    # Reacting only after a frame sample can leave the key down one extra
+    # 200-285ms frame on Windows. Send a bounded physical press/release
+    # independently of the compositor; then inspect actual settled motion.
     if key=="space":
-        mark=len(nav.log())
-        time.sleep(.45)
+        mark=len(nav.log());time.sleep(.45)
         row=_return_neutral(nav,mark)
         if usable_overhead_view(row,cell):return row
         key=overhead_height_action(row,cell)
-    y=row["feet"][1];mark=len(nav.log())
-    nav.key(key,True)
-    try:
-        def moved():
-            rr=latest(nav.log()[mark:])
-            if rr and not rr["flying"]:raise ReturnFlightLost(("grounded during physical height correction",rr))
-            return rr if rr and ((rr["feet"][1]-y) if key=="space" else (y-rr["feet"][1]))>.02 else None
-        first=nav.wait(moved,"no actual vertical displacement in overhead correction",5)
-    finally:
-        nav.key(key,False)
-    stop=_return_neutral(nav,len(nav.log()))
-    print("Atomic QA overhead height: "+json.dumps({"cell":cell,"key":key,"before":row,"first_displacement":first,
-          "after_release":stop,"usable":usable_overhead_view(stop,cell)}),flush=True)
+    ms=overhead_physical_pulse_ms(row,cell)
+    if nav.windows:
+        nav.key(key,True)
+        try:time.sleep(ms/1000.)
+        finally:nav.key(key,False)
+    else:
+        from atomic_x11_key_schedule264 import physical_schedule
+        physical_schedule(nav,key,[(0,True),(ms,False)])
+    mark=len(nav.log())
+    stop=_return_neutral(nav,mark)
+    dy=stop["feet"][1]-row["feet"][1]
+    observed=dy if key=="space" else -dy
+    print("Atomic QA timed height correction: "+json.dumps({"cell":cell,"physical_key":key,"requested_ms":ms,
+          "actual_before":row["feet"],"actual_after":stop["feet"],"measured_signed_motion":observed,
+          "usable":usable_overhead_view(stop,cell)}),flush=True)
+    assert observed>.015,("physical correction produced no directional motion",key,ms,row,stop)
     return stop
 
 
