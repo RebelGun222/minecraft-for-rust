@@ -1,0 +1,13 @@
+id	field	translation_key
+graphics.render_distance	label	options.renderDistance
+graphics.scale	label	options.guiScale
+graphics.vsync	label	options.vsync
+online.realms_notifications	label	options.realmsNotifications.button
+packs.folder	label	pack.openFolder
+accessibility.damage_tilt	label	options.damageTiltStrength
+accessibility.distortion	label	options.screenEffectScale
+accessibility.fov_effects	label	options.fovEffectScale
+accessibility.hide_lightning	label	options.hideLightningFlashes
+accessibility.high_contrast	label	options.accessibility.high_contrast
+accessibility.notification_time	label	options.notifications.display_time
+accessibility.panorama_speed	label	options.accessibility.panorama_speed

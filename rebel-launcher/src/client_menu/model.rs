@@ -467,11 +467,11 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
         ],
         Graphics => &[
             ("max_framerate","Частота кадров","Max Framerate",None),
-            ("vsync","VSync","VSync",None),
-            ("scale","Масштаб интерфейса","GUI Scale",Some(Scale)),
+            ("vsync","V-Sync","VSync",None),
+            ("scale","Интерфейс","GUI Scale",Some(Scale)),
             ("fullscreen","Полноэкранный режим","Fullscreen",None),
             ("graphics_api","Графический API","Graphics API",None),
-            ("render_distance","Дальность прорисовки","Render Distance",None),
+            ("render_distance","Прорисовка","Render Distance",None),
         ],
         Controls => &[
             ("mouse","Настройки мыши...","Mouse Settings...",None),
@@ -489,17 +489,17 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             ("narrator","Диктор","Narrator",None),
             ("controls","Управление...","Controls...",Some(Open(Controls))),
             ("subtitles","Субтитры","Subtitles",None),
-            ("high_contrast","Высокая контрастность","High Contrast",None),
-            ("notification_time","Время уведомлений","Notification Time",None),
+            ("high_contrast","Контрастный режим","High Contrast",None),
+            ("notification_time","Время уведомления","Notification Time",None),
             ("view_bobbing","Покачивание камеры","View Bobbing",Some(ToggleViewBobbing)),
-            ("distortion","Эффекты искажения","Distortion Effects",None),
-            ("fov_effects","Эффекты угла обзора","FOV Effects",None),
-            ("damage_tilt","Наклон от урона","Damage Tilt",None),
-            ("hide_lightning","Скрывать вспышки молний","Hide Lightning Flashes",None),
-            ("panorama_speed","Скорость панорамы","Panorama Speed",None),
+            ("distortion","Эффекты укачивания","Distortion Effects",None),
+            ("fov_effects","Эффекты поля зрения","FOV Effects",None),
+            ("damage_tilt","Наклон при уроне","Damage Tilt",None),
+            ("hide_lightning","Скрывать зарницы","Hide Lightning Flashes",None),
+            ("panorama_speed","Вращение фона","Panorama Speed",None),
         ],
         Packs => &[
-            ("folder","Открыть папку наборов","Open Pack Folder",Some(OpenPackFolder)),
+            ("folder","Папка с наборами","Open Pack Folder",Some(OpenPackFolder)),
         ],
         Online => &[
             // Original online categories, no account/network functions are
@@ -509,7 +509,7 @@ pub fn options_page(page: Page, prefs: &Options) -> Vec<Row> {
             ("allow_requests","Получение запросов","Allow Requests",None),
             ("xbox_settings","Настройки Xbox...","Xbox Settings...",None),
             ("server_listing","Показывать в списках","Allow Server Listing",None),
-            ("realms_notifications","Уведомления Realms","Realms Notifications",None),
+            ("realms_notifications","Новости и приглашения","Realms Notifications",None),
         ],
         WorldOptions => &[
             // Official 26.3: one screen, General then Multiplayer. None of
