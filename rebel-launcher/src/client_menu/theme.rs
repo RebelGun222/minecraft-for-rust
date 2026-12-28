@@ -573,6 +573,15 @@ pub(super) fn reset_probe(){
     PENDING_PROBE.with(|last|*last.borrow_mut()=None);
 }
 
+#[cfg(feature="candidate-pack-stack264")]
+pub(super) fn pack_columns264(fonts:&Fonts,layout:&Layout,l:Lang){
+    let k=layout.scale;
+    for(x,label) in [(132.,l.text("Доступные","Available")),(348.,l.text("Выбранные","Selected"))]{
+        center(&fonts.title,label,layout.point(x,113.),13.*k,185.*k,Theme::FG);
+    }
+    center(&fonts.ui,l.text("Atomic (встроенный)","Atomic (built-in)"),layout.point(348.,286.),10.*k,200.*k,Theme::MUTED);
+}
+
 pub fn pack_lines(fonts: &Fonts, layout: &Layout, lines: &[String; 4]) {
     let k = layout.scale;
     for (i, (y, size, col)) in [

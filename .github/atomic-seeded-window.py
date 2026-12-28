@@ -46,7 +46,7 @@ else:
             return w,h
         @staticmethod
         def press(key,secs=.12):
-            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75,'F7':0x76,'BackSpace':8,'Tab':9,'Page_Up':0x21,'Page_Down':0x22,'Home':0x24,'End':0x23}.get(key)
+            vk={'Return':13,'Escape':27,'minus':0xbd,'space':32,'F5':0x74,'F6':0x75,'F7':0x76,'BackSpace':8,'Tab':9,'Page_Up':0x21,'Page_Down':0x22,'Home':0x24,'End':0x23,'Left':0x25,'Up':0x26,'Right':0x27,'Down':0x28}.get(key)
             if vk is None:vk=ord(key.upper())
             sc=api.MapVirtualKey(vk,0);api.keybd_event(vk,sc,0,0)
             try:time.sleep(secs)
@@ -121,6 +121,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
             panel=MenuInput(gui,win,lines,out)
             container_evidence=ContainerEvidence(gui,win,lines,out)
             settings_origin='title';create_origin='title'
+            packs_proof=None
+            if menu_only and os.environ.get('ATOMIC_EXPECT_PACKS264')=='1':
+                from atomic_pack_stack264 import Probe
+                packs_proof=Probe(data,panel,gui,out)
             def menu_picture(screen,suffix,required):
                 origin=('title' if screen in ('title','solo') else
                         create_origin if screen=='create' else
@@ -392,7 +396,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 actual_online_options('title')
                 panel.open('settings','settings.packs','packs')
                 menu_picture('packs','title-resource-packs',('packs.folder','packs.done'))
-                panel.open('packs','packs.done','settings')
+                if packs_proof:packs_proof.title()
+                else:panel.open('packs','packs.done','settings')
                 panel.open('settings','settings.language','language')
                 disabled(menu_picture('language','language-ru',('language.ru','language.en','language.font','language.done')),('language.font',))
                 at=panel.click('language','language.en')
@@ -539,6 +544,7 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 assert not list(data.rglob('client-options.json')) and not list(data.rglob('client-bindings.json'))
             create_named(name,mode,seed,full=menu_only)
             event('Atomic native tiles uploaded:'); event('Atomic seeded cross-plants drawn:')
+            if packs_proof:packs_proof.uploaded(lines(),'Amber')
             meshcounts=[int(l.rsplit(':',1)[1]) for l in lines().splitlines() if l.startswith('Atomic seeded cross-plants drawn:')]
             assert any(n>0 for n in meshcounts),meshcounts
             event('Atomic native HUD: B2/B3')
@@ -592,7 +598,8 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 actual_online_options('pause')
                 panel.open('settings','settings.packs','packs')
                 menu_picture('packs','pause-resource-packs',('packs.folder','packs.done'))
-                panel.open('packs','packs.done','settings')
+                if packs_proof:packs_proof.pause()
+                else:panel.open('packs','packs.done','settings')
                 panel.open('settings','settings.graphics','graphics')
                 graphics=menu_picture('graphics','pause-video-settings',('graphics.scale','graphics.done'))
                 assert not graphics.control('graphics.fov') and graphics.control('graphics.scale').enabled
@@ -705,7 +712,10 @@ def run(exe,out,seed,mode,track=None,custom=False,extension=None,menu_only=False
                 (out/'creative-view-bobbing-outcomes.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
                 return
             if menu_only:
+                pack_mark=panel.mark()
                 saved=nav.save_and_reopen()
+                if packs_proof:
+                    packs_proof.uploaded(lines()[pack_mark:],'Cobalt.zip');packs_proof.finish()
                 gui.frame(out,win,label+'-menu-reopened-world')
                 assert saved['world']['terrain']['seed']==seed
                 assert nav.reopens==1 and binding_file()=={"version":1,"bindings":{}}

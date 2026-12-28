@@ -1,6 +1,8 @@
 mod bindings;
 mod model;
 mod pack_panel;
+#[cfg(feature="candidate-pack-stack264")] mod pack_choices264;
+#[cfg(feature="candidate-pack-stack264")] mod pack_picker264;
 mod store;
 mod theme;
 #[path="pause264.rs"] mod pause264;
@@ -445,6 +447,8 @@ pub(super) async fn run() {
                     }
                 }
             }
+            #[cfg(feature="candidate-pack-stack264")]
+            Some(Action::Open(Page::Packs))=>{pack_picker264::screen(&fonts,prefs,&mut packs,false).await;input=Input::default();theme::reset_probe();}
             Some(Action::Open(Page::Bindings))=>{bindings::open(&fonts,prefs,&key_path).await;input=Input::default();}
             Some(Action::Open(p))=>{
                 note.clear();input=Input::default();editing=None;

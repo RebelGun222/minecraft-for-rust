@@ -91,7 +91,10 @@ pub(super) async fn run(view:ClientView)->ReturnChoice {
                 if let Some(paths)=paths.as_ref(){
                     if let Some(p)=packs.as_mut(){p.refresh();}
                     else{packs=Some(PackPanel::load(paths.resource_packs()));}
-                    nav.open(Page::Packs);input=Input::default();note.clear();
+                    #[cfg(feature="candidate-pack-stack264")]
+                    {if let Some(p)=packs.as_mut(){pack_picker264::screen(&fonts,prefs,p,true).await;} input=Input::default();theme::reset_probe();continue;}
+                    #[cfg(not(feature="candidate-pack-stack264"))]
+                    {nav.open(Page::Packs);input=Input::default();note.clear();}
                 }else{note=prefs.lang.text("Папка наборов недоступна.","Resource pack folder unavailable.").into();}
             }
             Some(Action::OpenPackFolder) if page==Page::Packs=>{
